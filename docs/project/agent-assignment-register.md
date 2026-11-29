@@ -2,11 +2,11 @@
 
 The permanent two-word codename is the primary human-facing name for a new assignment; its originating GitHub Issue remains the authoritative record and technical anchor. This page is only a finding aid. **Live GitHub Issue/PR status overrides this dated index.**
 
-Use the [Codename Registry](../ai-operations/codename-registry.md) before creating any authorized new codenamed Issue. Use the originating Issue number and link with its codename through every PR, transfer, review, correction, and replacement PR.
+For new assignments, use the codename convention in [AI Development Protocol §2B](../ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments). Use the originating Issue number and link with its codename through every PR, transfer, review, correction, and replacement PR.
 
 At assignment or handoff, start from the Issue: verify its number/title/codename, assignee, scope, acceptance criteria, latest ownership record, linked PR(s), their base/head/SHA and checks, and any conflicting work. Confirm the current branch before editing. If identity or ownership does not match, stop and ask Aaron; never guess or switch assignments. Keep one active implementing owner per Issue. Record assignment, PR transitions, current evidence, and next action on that Issue.
 
-Existing work without a codename remains uncodenamed unless Aaron authorizes its creator to add one at a later handoff. Do not retroactively rename Issues, PRs, branches, or conversations, and do not invent names to fill this index. The entries below retain their original Issue identifiers as a **historical snapshot**, not as the naming convention for new assignments. Update this index at meaningful handoffs/checkpoints, not after every commit. Unknown session links stay “not available”; never fabricate them.
+Existing work without a codename remains uncodenamed unless Aaron authorizes its creator to add one at a later handoff. Do not retroactively rename Issues, PRs, branches, or conversations, and do not invent names to fill this index. The entries below retain their original Issue identifiers as a **historical snapshot**, not as the naming convention or a parallel live registry. Maintain the authoritative next action on the Issue instead. Unknown session links stay “not available”; never fabricate them.
 
 ## Active-work index — checked 2026-11-19
 
@@ -18,7 +18,7 @@ GitHub Issues and PRs below were checked live on 2026-11-19. Current `main` was 
 - **I-215 | Hub Continue** — [Issue #215](https://github.com/Bibleberry/Bibleberry/issues/215) · [PR #220](https://github.com/Bibleberry/Bibleberry/pull/220) · assigned agent: Copilot; human owner: Aaron. Issue closed; PR merged at reviewed head `31bc5ee93d366e7f38d06a8f799612b914cbd84d`. Independent review approved the fail-closed adapter seam only; its review explicitly says the ordinary Today shell remains unwired and must not be represented as complete. **Next:** none for this closed assignment; any later shell integration requires a separately authorized, sequenced Issue.
 - **I-216 | Issue audit** — [Issue #216](https://github.com/Bibleberry/Bibleberry/issues/216) · [PR #221](https://github.com/Bibleberry/Bibleberry/pull/221) · assigned agent: Copilot; human owner: Aaron · `copilot/audit-stale-issues-evidence` · `298c24de4bdaa6d3e1593f0c7a0adb6a6a273fd1`. Issue open; PR merged after an independent documentation review approved the corrected evidence table. **Next:** Aaron reviews the audit and decides whether to close #216 or create follow-up work; the PR merge alone does not close the Issue.
 
-This is a dated snapshot, not an authority for current ownership or status. Recheck the linked live records before acting; only Aaron authorizes merge or an ownership transfer.
+This is a dated snapshot, not an authority for current ownership or status. Recheck the linked live records before acting; ownership changes must be within existing authorization, and only Aaron authorizes merge.
 
 ## Copy/paste assignment record
 
@@ -29,7 +29,9 @@ Keep the canonical record on the originating Issue:
 Originating Issue: <direct URL>
 Assigned coding agent: <one active implementer>
 Agent session: <direct URL or not available>
-Development branch: <branch or not assigned>
+Difficulty/complexity: <existing classification>
+Capability, reasoning effort and concrete tooling/permissions constraints: <as applicable; no provider by default>
+Development branch and base: <actual branch and base or not assigned>
 Associated PRs: <# and direct URL for each, or none yet>
 Latest pushed HEAD SHA: <full SHA or not available>
 Verified status: <state, evidence, and date>
@@ -38,7 +40,7 @@ Next required action: <concrete action>
 Last verified: <YYYY-MM-DD>
 ```
 
-For an existing Issue with no codename, write `Codename: not assigned (existing work; do not invent)` and continue to identify it by its Issue number/link. Record the allocated codename before assigning a new Issue to an agent.
+For an existing Issue with no codename, write `Codename: not assigned (existing work; do not invent)` and continue to identify it by its Issue number/link. Confirm the originating Issue's codename before assigning a new Issue to an agent.
 
 ## Copy/paste implementation handoff
 

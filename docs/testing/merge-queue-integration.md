@@ -52,7 +52,7 @@ Copper Turnstile adapts the existing implementation in place (no competing coord
 5. **Mechanical integration provenance & immediate CI wakeup:**
    - `pull_request_target: synchronize` wakes up from `main`, verifies that the new commit is strictly a 2-parent merge `[previousAuthorizedHead, acceptedMain]` with non-truncated diffs (<300 files), exact commit count, unaltered PR/main blob hashes, and zero overlapping files (holding immediately if any file overlapped!).
    - Copper Turnstile transitions to `status: awaiting_checks` and exits (zero polling runner minutes).
-   - When ordinary CI workflows (`Bibleberry CI`, `Collections Browser Tests`, `Native Android debug build`, `Native iOS simulator build`, `PR Assignment Identity`) complete, **`workflow_run: completed`** wakes up Copper Turnstile immediately from `main` (without consuming workflow artifacts or triggering recursively).
+   - When ordinary CI workflows (`Bibleberry CI`, `Collections Browser Tests`, `Native Android debug build`, `Native iOS simulator build`) complete, **`workflow_run: completed`** wakes up Copper Turnstile immediately from `main` (without consuming workflow artifacts or triggering recursively).
    - Once all fresh checks on the integration commit pass, Copper Turnstile re-verifies owner run approval, live branch protection, and review/thread eligibility, merges PR #2 via protected `PUT /pulls/{n}/merge`, and immediately begins PR #3!
    - The 15-minute `schedule` watchdog remains strictly as an idle-gated recovery fallback for missed events or interrupted API calls.
 

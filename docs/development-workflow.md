@@ -15,10 +15,10 @@
 
 The **Bibleberry Development** Project uses four statuses.
 
-1. **Triage** holds candidate Issues. Planning creates engineering assignment Issues here for Dev to evaluate.
+1. **Triage** holds candidate Issues. Any department may record a deduplicated candidate under [§2B](ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments); Dev evaluates engineering work.
 2. **Ready to Assign** means Dev has determined that the scope, acceptance criteria, and dependencies are clear enough to assign. Dev dispatches work when Aaron’s authorization covers the assignment.
 3. **In Progress** covers implementation, PR review, corrections, and merge checks. The Issue stays here while the PR awaits applicable verification and merge authorization or protected merge completion.
-4. **Done** records completion. **Planning, acting as Project Board Steward**, marks an implementation Issue Done only after the PR completing its full scope has merged. If Aaron directs another disposition, Planning records his decision.
+4. **Done** records completion. **Dev, acting as Project Board Steward**, marks an implementation Issue Done only after the PR completing its full scope has merged. If Aaron directs another disposition, Dev records his decision.
 
 See [Department Responsibilities](ai-operations/department-responsibilities.md) for ownership and handoffs at each stage.
 
@@ -26,12 +26,14 @@ See [Department Responsibilities](ai-operations/department-responsibilities.md) 
 
 1. Discuss the concept and investigate relevant technical considerations.
 2. Record significant decisions and unresolved questions in documentation.
-3. Verify whether an existing Issue covers the authorized work. For a new assignment, the authorized creator selects the codename directly under the [Codename Registry](ai-operations/codename-registry.md), then creates and verifies the scoped originating Issue with acceptance criteria.
-4. Create a development branch using the originating Issue number and codename under the [AI Development Protocol](ai-development-protocol.md).
+3. Verify whether an existing Issue covers the authorized work. For a new assignment, the authorized creator applies the codename convention in [AI Development Protocol §2B](ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments), then creates and verifies the scoped originating Issue with acceptance criteria.
+4. Create a traceable development branch under the [AI Development Protocol](ai-development-protocol.md), recording actual Issue, PR, owner, branch and base.
 5. Implement and test the changes.
 6. Open a Pull Request for review.
 7. For technical/software changes, obtain Independent Review's exact-HEAD disposition; **Review's Checks & Merge** verifies required CI, review evidence, and merge readiness. For strictly administrative/governance-documentation PRs, Aaron may expressly deem technical Review inapplicable and approve the work himself; Review records that decision and still checks applicable requirements.
-8. **Only within Aaron's applicable authorization**, Review may coordinate the protected merge process into `main` under [AI Development Protocol §2C](ai-development-protocol.md#2c-protected-merge-authorization-and-coordination). Close the originating Issue only when its full scope and acceptance criteria have been satisfied; otherwise keep it open. Planning, as Project Board Steward, reconciles **Done** against the accepted outcome.
+8. **Only within Aaron's applicable authorization**, Review may coordinate the protected merge process into `main` under [AI Development Protocol §2C](ai-development-protocol.md#2c-protected-merge-authorization-and-coordination). Close the originating Issue only when its full scope and acceptance criteria have been satisfied; otherwise keep it open. Dev, as Project Board Steward, reconciles **Done** against the accepted outcome.
+
+Dev retains the assignment's difficulty/complexity classification and recommends model capability and reasoning effort when meaningful, plus concrete tool, permission or environment constraints. Aaron chooses the available model and delivery platform; do not routinely recommend a provider by assignment type. Record actual agent/session/branch ownership. An authorized dispatch includes corrections within its original scope by default; Dev coordinates the existing branch when appropriate. Escalate expanded scope and substantive decisions, and independently review the revised candidate and applicable checks.
 
 ## Weekly Operating Review
 
@@ -49,7 +51,7 @@ Use the existing **Bibleberry Development** GitHub Project board for work status
 
 ### During the review
 
-- **Planning's Project Board Steward** reconciles the board against linked Issues and PRs using **Triage → Ready to Assign → In Progress → Done**, implementing Dev's readiness and active-work decisions. For technical PRs, inspect the PR Conversation for the latest Independent Review disposition and its reviewed SHA. For strictly administrative/governance-documentation PRs without technical review, inspect Aaron's explicit applicability/approval decision. Use the completing merged PR or Aaron's recorded direction to reconcile completion.
+- **Dev's Project Board Steward** reconciles the board against linked Issues and PRs using **Triage → Ready to Assign → In Progress → Done**. For technical PRs, inspect the PR Conversation for the latest Independent Review disposition and its reviewed SHA. For strictly administrative/governance-documentation PRs without technical review, inspect Aaron's explicit applicability/approval decision. Use the completing merged PR or Aaron's recorded direction to reconcile completion.
 - Check open PRs for required CI status, reported functional/regression checks, unresolved comments, and required editorial approvals. Follow [AI Development Protocol](ai-development-protocol.md) and [Regression Smoke-Test Checklist](testing/regression-smoke-checklist.md).
 - Distinguish **documented**, **approved**, **implemented**, **verified**, **merged**, and **released**. Capture scope changes and major decisions in the relevant `docs/` file, with an Issue/PR link.
 - Keep issues concise and avoid recurring duplicate tickets or a large status report. The weekly review can be handled asynchronously in conversation and the GitHub board.

@@ -49,7 +49,6 @@ on:
       - Collections Browser Tests
       - Native Android debug build
       - Native iOS simulator build
-      - PR Assignment Identity
     types: [completed]
   schedule:
     # Recovery watchdog fallback for missed webhooks or interrupted API calls (zero runners when idle).

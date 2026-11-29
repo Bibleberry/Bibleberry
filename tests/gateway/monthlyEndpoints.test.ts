@@ -2,6 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { handleGatewayRequest } from '../../src/gateway/handler.ts'
 import { daysInMonth, formatCivilDate } from '../../src/gateway/localRelease.ts'
+import {
+  validateAndProjectLibraryMonthSummary,
+  validateAndProjectNewsArticle,
+} from '../../src/gateway/monthlyProjection.ts'
+import {
+  validateAndProjectCatalogSummary,
+  validateAndProjectChallenge,
+} from '../../src/gateway/projection.ts'
 import type { GatewayEnv, GatewayFetch } from '../../src/gateway/types.ts'
 
 const TEST_ENV: GatewayEnv = {
@@ -1127,5 +1135,137 @@ test('emergency withdrawn Challenge with retracted title/Scripture/review keeps 
       { getNow, fetchImpl: badFetch },
     )
     assert.equal(res.status, 404)
+  }
+})
+
+test('canonical dot-ID rejection is consistent fail-closed (404 / draftDocument) across Month, Progress, Library, Challenge, Catalog, and News projections', async () => {
+  for (const dotId of ['custom.id.day1', 'versions.r2.r08a-stg-2098-04-day-01']) {
+    const dotMonth = makeMonthlyPublicationDoc('2098-04')
+    dotMonth.slots[0].challenge._id = dotId
+    dotMonth.slots[0].rawChallengeRef = dotId
+    dotMonth.rosterFinalization.finalizedChallengeIds[0] = dotId
+    dotMonth.discoveries[0].qualifyingChallengeIds[0] = dotId
+
+    const logs: Array<Record<string, unknown>> = []
+    const logger = (event: unknown) => {
+      logs.push(event as Record<string, unknown>)
+    }
+    const mockFetch = createMockFetch(() =>
+      new Response(JSON.stringify({ result: dotMonth }), { status: 200 }),
+    )
+
+    // Preview route -> neutral 404 + structured projection draftDocument diagnostic
+    const previewRes = await handleGatewayRequest(
+      new Request('http://localhost/api/months/2098-04/preview', {
+        headers: { 'X-Bibleberry-Timezone': 'America/New_York' },
+      }),
+      TEST_ENV,
+      { getNow: () => new Date('2098-03-28T12:00:00Z'), fetchImpl: mockFetch, logger },
+    )
+    assert.equal(previewRes.status, 404)
+    const previewBody = await previewRes.text()
+    assert.equal(previewBody.includes(TEST_ENV.SANITY_READ_TOKEN), false)
+    assert.equal(previewBody.includes(dotId), false)
+
+    // Detail route -> neutral 404
+    const detailRes = await handleGatewayRequest(
+      new Request('http://localhost/api/months/2098-04', {
+        headers: { 'X-Bibleberry-Timezone': 'America/New_York' },
+      }),
+      TEST_ENV,
+      { getNow: () => new Date('2098-04-01T12:00:00Z'), fetchImpl: mockFetch, logger },
+    )
+    assert.equal(detailRes.status, 404)
+
+    // Progress route -> neutral 404
+    const progressRes = await handleGatewayRequest(
+      new Request('http://localhost/api/months/2098-04/progress', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Bibleberry-Timezone': 'America/New_York',
+        },
+        body: JSON.stringify({ completedChallengeIds: [`cms:${dotId}`] }),
+      }),
+      TEST_ENV,
+      { getNow: () => new Date('2098-04-01T12:00:00Z'), fetchImpl: mockFetch, logger },
+    )
+    assert.equal(progressRes.status, 404)
+
+    assert.equal(logs.length, 3)
+    for (const entry of logs) {
+      assert.equal(entry.event, 'contentUnavailable')
+      assert.equal(entry.stage, 'projection')
+      assert.equal(entry.reason, 'draftDocument')
+      assert.equal(JSON.stringify(entry).includes(TEST_ENV.SANITY_READ_TOKEN), false)
+    }
+
+    // Library historical projection -> draftDocument
+    assert.deepEqual(
+      validateAndProjectLibraryMonthSummary(
+        dotMonth,
+        { authorizedLocalDate: '2098-05-01', effectiveTimeZone: 'America/New_York' },
+        { sanityProjectId: TEST_ENV.SANITY_PROJECT_ID, sanityDataset: TEST_ENV.SANITY_DATASET },
+      ),
+      { ok: false, reason: 'draftDocument' },
+    )
+
+    // Single Challenge & Catalog projections -> draftDocument
+    const dotChallenge = {
+      _id: dotId,
+      _type: 'challenge',
+      title: 'Dot ID Challenge',
+      slug: 'dot-id-challenge',
+      challengeType: 'teaching',
+      withdrawn: false,
+      releaseAt: '2098-04-01T00:00:00.000Z',
+      editorialEligibility: { adaptationReviewed: true, reviewedAt: '2098-03-15T12:00:00.000Z' },
+      unapprovedBlockCount: 0,
+      primaryScripture: {
+        reference: 'Psalm 23:1',
+        translation: 'Not configured',
+        textStatus: 'referenceOnly',
+        usageRightsConfirmed: false,
+        practiceStatus: 'notConfigured',
+      },
+      screens: [
+        {
+          _key: 's1',
+          _type: 'challengeScreen',
+          blocks: [{ _key: 'b1', _type: 'statementBlock', text: 'Synthetic' }],
+        },
+      ],
+    }
+    assert.deepEqual(
+      validateAndProjectChallenge(dotChallenge, Date.parse('2098-04-02T00:00:00Z'), '2098-04-02'),
+      { ok: false, reason: 'draftDocument' },
+    )
+    assert.deepEqual(
+      validateAndProjectCatalogSummary(dotChallenge, Date.parse('2098-04-02T00:00:00Z'), '2098-04-02'),
+      { ok: false, reason: 'draftDocument' },
+    )
+
+    // News projection with dot-delimited ID -> draftDocument
+    assert.deepEqual(
+      validateAndProjectNewsArticle(
+        {
+          _id: `custom.news.${dotId}`,
+          _type: 'newsArticle',
+          title: 'Dot News',
+          slug: 'dot-news',
+          category: 'announcement',
+          summary: 'Summary',
+          publishOnDate: '2098-04-01',
+          withdrawn: false,
+          editorialReview: {
+            reviewedBy: 'Aaron Waid',
+            reviewerRole: 'technical_synthetic',
+            reviewedAt: '2098-03-15T12:00:00.000Z',
+          },
+        },
+        '2098-04-02',
+      ),
+      { ok: false, reason: 'draftDocument' },
+    )
   }
 })

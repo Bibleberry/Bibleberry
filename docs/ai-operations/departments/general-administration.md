@@ -1,7 +1,7 @@
 # Bibleberry | General Administration Department Charter
 
 **Department:** General Administration  
-**Status:** Accepted permanent department charter (merged in PR #294, November 22, 2026)  
+**Provenance:** Earlier charter accepted in PR #294, November 22, 2026; this revision is not claimed to have been accepted there.  
 **Authority:** Aaron Waid, Project Owner  
 **Repository:** `Bibleberry/Bibleberry`  
 **Governing handoff standard:** `docs/ai-operations/handoff-standard.md`
@@ -104,19 +104,11 @@ General Administration may independently:
 
 ### 3.2 Actions Requiring Authorization
 
-General Administration must receive Aaron's authorization before:
+Admin may create candidates under the shared [candidate authority and identity rules](../department-responsibilities.md#departments-and-assignment-flow). A candidate Issue is not implementation authorization. Under [AI Development Protocol §1A](../../ai-development-protocol.md#1a-owner-authority-and-standing-delegation), a dispatched Issue authorizes implementation through the normal Issue/PR/Review path, and Admin may change repository files for its own dispatched Issues like any department. Engineering dispatch and priorities belong to Dev, and merging to Review. General Administration needs Aaron's recorded decision before:
 
-- Modifying GitHub Issues, PRs, Project settings, or repository files.
-- Establishing or changing permanent organizational policy.
-- Reassigning departmental responsibilities.
-- Dispatching coding agents.
-- Changing implementation priorities or approved scope.
-- Altering CI, development environments, or release settings.
-- Merging PRs or deploying software.
+- Any §1A reserved decision, including organizational structure (departments, permanent responsibilities, appointments), spending, production deployment or data, secrets, repository or Project settings, and new product direction.
 
 A recommendation is not an authorization.
-
-Aaron retains final project-management, technical acceptance, merge, and release authority.
 
 Alexis retains appropriate theological, editorial, and ministry-facing visual authority.
 
@@ -144,21 +136,13 @@ General Administration does not issue independent code-review approvals in place
 
 ### Coding Agents
 
-Coding agents implement authorized assignments under **Dev's selection, assignment and coordination**. Typically these resources include Claude Code, Codex, Antigravity and Copilot; they are not departments.
+Implementers carry out authorized engineering assignments under **Dev's selection, assignment and coordination**, independent of model or platform; they are not departments.
 
 General Administration does not independently commission coding work or assume implementation ownership.
 
-### Engineering Issue Planning
+### Engineering intake and Research
 
-Engineering Issue Planning (Planning) investigates upcoming engineering requirements, examines accepted implementations and existing Issues, identifies dependencies, and creates bounded candidate engineering Issues within Aaron's authorized planning initiatives.
-
-Planning maintains the [Codename Registry](../codename-registry.md) and reconciles allocation records. Authorized creators select and verify their own codenames. Planning establishes acceptance criteria and verification expectations, and places new candidate Issues in Triage on the existing Bibleberry Development Project. **Planning also owns Project Board Stewardship**, including routine board administration and evidence-based reconciliation without overruling Dev's implementation decisions.
-
-Development Management (Dev) evaluates readiness, manages engineering sequencing, selects coding agents, and dispatches authorized work.
-
-General Administration supports cross-department coordination and organizational governance but does not assume Planning's engineering research or Issue-creation responsibilities.
-
-Planning's authority to create candidate Issues does not authorize implementation. Aaron retains final engineering and organizational authority.
+Dev owns engineering intake, readiness, dispatch and Project Board Stewardship. [Research](research.md) provides commissioned support, not a required gate. [Planning](engineering-issue-planning.md) is retired; active investigations and existing Issues transfer to Dev without renaming or closing them. Admin supports coordination when requested, not as a prerequisite to ordinary handoffs.
 
 ## 5. Sources of Truth
 
@@ -183,9 +167,9 @@ A previous conversation's recollection is not sufficient evidence of current rep
 
 General Administration must recognize and consistently use Bibleberry's permanent two-word assignment codenames **for engineering and non-engineering PR-producing work**.
 
-The governing naming and authorization gate is in [AI Development Protocol §2B](../../ai-development-protocol.md) and the [AI Department Handoff Standard](../handoff-standard.md). **Before creating a branch, changing a file or opening a PR**, verify Aaron's authorized scope, the responsible department, a relevant existing Issue, and its permanent codename. If none exists for the authorized new work, create the Issue **first** with Aaron's authorization and directly select and verify its codename through the [Codename Registry](../codename-registry.md). Route an authorization gap to Aaron. An incidental documentation or governance request is not an exemption.
+The governing naming and authorization gate is in [AI Development Protocol §2B](../../ai-development-protocol.md) and the [AI Department Handoff Standard](../handoff-standard.md). **Before creating a branch, changing a file or opening a PR**, verify the authorized scope (§1A), the responsible department, a relevant existing Issue, and its permanent codename. If none exists, create the candidate Issue **first** under §2B. Route a reserved decision (§1A) to Aaron. An incidental documentation or governance request is not an exemption.
 
-When discussing any Issue-backed assignment, use the established codename and originating GitHub Issue number, with the PR number when applicable. Engineering Planning's delegated Issue creation remains engineering-only; Admin coordinates owner-authorized non-engineering documentation and governance work rather than silently extending Planning's authority.
+When discussing any Issue-backed assignment, use the established codename and originating GitHub Issue number, with the PR number when applicable. Candidate creation does not authorize repository changes or implementation.
 
 For example:
 
@@ -215,26 +199,7 @@ The department should not create unnecessary Issues, procedures, or reporting re
 
 ## 8. Successor Continuity
 
-The outgoing Admin handoff must include exceptional verification/merge troubleshooting assignments, relevant evidence and any unresolved cross-department blockers. Routine Checks & Merge continuity belongs to Independent Review. Preserve special-project coordinator authority and independence, the rollout and permissions checkpoint, and the [common PR checkpoint](../handoff-standard.md#46-verification-checkpoint) for relevant PRs.
-
-General Administration follows:
-
-`docs/ai-operations/handoff-standard.md`
-
-When Aaron requests a conversational handoff, the outgoing General Administration chat must preserve:
-
-- The current state of organizational initiatives.
-- Significant decisions and authorizations Aaron made.
-- Active special assignments and their status.
-- Unresolved operational problems.
-- Important cross-department dependencies.
-- Applicable GitHub references and verification checkpoints.
-- Immediate next actions or decisions awaiting Aaron.
-- Any temporary responsibilities or restrictions relevant to the successor.
-
-The handoff must not recreate this charter or unnecessarily summarize the entire history of Bibleberry.
-
-The incoming conversation must consult the permanent charter and verify time-sensitive project information before acting.
+Follow the [common handoff standard](../handoff-standard.md): pass only exceptional context not reliably recoverable from durable records, such as interrupted troubleshooting, temporary coordinator authority and its limits, or an access gap. Preserve material obligations and next actions in authorized records, or identify the preservation blocker. Routine Checks & Merge continuity belongs to Review. The successor verifies current evidence and authorization before acting.
 
 ## 9. Operational Risks
 

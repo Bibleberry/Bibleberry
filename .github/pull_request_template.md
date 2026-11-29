@@ -8,7 +8,7 @@ Replace `123` with **the one originating Issue number** before submitting the PR
 - Use `Refs #N` for partial work or when the Issue should remain open after this PR.
 - Use `Fixes #N` or `Closes #N` only if this PR satisfies **all** of the Issue's acceptance criteria and should close it when merged.
 
-The two-word codename in the PR title must match the originating Issue's title.
+The PR title must use the existing codename from its originating Issue. Do not assign or change a codename in the PR.
 
 ## Changes Made
 -
@@ -38,11 +38,11 @@ If none were discovered, state: **No material incidental findings discovered.**
 See [AI Development Protocol §5A](../docs/ai-development-protocol.md#5a-incidental-findings-and-engineering-knowledge-preservation).
 
 ## Review Notes
-Explain anything Aaron should inspect before accepting this pull request.
+Explain anything the reviewer should inspect before accepting this pull request. Note any reserved decision ([§1A](../docs/ai-development-protocol.md#1a-owner-authority-and-standing-delegation)) this PR needs from Aaron, or write None.
 
 ## Final Checklist
 - [ ] No unrelated modifications
 - [ ] No credentials, API secrets, or private keys committed
 - [ ] No unapproved product or editorial changes
 - [ ] Material incidental findings have been preserved in accordance with the AI Development Protocol.
-- [ ] Ready for human review
+- [ ] Ready for independent review

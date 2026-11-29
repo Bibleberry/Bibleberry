@@ -4,6 +4,7 @@ import {
   CARD_PLACEHOLDER_PATTERN,
   daysInMonth,
   formatCivilDate,
+  hasNamespaceDelimiter,
   parseYearMonth,
   stripDraftPrefix,
   YEAR_MONTH_PATTERN,
@@ -714,6 +715,11 @@ export const monthlyPublication = defineType({
                 message: `Slot ${i + 1} references draft ID "${ref}". Reference the published base Challenge ID instead.`,
                 path: ['slots', i, 'challenge'],
               })
+            } else if (hasNamespaceDelimiter(ref)) {
+              issues.push({
+                message: `Slot ${i + 1} references non-canonical Challenge ID "${ref}" containing a namespace delimiter ("."). Canonical published Challenge IDs must not contain ".".`,
+                path: ['slots', i, 'challenge'],
+              })
             }
           }
         } else if (typeof version === 'number' && Number.isInteger(version) && version >= 2) {
@@ -773,6 +779,11 @@ export const monthlyPublication = defineType({
                   message: `Slot ${i + 1} references draft ID "${ref}". Reference the published base Challenge ID instead.`,
                   path: ['slots', i, 'challenge'],
                 })
+              } else if (hasNamespaceDelimiter(ref)) {
+                issues.push({
+                  message: `Slot ${i + 1} references non-canonical Challenge ID "${ref}" containing a namespace delimiter ("."). Canonical published Challenge IDs must not contain ".".`,
+                  path: ['slots', i, 'challenge'],
+                })
               }
             } else if (
               slot.slotStatus === 'withdrawn' &&
@@ -792,7 +803,7 @@ export const monthlyPublication = defineType({
         let hasInvalidFinalizedId = false
 
         for (const item of rawFinalizedIds) {
-          if (typeof item !== 'string' || !item.trim() || item.startsWith('drafts.')) {
+          if (typeof item !== 'string' || !item.trim() || item.startsWith('drafts.') || hasNamespaceDelimiter(item)) {
             hasInvalidFinalizedId = true
             break
           }
@@ -836,6 +847,11 @@ export const monthlyPublication = defineType({
             if (ref.startsWith('drafts.')) {
               issues.push({
                 message: `Discovery "${String(disc.discoverySlug || d)}" cannot reference draft ID "${ref}".`,
+                path: ['discoveries', d, 'qualifyingChallenges'],
+              })
+            } else if (hasNamespaceDelimiter(baseRef)) {
+              issues.push({
+                message: `Discovery "${String(disc.discoverySlug || d)}" references non-canonical Challenge ID "${ref}" containing a namespace delimiter (".").`,
                 path: ['discoveries', d, 'qualifyingChallenges'],
               })
             } else if (withdrawnSlotRefs.has(baseRef)) {
