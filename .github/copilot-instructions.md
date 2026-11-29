@@ -3,6 +3,7 @@
 ## Authority and source of truth
 - **CURRENT PRODUCT AUTHORITY, NOVEMBER 8:** Read [`docs/product/2026-11-08-approved-reader-experience-and-month-screen.md`](../docs/product/2026-11-08-approved-reader-experience-and-month-screen.md) first for Month Screen, Shelf/Library, discovery, Finish, Hub announcements, welcome preview and guest merges. It explicitly overrides contradictory older Issues, proposals and November 7 text. Aaron approved these product behaviors; no code implementation is implied.
 - Follow `docs/ai-development-protocol.md`, `docs/development-workflow.md`, approved Issues and `.github/pull_request_template.md`. Inspect relevant code before editing.
+- For a new human-directed assignment that requires an Issue, apply the codename convention in `docs/ai-development-protocol.md` §2B; the former registry is superseded. Preserve existing Issue codenames.
 - Aaron Waid approves technical scope, merges and releases. Alexis Waid approves theology, editorial adaptations and ministry-facing visual decisions.
 - Planning documents mix agreed principles with **unapproved proposals**. Discussion, fixtures or mockups are not implementation authorization. Identify open decisions; do not resolve them independently.
 - "Bibleberry" is a provisional app name; Realigned is a separate podcast.

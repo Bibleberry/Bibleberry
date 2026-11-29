@@ -8,7 +8,7 @@ Replace `123` with **the one originating Issue number** before submitting the PR
 - Use `Refs #N` for partial work or when the Issue should remain open after this PR.
 - Use `Fixes #N` or `Closes #N` only if this PR satisfies **all** of the Issue's acceptance criteria and should close it when merged.
 
-The two-word codename in the PR title must match the originating Issue's title.
+The PR title must use the existing codename from its originating Issue. Do not assign or change a codename in the PR.
 
 ## Changes Made
 -
