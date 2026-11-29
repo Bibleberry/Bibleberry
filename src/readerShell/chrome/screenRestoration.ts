@@ -1,6 +1,7 @@
 import type { RouteRestoration } from '../navigation/index.ts'
 
 const activeScreenSelector = '.r06-screen:not([hidden])'
+const deferredRouteSelector = '[data-reader-route-loading], [data-reader-route-load-failure]'
 const monthAgendaSelector = '[data-month-agenda]'
 
 export function captureScreenRestoration(
@@ -8,7 +9,7 @@ export function captureScreenRestoration(
   lastFocused: HTMLElement | null,
 ): RouteRestoration | undefined {
   const screen = viewport.querySelector<HTMLElement>(activeScreenSelector)
-  if (!screen) return
+  if (!screen || screen.querySelector(deferredRouteSelector)) return
   const agenda = screen.querySelector(monthAgendaSelector)
   if (screen.hasAttribute('data-month-screen') && !agenda) return
 
@@ -71,6 +72,8 @@ export function restoreScreen(
   if (focusScreen && !screen.contains(document.activeElement)) screen.focus({ preventScroll: true })
 
   const restore = () => {
+    if (screen.querySelector('[data-reader-route-load-failure]')) return true
+    if (screen.querySelector('[data-reader-route-loading]')) return false
     const agenda = month ? screen.querySelector(monthAgendaSelector) : null
     if (month && !agenda) return false
     const preview = agenda?.getAttribute('data-month-agenda') === 'preview'
@@ -108,7 +111,8 @@ export function restoreScreen(
   observer.observe(screen)
   // A new Month calendar or a loaded News feed can occupy the same height as
   // its loading view. Observe their content so a returning control can receive focus.
-  const waitsForContent = month || screen.hasAttribute('data-news-screen') || Boolean(screen.querySelector('.library-page'))
+  const waitsForContent = month || screen.hasAttribute('data-news-screen')
+    || Boolean(screen.querySelector('.library-page, [data-reader-route-loading]'))
   const contentObserver = waitsForContent ? new MutationObserver(restoreWhenReady) : undefined
   contentObserver?.observe(screen, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-library-restoration-ready'] })
   if (month) {
