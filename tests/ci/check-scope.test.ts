@@ -8,7 +8,7 @@ import {
 } from '../../scripts/ci/check-scope.mjs';
 
 test('CI scope evaluation: push event always triggers full verification', () => {
-  const targets = ['reader', 'studio', 'cms-adapter', 'release-gateway', 'collections-browser'];
+  const targets = ['reader', 'reader-core', 'studio', 'cms-adapter', 'release-gateway', 'collections-browser'];
   for (const target of targets) {
     const result = evaluateScope(target, ['docs/readme.md'], 'push');
     assert.equal(result.shouldRun, true);
@@ -21,16 +21,15 @@ test('CI scope evaluation: workflow_dispatch event always triggers full executio
   assert.equal(result.shouldRun, true);
 });
 
-test('CI scope evaluation: universal manifests, lint configs, and workflow definitions trigger all targets', () => {
-  const targets = ['reader', 'studio', 'cms-adapter', 'release-gateway', 'collections-browser'];
+test('CI scope evaluation: universal manifests, the CI workflow, and CI logic trigger all targets', () => {
+  const targets = ['reader', 'reader-core', 'studio', 'cms-adapter', 'release-gateway', 'collections-browser'];
   const universalFiles = [
     'package.json',
     'package-lock.json',
-    'eslint.config.js',
+    '.nvmrc',
     '.github/workflows/ci.yml',
-    '.github/workflows/collections-browser.yml',
     'scripts/ci/check-scope.mjs',
-    'tests/ci/check-scope.test.ts',
+    'scripts/ci/reader-aggregate.mjs',
   ];
 
   for (const file of universalFiles) {
@@ -142,7 +141,7 @@ test('CI scope evaluation: docs-only PR skips all test suites', () => {
     '.gitignore',
     '.gitattributes',
   ];
-  const targets = ['reader', 'studio', 'cms-adapter', 'release-gateway', 'collections-browser'];
+  const targets = ['reader', 'reader-core', 'studio', 'cms-adapter', 'release-gateway', 'collections-browser'];
 
   for (const target of targets) {
     const result = evaluateScope(target, docsFiles, 'pull_request');
@@ -155,7 +154,7 @@ test('CI scope evaluation: docs-only PR skips all test suites', () => {
   }
 });
 
-test('CI scope evaluation: Studio-only PR runs studio but skips reader and collections', () => {
+test('CI scope evaluation: Studio-only PR runs studio and reader-core lint but skips reader browser lanes and collections', () => {
   const studioFiles = ['studio/schemaTypes/challenge.ts', 'studio/tests/schema.test.ts'];
 
   const studioResult = evaluateScope('studio', studioFiles, 'pull_request');
@@ -163,6 +162,10 @@ test('CI scope evaluation: Studio-only PR runs studio but skips reader and colle
 
   const readerResult = evaluateScope('reader', studioFiles, 'pull_request');
   assert.equal(readerResult.shouldRun, false);
+
+  // Brisk Current (#427): `npm run lint` (eslint .) in reader-core lints Studio TypeScript.
+  assert.equal(evaluateScope('reader-core', studioFiles, 'pull_request').shouldRun, true);
+  assert.equal(evaluateScope('reader-core', ['studio/README.md', 'studio/package.json'], 'pull_request').shouldRun, false);
 
   const collectionsResult = evaluateScope('collections-browser', studioFiles, 'pull_request');
   assert.equal(collectionsResult.shouldRun, false);
@@ -217,8 +220,13 @@ test('CI scope evaluation: safe fallbacks for edge cases and undetermined scope'
   // Unknown target must fail open to execution
   assert.equal(evaluateScope('nonexistent-target', ['src/foo.ts'], 'pull_request').shouldRun, true);
 
-  // Empty changed files list (diff clean, 0 files modified)
-  assert.equal(evaluateScope('reader', [], 'pull_request').shouldRun, false);
+  // Brisk Current (#427): an empty comparison proves nothing was unrelated, so it runs.
+  assert.equal(evaluateScope('reader', [], 'pull_request').shouldRun, true);
+  assert.equal(evaluateScope('reader', ['', '  '], 'pull_request').shouldRun, true);
+
+  // Unrecognized events never skip.
+  assert.equal(evaluateScope('reader', ['docs/readme.md'], 'schedule').shouldRun, true);
+  assert.equal(evaluateScope('reader', ['docs/readme.md'], 'pull_request_target').shouldRun, true);
 });
 
 test('Git diff safety: invalid or missing baseRef returns null without single-commit guessing', () => {
@@ -250,7 +258,7 @@ test('Workflow concurrency: sibling PRs are independent while pushes to same PR 
 
 
 test('Merge queue scope: always verify the complete integrated SHA, even for docs-only or empty diffs', () => {
-  const targets = ['reader', 'studio', 'cms-adapter', 'release-gateway', 'collections-browser'];
+  const targets = ['reader', 'reader-core', 'studio', 'cms-adapter', 'release-gateway', 'collections-browser'];
   for (const target of targets) {
     for (const changedFiles of [[], ['docs/readme.md'], null, undefined]) {
       const result = evaluateScope(target, changedFiles, 'merge_group');
