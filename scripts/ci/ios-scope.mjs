@@ -16,7 +16,36 @@ const sourceConfig = /\/(?:config\/|[^/]+\.config\.)/
 const staticAsset = /\.(?:avif|gif|ico|jpe?g|png|svg|webp|woff2?|ttf|otf|pdf|mp3|mp4|webm|vtt)$/i
 const unrelatedFolder = /^(?:android|docs|studio|supabase)\//
 const runtimeTest = /^tests\/(?:ci\/|.*(?:ios|native|simulator|capacitor|lifecycle|deepLink|preferences|participation|shelfPersistence|readerProfile))/i
+// Non-iOS tooling: no iOS job reads it. The iOS build runs only `npm ci`, `tsc -b` over
+// `src` and `vite.config.ts`, `vite build`, `cap sync` and scripts/ci/build-ios-simulator.sh.
+const unrelatedTooling = /^scripts\/(?:accountDatabase|accountSupabase|accountVerification|performance|release|releaseAudit|testing)\//
 const unrelatedFiles = new Set([
+  '.github/copilot-instructions.md',
+  '.github/pull_request_template.md',
+  '.github/dependabot.yml',
+  '.github/workflows/ci.yml',
+  '.github/workflows/collections-browser.yml',
+  '.github/workflows/merge-queue-batch.yml',
+  '.github/workflows/pr-assignment-identity.yml',
+  'scripts/ci/check-scope.mjs',
+  'scripts/ci/merge-queue-batch.ts',
+  'scripts/ci/merge-queue-batch-lib.ts',
+  'scripts/performance-baseline.ts',
+  'scripts/r08a-monthly-fixtures.ts',
+  'scripts/run-smoke-suite.ts',
+  'scripts/staging-fixtures.ts',
+  'scripts/verify-staging-acceptance.ts',
+  // Linux-only CI policy tests that do not read any iOS workflow or harness.
+  'tests/ci/check-scope.test.ts',
+  'tests/ci/ci-coverage-repair.test.ts',
+  'tests/ci/collections-browser-coverage.test.ts',
+  'tests/ci/hermetic-regressions.test.ts',
+  'tests/ci/merge-queue-batch.test.ts',
+  'tests/ci/merge-queue-config.test.ts',
+  'tests/ci/reader-shell-ci.test.ts',
+  'tests/ci/reader-shell-playwright-ci.test.ts',
+  'tests/ci/smokePreviewLifecycle.test.ts',
+  'tests/ci/static-asset-headers.test.ts',
   '.github/workflows/native-android.yml',
   'README.md',
   'info.md',
@@ -55,13 +84,42 @@ function changedPaths(cwd, before, after) {
   return changes
 }
 
-export function detectIosScope({ event, base, head, build, cwd }) {
-  if (event !== 'pull_request') return { scope: 'runtime', reason: 'Full acceptance for non-PR events' }
+const zeroSha = /^0{40}$/
 
+function classifyChanges(cwd, changes) {
+  let scope = 'none'
+  for (const { status, path, before, after } of changes) {
+    if (unrelatedFolder.test(path) || unrelatedTooling.test(path) || unrelatedFiles.has(path)
+        || (path.startsWith('tests/') && !runtimeTest.test(path))) continue
+    if (nativeSource.test(path) || nativeStorage.has(path)) {
+      return { scope: 'runtime', reason: 'Native integration source changed' }
+    }
+
+    if (webSource.test(path) && !sourceConfig.test(path)) {
+      // Inspect both versions to catch a new native bridge and the removal of an existing one.
+      if ((status !== 'A' && nativeReference.test(git(cwd, 'cat-file', 'blob', `${before}:${path}`)))
+        || (status !== 'D' && nativeReference.test(git(cwd, 'cat-file', 'blob', `${after}:${path}`)))) {
+        return { scope: 'runtime', reason: 'Changed web source references native integration' }
+      }
+    } else if (!/^(?:src|public)\//.test(path) || !staticAsset.test(path)) {
+      // Native projects, CI, packaging inputs and unfamiliar paths all require runtime.
+      return { scope: 'runtime', reason: 'Native, packaging, CI, or unclassified input changed' }
+    }
+    scope = 'build'
+  }
+  return { scope, reason: scope === 'build' ? 'Web bundle inputs changed' : 'Only unrelated paths changed' }
+}
+
+function verifiedCheckout(cwd, build) {
+  return typeof build === 'string' && sha.test(build)
+    && git(cwd, 'rev-parse', '--is-shallow-repository').trim() === 'false'
+    && git(cwd, 'rev-parse', 'HEAD').trim() === build
+}
+
+function pullRequestScope({ base, head, build, cwd }) {
   try {
-    if (![base, head, build].every(value => typeof value === 'string' && sha.test(value))
-        || git(cwd, 'rev-parse', '--is-shallow-repository').trim() !== 'false'
-        || git(cwd, 'rev-parse', 'HEAD').trim() !== build
+    if (![base, head].every(value => typeof value === 'string' && sha.test(value))
+        || !verifiedCheckout(cwd, build)
         || git(cwd, 'show', '-s', '--format=%P', build).trim() !== `${base} ${head}`) {
       throw new Error('Cannot verify the PR merge commit against the event')
     }
@@ -73,30 +131,37 @@ export function detectIosScope({ event, base, head, build, cwd }) {
       ...changedPaths(cwd, base, build),
     ]
     if (!changes.length) throw new Error('PR diff is empty')
-
-    let scope = 'none'
-    for (const { status, path, before, after } of changes) {
-      if (unrelatedFolder.test(path) || unrelatedFiles.has(path)
-          || (path.startsWith('tests/') && !runtimeTest.test(path))) continue
-      if (nativeSource.test(path) || nativeStorage.has(path)) {
-        return { scope: 'runtime', reason: 'Native integration source changed' }
-      }
-
-      if (webSource.test(path) && !sourceConfig.test(path)) {
-        // Inspect both versions to catch a new native bridge and the removal of an existing one.
-        if ((status !== 'A' && nativeReference.test(git(cwd, 'cat-file', 'blob', `${before}:${path}`)))
-          || (status !== 'D' && nativeReference.test(git(cwd, 'cat-file', 'blob', `${after}:${path}`)))) {
-          return { scope: 'runtime', reason: 'Changed web source references native integration' }
-        }
-      } else if (!/^(?:src|public)\//.test(path) || !staticAsset.test(path)) {
-        // Native projects, CI, packaging inputs and unfamiliar paths all require runtime.
-        return { scope: 'runtime', reason: 'Native, packaging, CI, or unclassified input changed' }
-      }
-      scope = 'build'
-    }
-    return { scope, reason: scope === 'build' ? 'Web bundle inputs changed' : 'Only unrelated paths changed' }
+    return classifyChanges(cwd, changes)
   } catch {
     return { scope: 'runtime', reason: 'PR comparison could not be established' }
+  }
+}
+
+// A push to main is classified by exactly what it added to main: the previous main
+// commit must be a strict ancestor of the pushed commit (no force push, no new branch).
+function pushScope({ before, build, forced, cwd }) {
+  try {
+    if (forced !== 'false' || typeof before !== 'string' || !sha.test(before) || zeroSha.test(before)
+        || before === build || !verifiedCheckout(cwd, build)) {
+      throw new Error('Cannot verify the push against the previous main commit')
+    }
+    // Throws unless `before` is an ancestor of the pushed commit.
+    git(cwd, 'merge-base', '--is-ancestor', before, build)
+    const changes = changedPaths(cwd, before, build)
+    if (!changes.length) throw new Error('Push diff is empty')
+    return classifyChanges(cwd, changes)
+  } catch {
+    return { scope: 'runtime', reason: 'Push comparison could not be established' }
+  }
+}
+
+export function detectIosScope({ event, base, head, build, before, forced, cwd }) {
+  switch (event) {
+    case 'pull_request': return pullRequestScope({ base, head, build, cwd })
+    case 'push': return pushScope({ before, build, forced, cwd })
+    case 'schedule': return { scope: 'runtime', reason: 'Scheduled full acceptance of accepted main' }
+    case 'workflow_dispatch': return { scope: 'runtime', reason: 'Manual full acceptance' }
+    default: return { scope: 'runtime', reason: 'Unrecognized event; full acceptance required' }
   }
 }
 
@@ -106,6 +171,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     base: process.env.PR_BASE_SHA,
     head: process.env.PR_HEAD_SHA,
     build: process.env.GITHUB_SHA,
+    before: process.env.PUSH_BEFORE_SHA,
+    forced: process.env.PUSH_FORCED,
   })
   console.log(`iOS scope: ${scope} (${reason})`)
   appendFileSync(process.env.GITHUB_OUTPUT, `scope=${scope}\nreason=${reason}\n`)
