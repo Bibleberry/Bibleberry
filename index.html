@@ -6,6 +6,22 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="theme-color" content="#F3EFE5" />
     <meta name="description" content="A quiet, mobile-first prototype for daily Scripture teaching, Foundations, and reflection." />
+    <!-- Discover fonts from HTML without making them a prerequisite for screen rendering. -->
+    <link
+      id="google-fonts"
+      rel="stylesheet"
+      media="print"
+      href="https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600&amp;family=Poppins:wght@400;500;600&amp;display=swap"
+    />
+    <script type="module">
+      // Vite bundles this module into same-origin JavaScript in production.
+      const fonts = document.getElementById('google-fonts')
+      const enableFonts = () => { fonts.media = 'all' }
+
+      fonts.addEventListener('load', enableFonts, { once: true })
+      // The stylesheet can finish before the module runs, especially from cache.
+      if (fonts.sheet) enableFonts()
+    </script>
     <title>Bibleberry — Scripture, at your pace</title>
   </head>
   <body>
