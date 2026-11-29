@@ -20,10 +20,15 @@ permissions:
   contents: read
 
 jobs:
-  reader-app:
-    name: Build reader application
+  reader-core:
+    name: Reader core (CI policy, unit, lint, build, Worker dry-run)
+    # Brisk Current (#427): part of Build reader application; see the reader-app aggregate.
     # Standard ephemeral GitHub-hosted Ubuntu runner; no dependency on home machines.
     runs-on: ubuntu-24.04
+    outputs:
+      should_run: ${{ steps.scope.outputs.should_run }}
+      sha: ${{ steps.commit.outputs.sha }}
+      verified: ${{ steps.verified.outputs.verified }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,6 +39,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+
+      - name: Record verified commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Evaluate change scope
         id: scope
@@ -102,29 +111,6 @@ jobs:
           tests/releaseAudit/monthlyPublicationAudit.test.ts
           tests/shelfUI/shelfModel.test.ts
 
-      - name: Install Playwright Chromium
-        # Runner image supplies OS libraries; avoid apt mirrors during browser provisioning.
-        # The reader smoke suite still launches actual Chromium and fails if runtime libraries are missing.
-        if: steps.scope.outputs.should_run == 'true'
-        run: npx playwright install chromium
-
-      - name: Run R06 reader shell Playwright acceptance suite
-        if: steps.scope.outputs.should_run == 'true'
-        run: npx playwright test --config tests/readerShell/playwright.config.ts
-
-      - name: Upload Silent Observatory browser evidence
-        if: always() && steps.scope.outputs.should_run == 'true' && hashFiles('test-results/issue-355/*.png') != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: silent-observatory-browser-evidence-${{ github.sha }}
-          path: test-results/issue-355/*.png
-          if-no-files-found: ignore
-          retention-days: 30
-
-      - name: Run Library-to-Shelf unit and browser coverage
-        if: steps.scope.outputs.should_run == 'true'
-        run: npm run test:library-shelf
-
       - name: Lint application
         if: steps.scope.outputs.should_run == 'true'
         run: npm run lint
@@ -137,6 +123,270 @@ jobs:
         if: steps.scope.outputs.should_run == 'true'
         run: npm run check:staging
 
+      - name: Record completed reader verification
+        # Runs only after every verification step above succeeded; the aggregate requires it.
+        id: verified
+        if: steps.scope.outputs.should_run == 'true'
+        run: echo "verified=true" >> "$GITHUB_OUTPUT"
+
+      - name: Report skipped reader verification
+        if: steps.scope.outputs.should_run != 'true'
+        run: |
+          echo "Change-scope skip (irrelevant files; not Draft PR suppression): Reader core verification skipped because no reader source or shared dependencies changed."
+
+  reader-shell-acceptance-1:
+    name: Reader R06 shell Playwright acceptance (shard 1/2)
+    # Brisk Current (#427): part of Build reader application; see the reader-app aggregate.
+    # The suite is split by spec file; every shard proves the two shards partition the full list.
+    # Standard ephemeral GitHub-hosted Ubuntu runner; no dependency on home machines.
+    runs-on: ubuntu-24.04
+    outputs:
+      should_run: ${{ steps.scope.outputs.should_run }}
+      sha: ${{ steps.commit.outputs.sha }}
+      verified: ${{ steps.verified.outputs.verified }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Record verified commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Evaluate change scope
+        id: scope
+        run: node scripts/ci/check-scope.mjs --target reader
+
+      - name: Install dependencies
+        if: steps.scope.outputs.should_run == 'true'
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        # Runner image supplies OS libraries; avoid apt mirrors during browser provisioning.
+        # Browser suites still launch actual Chromium and fail if runtime libraries are missing.
+        if: steps.scope.outputs.should_run == 'true'
+        run: npx playwright install chromium
+
+      - name: Verify R06 reader shell shard partition
+        if: steps.scope.outputs.should_run == 'true'
+        run: node scripts/ci/verify-playwright-shards.mjs --config tests/readerShell/playwright.config.ts --total 2 --shard 1
+
+      - name: Run R06 reader shell Playwright acceptance suite
+        if: steps.scope.outputs.should_run == 'true'
+        run: npx playwright test --config tests/readerShell/playwright.config.ts --shard=1/2
+
+      - name: Upload Silent Observatory browser evidence
+        if: always() && steps.scope.outputs.should_run == 'true' && hashFiles('test-results/issue-355/*.png') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: silent-observatory-browser-evidence-${{ github.sha }}-shard-1
+          path: test-results/issue-355/*.png
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload R06 reader shell failure artifacts
+        if: failure() && steps.scope.outputs.should_run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reader-shell-acceptance-results-shard-1-${{ github.sha }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Record completed reader verification
+        # Runs only after every verification step above succeeded; the aggregate requires it.
+        id: verified
+        if: steps.scope.outputs.should_run == 'true'
+        run: echo "verified=true" >> "$GITHUB_OUTPUT"
+
+      - name: Report skipped reader verification
+        if: steps.scope.outputs.should_run != 'true'
+        run: |
+          echo "Change-scope skip (irrelevant files; not Draft PR suppression): R06 reader shell acceptance shard 1/2 skipped because no reader source or shared dependencies changed."
+
+  reader-shell-acceptance-2:
+    name: Reader R06 shell Playwright acceptance (shard 2/2)
+    # Brisk Current (#427): part of Build reader application; see the reader-app aggregate.
+    # The suite is split by spec file; every shard proves the two shards partition the full list.
+    # Standard ephemeral GitHub-hosted Ubuntu runner; no dependency on home machines.
+    runs-on: ubuntu-24.04
+    outputs:
+      should_run: ${{ steps.scope.outputs.should_run }}
+      sha: ${{ steps.commit.outputs.sha }}
+      verified: ${{ steps.verified.outputs.verified }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Record verified commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Evaluate change scope
+        id: scope
+        run: node scripts/ci/check-scope.mjs --target reader
+
+      - name: Install dependencies
+        if: steps.scope.outputs.should_run == 'true'
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        # Runner image supplies OS libraries; avoid apt mirrors during browser provisioning.
+        # Browser suites still launch actual Chromium and fail if runtime libraries are missing.
+        if: steps.scope.outputs.should_run == 'true'
+        run: npx playwright install chromium
+
+      - name: Verify R06 reader shell shard partition
+        if: steps.scope.outputs.should_run == 'true'
+        run: node scripts/ci/verify-playwright-shards.mjs --config tests/readerShell/playwright.config.ts --total 2 --shard 2
+
+      - name: Run R06 reader shell Playwright acceptance suite
+        if: steps.scope.outputs.should_run == 'true'
+        run: npx playwright test --config tests/readerShell/playwright.config.ts --shard=2/2
+
+      - name: Upload Silent Observatory browser evidence
+        if: always() && steps.scope.outputs.should_run == 'true' && hashFiles('test-results/issue-355/*.png') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: silent-observatory-browser-evidence-${{ github.sha }}-shard-2
+          path: test-results/issue-355/*.png
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload R06 reader shell failure artifacts
+        if: failure() && steps.scope.outputs.should_run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reader-shell-acceptance-results-shard-2-${{ github.sha }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Record completed reader verification
+        # Runs only after every verification step above succeeded; the aggregate requires it.
+        id: verified
+        if: steps.scope.outputs.should_run == 'true'
+        run: echo "verified=true" >> "$GITHUB_OUTPUT"
+
+      - name: Report skipped reader verification
+        if: steps.scope.outputs.should_run != 'true'
+        run: |
+          echo "Change-scope skip (irrelevant files; not Draft PR suppression): R06 reader shell acceptance shard 2/2 skipped because no reader source or shared dependencies changed."
+
+  reader-library-shelf:
+    name: Reader Library-to-Shelf coverage
+    # Brisk Current (#427): part of Build reader application; see the reader-app aggregate.
+    # Standard ephemeral GitHub-hosted Ubuntu runner; no dependency on home machines.
+    runs-on: ubuntu-24.04
+    outputs:
+      should_run: ${{ steps.scope.outputs.should_run }}
+      sha: ${{ steps.commit.outputs.sha }}
+      verified: ${{ steps.verified.outputs.verified }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Record verified commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Evaluate change scope
+        id: scope
+        run: node scripts/ci/check-scope.mjs --target reader
+
+      - name: Install dependencies
+        if: steps.scope.outputs.should_run == 'true'
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        # Runner image supplies OS libraries; avoid apt mirrors during browser provisioning.
+        # Browser suites still launch actual Chromium and fail if runtime libraries are missing.
+        if: steps.scope.outputs.should_run == 'true'
+        run: npx playwright install chromium
+
+      - name: Run Library-to-Shelf unit and browser coverage
+        if: steps.scope.outputs.should_run == 'true'
+        run: npm run test:library-shelf
+
+      - name: Upload Library-to-Shelf failure artifacts
+        if: failure() && steps.scope.outputs.should_run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: library-shelf-results-${{ github.sha }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Record completed reader verification
+        # Runs only after every verification step above succeeded; the aggregate requires it.
+        id: verified
+        if: steps.scope.outputs.should_run == 'true'
+        run: echo "verified=true" >> "$GITHUB_OUTPUT"
+
+      - name: Report skipped reader verification
+        if: steps.scope.outputs.should_run != 'true'
+        run: |
+          echo "Change-scope skip (irrelevant files; not Draft PR suppression): Library-to-Shelf coverage skipped because no reader source or shared dependencies changed."
+
+  reader-smoke:
+    name: Reader regression smoke suite
+    # Brisk Current (#427): part of Build reader application; see the reader-app aggregate.
+    # The smoke runner builds each flag profile itself (7 passes) and restores a public dist/.
+    # Standard ephemeral GitHub-hosted Ubuntu runner; no dependency on home machines.
+    runs-on: ubuntu-24.04
+    outputs:
+      should_run: ${{ steps.scope.outputs.should_run }}
+      sha: ${{ steps.commit.outputs.sha }}
+      verified: ${{ steps.verified.outputs.verified }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Record verified commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Evaluate change scope
+        id: scope
+        run: node scripts/ci/check-scope.mjs --target reader
+
+      - name: Install dependencies
+        if: steps.scope.outputs.should_run == 'true'
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        # Runner image supplies OS libraries; avoid apt mirrors during browser provisioning.
+        # Browser suites still launch actual Chromium and fail if runtime libraries are missing.
+        if: steps.scope.outputs.should_run == 'true'
+        run: npx playwright install chromium
+
       - name: Run reader regression smoke suite
         if: steps.scope.outputs.should_run == 'true'
         run: npm run test:smoke
@@ -148,6 +398,55 @@ jobs:
           name: playwright-smoke-results
           path: test-results/
           retention-days: 7
+
+      - name: Record completed reader verification
+        # Runs only after every verification step above succeeded; the aggregate requires it.
+        id: verified
+        if: steps.scope.outputs.should_run == 'true'
+        run: echo "verified=true" >> "$GITHUB_OUTPUT"
+
+      - name: Report skipped reader verification
+        if: steps.scope.outputs.should_run != 'true'
+        run: |
+          echo "Change-scope skip (irrelevant files; not Draft PR suppression): Reader regression smoke suite skipped because no reader source or shared dependencies changed."
+
+  reader-app:
+    name: Build reader application
+    # Brisk Current (#427): protected check. Fail-closed aggregate of the parallel reader jobs.
+    # always() so a failed, cancelled or skipped child fails this check instead of skipping it;
+    # scripts/ci/reader-aggregate.mjs accepts only success, the same commit and an agreed scope.
+    needs:
+      - reader-core
+      - reader-shell-acceptance-1
+      - reader-shell-acceptance-2
+      - reader-library-shelf
+      - reader-smoke
+    if: always()
+    # Standard ephemeral GitHub-hosted Ubuntu runner; no dependency on home machines.
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Evaluate change scope
+        id: scope
+        run: node scripts/ci/check-scope.mjs --target reader
+
+      - name: Verify reader child jobs
+        env:
+          READER_NEEDS_JSON: ${{ toJSON(needs) }}
+          READER_SCOPE_SHOULD_RUN: ${{ steps.scope.outputs.should_run }}
+        run: |
+          set -euo pipefail
+          head_sha="$(git rev-parse HEAD)"
+          test "$head_sha" = "$GITHUB_SHA"
+          READER_HEAD_SHA="$head_sha" node scripts/ci/reader-aggregate.mjs
 
       - name: Report skipped reader verification
         if: steps.scope.outputs.should_run != 'true'

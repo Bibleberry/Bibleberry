@@ -150,7 +150,8 @@ export function ChallengeReaderHarnessApp() {
     return <DiagnosticsHarness />
   }
 
-  const returnOnFinish = mode === 'persisted' || mode === 'defaultExit'
+  const supplyFinish = params.get('onFinish') === 'true'
+  const returnOnFinish = mode === 'persisted' || mode === 'defaultExit' || supplyFinish
   const supplyExit = mode !== 'noExit'
   const exitLabel = mode === 'defaultExit' ? undefined : 'Return to Host'
 
@@ -189,6 +190,14 @@ export function ChallengeReaderHarnessApp() {
           rereadSessionKey={rereadSessionKey}
           onExit={
             supplyExit
+              ? () => {
+                  setExitCount(prev => prev + 1)
+                  setOpen(false)
+                }
+              : undefined
+          }
+          onFinish={
+            supplyFinish
               ? () => {
                   setExitCount(prev => prev + 1)
                   setOpen(false)
