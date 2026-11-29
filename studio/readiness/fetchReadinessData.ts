@@ -16,6 +16,10 @@ import type {
 } from './types'
 
 export const DEFAULT_SANITY_PROJECT_ID = '80016lrq'
+const SANITY_PROJECT_ID_PATTERN = /^[a-z0-9]+$/
+const SANITY_IMAGE_FILENAME_CHARS_GROQ = JSON.stringify(
+  'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-'.split(''),
+)
 
 const CHALLENGE_BLOCK_TYPES_GROQ = JSON.stringify(ALLOWED_CHALLENGE_BLOCK_TYPES)
 const INTRO_BLOCK_TYPES_GROQ = JSON.stringify(ALLOWED_INTRO_BLOCK_TYPES)
@@ -145,7 +149,21 @@ export const CARDS_METADATA_QUERY = `*[_type == "scriptureCard" && _id in $ids]{
   editorialStatus,
   withdrawn,
   "hasArtwork": defined(artwork.asset._ref),
-  "artworkAssetValid": defined(artwork.asset._ref) && defined(artwork.asset->_id) && artwork.asset->_type == "sanity.imageAsset" && defined(artwork.asset->path) && string::startsWith(artwork.asset->path, "images/" + $projectId + "/" + $dataset + "/") && !(artwork.asset->_id in path("drafts.**")) && !(artwork.asset->_id in path("versions.**")),
+  "artworkAssetValid": defined(artwork.asset._ref) && artwork.asset->{
+    "ok": _type == "sanity.imageAsset"
+      && !(_id in path("drafts.**"))
+      && !(_id in path("versions.**"))
+      && defined(path)
+      && string::startsWith(path, "images/" + $projectId + "/" + $dataset + "/")
+      && defined(url)
+      && string::startsWith(url, "https://cdn.sanity.io/images/" + $projectId + "/" + $dataset + "/")
+      && url == "https://cdn.sanity.io/" + path
+      && count(string::split(url, "/")) == 7
+      && length(string::split(url, "/")[6]) > 0
+      && string::split(url, "/")[6] != "."
+      && string::split(url, "/")[6] != ".."
+      && count(string::split(string::split(url, "/")[6], "")[!(@ in ${SANITY_IMAGE_FILENAME_CHARS_GROQ})]) == 0
+  }.ok == true,
   assetRevision,
   "hasIllustrationAlt": defined(illustrationAlt) && length(illustrationAlt) > 0,
   "hasAccessibleTranscription": defined(accessibleTranscription) && length(accessibleTranscription) > 0,
@@ -345,6 +363,14 @@ export async function fetchReadinessSnapshot({
     snapshot.queryFailure = {
       kind: 'invalidConfiguration',
       message: `Unauthorized or ambiguous Sanity dataset "${normalizedDataset || 'unset'}". Only "production" and "staging" are permitted.`,
+    }
+    return snapshot
+  }
+
+  if (!SANITY_PROJECT_ID_PATTERN.test(normalizedProjectId)) {
+    snapshot.queryFailure = {
+      kind: 'invalidConfiguration',
+      message: `Invalid Sanity projectId "${normalizedProjectId}". Expected a lowercase alphanumeric project ID.`,
     }
     return snapshot
   }

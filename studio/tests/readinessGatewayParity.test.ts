@@ -1257,3 +1257,243 @@ test('exported Studio readiness GROQ queries parse cleanly in groq-js, enforce m
   assert.equal(serializedAll.includes('images/80016lrq/'), false)
   assert.equal(serializedAll.includes(month.introduction.welcomeScreen.blocks[0].text), false)
 })
+
+// ---------------------------------------------------------------------------
+// D-1 Regression: Isolated artwork URL-only defects through REAL GROQ + Gateway
+// ---------------------------------------------------------------------------
+
+function createGroqReadOnlyTestClient(datasetDocs: readonly EditableDoc[]) {
+  const capturedPayloads: unknown[] = []
+  const makeClient = (perspective: string) => {
+    const visibleDocs =
+      perspective === 'published'
+        ? datasetDocs.filter(d => !String(d._id).startsWith('drafts.'))
+        : datasetDocs
+    return {
+      fetch: async <T = unknown>(query: string, params: Record<string, unknown> = {}): Promise<T> => {
+        const tree = parseGroq(query)
+        const result = await (await evaluateGroq(tree, {dataset: visibleDocs, params})).get()
+        capturedPayloads.push(result)
+        return result as T
+      },
+      withConfig: (next?: {perspective?: string}) => makeClient(next?.perspective ?? perspective),
+    }
+  }
+  return {
+    client: makeClient('previewDrafts'),
+    getSerializedPayloads: () => JSON.stringify(capturedPayloads),
+  }
+}
+
+test('D-1 regression: isolated artwork URL-only defects (with valid image asset & staging path) fail closed in real GROQ readiness, test client, and Gateway earnedCard projection without URL leakage', async () => {
+  // 1. Positive control through real GROQ readiness + Gateway evaluateMonthProgress
+  {
+    const {docs, cards, assets} = buildLinkedCardMonthFixture()
+    const groqHarness = createGroqReadOnlyTestClient([...docs, ...cards, ...assets])
+    const report = await inspectMonthlyReadiness({
+      client: groqHarness.client,
+      dataset: 'staging',
+      projectId: PROJECTION_OPTIONS.sanityProjectId,
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+    })
+    assert.equal(report.overallStatus, 'checksPass')
+    assert.equal(report.discoveryAndCardSummary.fullMonthCardStatus, 'linkedAndReady')
+
+    const detailDoc = buildDetailDocWithLinkedCards(docs, cards, assets)
+    const allCompleted = aprilMonth(docs).rosterFinalization.finalizedChallengeIds.map(
+      (id: string) => `cms:${id}`,
+    )
+    const progress = evaluateMonthProgress(
+      detailDoc,
+      YEAR_MONTH,
+      {authorizedLocalDate: '2098-04-30', effectiveTimeZone: TIME_ZONE},
+      allCompleted,
+      PROJECTION_OPTIONS,
+    )
+    assert.equal(progress.ok, true)
+    if (progress.ok) {
+      assert.equal(progress.document.discoveries[0].earnedCard?.cardDocumentId, cards[0]._id)
+      assert.equal(progress.document.discoveries[2].earnedCard?.cardDocumentId, cards[2]._id)
+    }
+
+    const rawGroqOut = groqHarness.getSerializedPayloads()
+    const reportOut = JSON.stringify(report)
+    assert.equal(rawGroqOut.includes('cdn.sanity.io'), false)
+    assert.equal(rawGroqOut.includes('images/80016lrq/'), false)
+    assert.equal(reportOut.includes('cdn.sanity.io'), false)
+    assert.equal(reportOut.includes('images/80016lrq/'), false)
+  }
+
+  // 2. Isolated URL-only defects: asset _type, _id, and staging `path` stay completely valid;
+  //    ONLY `url` is missing or invalid (plus malformed URL/path filename cases).
+  type UrlDefectCase = {
+    label: string
+    targetIndex: 0 | 2 // 0 = monthlyThematic discovery Card, 2 = monthlyFull Card
+    mutateAsset: (asset: EditableDoc) => void
+  }
+
+  const urlOnlyCases: UrlDefectCase[] = [
+    {
+      label: 'thematic Card asset missing url field (valid staging path)',
+      targetIndex: 0,
+      mutateAsset: a => { delete a.url },
+    },
+    {
+      label: 'full-month Card asset url is null (valid staging path)',
+      targetIndex: 2,
+      mutateAsset: a => { a.url = null },
+    },
+    {
+      label: 'thematic Card asset url is empty string (valid staging path)',
+      targetIndex: 0,
+      mutateAsset: a => { a.url = '' },
+    },
+    {
+      label: 'full-month Card asset url is malformed non-URL string (valid staging path)',
+      targetIndex: 2,
+      mutateAsset: a => { a.url = 'not-a-valid-url' },
+    },
+    {
+      label: 'thematic Card asset url uses non-HTTPS http:// scheme (valid staging path)',
+      targetIndex: 0,
+      mutateAsset: a => { a.url = `http://cdn.sanity.io/${a.path}` },
+    },
+    {
+      label: 'full-month Card asset url points to external non-Sanity host (valid staging path)',
+      targetIndex: 2,
+      mutateAsset: a => { a.url = `https://evil.example.com/${a.path}` },
+    },
+    {
+      label: 'thematic Card asset url embeds credentials (valid staging path)',
+      targetIndex: 0,
+      mutateAsset: a => { a.url = `https://user:pass@cdn.sanity.io/${a.path}` },
+    },
+    {
+      label: 'full-month Card asset url appends query string (valid staging path)',
+      targetIndex: 2,
+      mutateAsset: a => { a.url = `https://cdn.sanity.io/${a.path}?token=secret-query-1` },
+    },
+    {
+      label: 'thematic Card asset url appends fragment (valid staging path)',
+      targetIndex: 0,
+      mutateAsset: a => { a.url = `https://cdn.sanity.io/${a.path}#secret-frag-1` },
+    },
+    {
+      label: 'full-month Card asset url points to production dataset while path stays staging',
+      targetIndex: 2,
+      mutateAsset: a => {
+        a.url = 'https://cdn.sanity.io/images/80016lrq/production/r369full03-1200x1600.png'
+      },
+    },
+    {
+      label: 'thematic Card asset url points to wrong Sanity project while path stays 80016lrq',
+      targetIndex: 0,
+      mutateAsset: a => {
+        a.url = 'https://cdn.sanity.io/images/otherproj/staging/r369alpha01-1200x1600.png'
+      },
+    },
+    {
+      label: 'full-month Card asset url has extra nested path segment (valid staging path)',
+      targetIndex: 2,
+      mutateAsset: a => {
+        a.url = 'https://cdn.sanity.io/images/80016lrq/staging/nested/r369full03-1200x1600.png'
+      },
+    },
+    {
+      label: 'thematic Card asset url & path contain dot-dot traversal segment',
+      targetIndex: 0,
+      mutateAsset: a => {
+        a.path = 'images/80016lrq/staging/..'
+        a.url = 'https://cdn.sanity.io/images/80016lrq/staging/..'
+      },
+    },
+    {
+      label: 'full-month Card asset url & path contain disallowed filename character',
+      targetIndex: 2,
+      mutateAsset: a => {
+        a.path = 'images/80016lrq/staging/bad!file.png'
+        a.url = 'https://cdn.sanity.io/images/80016lrq/staging/bad!file.png'
+      },
+    },
+  ]
+
+  for (const tc of urlOnlyCases) {
+    const {docs, cards, assets} = buildLinkedCardMonthFixture()
+    tc.mutateAsset(assets[tc.targetIndex])
+
+    // Real GROQ-backed readiness evaluation (actual exported CARDS_METADATA_QUERY)
+    const groqHarness = createGroqReadOnlyTestClient([...docs, ...cards, ...assets])
+    const groqReport = await inspectMonthlyReadiness({
+      client: groqHarness.client,
+      dataset: 'staging',
+      projectId: PROJECTION_OPTIONS.sanityProjectId,
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+    })
+
+    // In-memory readiness test client must also agree
+    const {client: mockClient} = createReadOnlyTestClient({
+      months: docs.filter(d => d._type === 'monthlyPublication'),
+      challenges: docs.filter(d => d._type === 'challenge'),
+      cards,
+      news: docs.filter(d => d._type === 'newsArticle'),
+      assets,
+    })
+    const mockReport = await inspectMonthlyReadiness({
+      client: mockClient,
+      dataset: 'staging',
+      projectId: PROJECTION_OPTIONS.sanityProjectId,
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+    })
+
+    // Actual Gateway earned projection must omit earnedCard (fail closed)
+    const detailDoc = buildDetailDocWithLinkedCards(docs, cards, assets)
+    const allCompleted = aprilMonth(docs).rosterFinalization.finalizedChallengeIds.map(
+      (id: string) => `cms:${id}`,
+    )
+    const progress = evaluateMonthProgress(
+      detailDoc,
+      YEAR_MONTH,
+      {authorizedLocalDate: '2098-04-30', effectiveTimeZone: TIME_ZONE},
+      allCompleted,
+      PROJECTION_OPTIONS,
+    )
+    assert.equal(progress.ok, true, `${tc.label}: month remains intact`)
+    if (progress.ok) {
+      const targetEntry = progress.document.discoveries[tc.targetIndex]
+      assert.equal(targetEntry.isEarned, true, `${tc.label}: discovery is earned`)
+      assert.equal(targetEntry.earnedCard, undefined, `${tc.label}: gateway must omit earnedCard`)
+    }
+
+    // Both real GROQ readiness and mock client must block (never report checksPass/linkedAndReady)
+    assert.equal(groqReport.overallStatus, 'blocked', `${tc.label}: real GROQ readiness must block`)
+    assert.equal(mockReport.overallStatus, 'blocked', `${tc.label}: mock client readiness must block`)
+    if (tc.targetIndex === 2) {
+      assert.equal(
+        groqReport.discoveryAndCardSummary.fullMonthCardStatus,
+        'linkedWithIssues',
+        `${tc.label}: fullMonthCardStatus must not report linkedAndReady`,
+      )
+      assert.equal(mockReport.discoveryAndCardSummary.fullMonthCardStatus, 'linkedWithIssues')
+    }
+
+    // No-URL-leak checks on both raw GROQ responses and rendered report metadata
+    const leakedSurface = groqHarness.getSerializedPayloads() + JSON.stringify(groqReport)
+    for (const forbidden of [
+      'cdn.sanity.io',
+      'evil.example.com',
+      'user:pass',
+      'secret-query-1',
+      'secret-frag-1',
+      'images/80016lrq/',
+    ]) {
+      assert.equal(
+        leakedSurface.includes(forbidden),
+        false,
+        `${tc.label}: readiness query/report must never leak "${forbidden}"`,
+      )
+    }
+  }
+})

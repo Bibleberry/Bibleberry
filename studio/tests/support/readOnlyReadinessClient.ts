@@ -262,12 +262,24 @@ export function projectCardToMetadata(
       const assetDoc = options.assets.find(a => a && String(a._id) === artworkRef)
       const assetId = typeof assetDoc?._id === 'string' ? assetDoc._id : ''
       const assetPath = typeof assetDoc?.path === 'string' ? assetDoc.path : ''
+      const assetUrl = typeof assetDoc?.url === 'string' ? assetDoc.url : ''
+      const expectedUrlPrefix = `https://cdn.sanity.io/${expectedPrefix}`
+      const urlSegments = assetUrl.split('/')
+      const filename = urlSegments.length === 7 ? urlSegments[6] : ''
+      const validFilename =
+        filename.length > 0 &&
+        filename !== '.' &&
+        filename !== '..' &&
+        /^[a-zA-Z0-9._-]+$/.test(filename)
       artworkAssetValid = Boolean(
         assetDoc &&
           assetDoc._type === 'sanity.imageAsset' &&
-          assetPath.startsWith(expectedPrefix) &&
           !assetId.startsWith('drafts.') &&
-          !assetId.startsWith('versions.'),
+          !assetId.startsWith('versions.') &&
+          assetPath.startsWith(expectedPrefix) &&
+          assetUrl.startsWith(expectedUrlPrefix) &&
+          assetUrl === `https://cdn.sanity.io/${assetPath}` &&
+          validFilename,
       )
     } else {
       artworkAssetValid = SANITY_IMAGE_ASSET_REF_PATTERN.test(artworkRef)
