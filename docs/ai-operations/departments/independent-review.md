@@ -37,7 +37,7 @@ Review must be rigorous without manufacturing objections, and decisive without e
 
 ### 2.1 Assignment and Scope Compliance
 
-For any new Issue Review is authorized to create, Review directly selects, records and verifies the codename under the [Codename Registry](../codename-registry.md).
+For any new Issue Review is authorized to create, Review applies the codename convention in [AI Development Protocol §2B](../../ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments).
 
 Before evaluating a PR, Review must establish what the implementation was authorized to accomplish. Verify assignment identity using the PR codename and its originating Issue number.
 

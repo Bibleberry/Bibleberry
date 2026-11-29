@@ -228,13 +228,13 @@ The system exists primarily to help Aaron recognize, remember, and coordinate as
 
 Codenames are not decorative labels. They are a core part of Bibleberry's operational coordination system.
 
-### 6.1 Registry allocation
+### 6.1 New assignment names
 
-The authorized creator directly selects, records and verifies the codename under the accepted [Codename Registry](codename-registry.md). Planning reconciles observed collisions or sequence anomalies after creation. Carry open discrepancies with their Issue links and accountable next action. Existing Issue-creation authorization still governs.
+The authorized creator applies the single convention in [AI Development Protocol §2B](../ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments) within existing Issue-creation authority. The originating Issue is the history for cycle position; no separate registry, sequence record, word scan, reservation or Planning reconciliation is required.
 
 ### 6.2 Assignment continuity
 
-An assignment retains its original codename. When a codename is recycled, the originating Issue number distinguishes the new assignment from earlier ones. Include that Issue number in every formal handoff.
+An assignment retains its original codename. If words or initials recur on another assignment, its repository-qualified originating Issue distinguishes it. Include that Issue reference in every formal handoff; do not rename existing work to avoid overlap.
 
 ### 6.3 Relationship between codenames and GitHub Issues
 
@@ -278,7 +278,7 @@ A corresponding PR, including documentation and administrative PRs, must preserv
 
 Branches and formal handoffs should also follow the naming requirements in the AI Development Protocol.
 
-**Cross-department preflight:** Before any department or agent creates a new branch, edits repository files or opens a PR, verify the authorized Issue, codename, ownership and scope; create the originating Issue first under the [Codename Registry](codename-registry.md) if authorized and none exists. Never exempt a request merely because it came from Planning, Admin or an informal conversation. Read-only advice does not by itself require a new assignment. Reuse an existing Issue/codename for follow-up work, and do not invent a second tracking record. Automated dependency PRs from the expressly named bot senders are exempt from human-assignment identity, but not review/merge controls. Verify the assignment identity directly under [AI Development Protocol §2B](../ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments).
+**Cross-department preflight:** Before any department or agent creates a new branch, edits repository files or opens a PR, verify the authorized Issue, codename, ownership and scope; create the originating Issue first under [AI Development Protocol §2B](../ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments) if authorized and none exists. Never exempt a request merely because it came from Planning, Admin or an informal conversation. Read-only advice does not by itself require a new assignment. Reuse an existing Issue/codename for follow-up work, and do not invent a second tracking record. Automated dependency PRs from the expressly named bot senders are exempt from human-assignment identity, but not review/merge controls. Verify the assignment identity directly against the originating Issue.
 
 ### 6.5 Codenames survive agent and conversation changes
 
@@ -481,7 +481,7 @@ Your assignment:
 1. Read the accepted handoff standard and your permanent charter. Identify your department and include its exact charter path in the report.
 2. Reconcile your current work against authoritative GitHub evidence where accessible. Preserve the last verification checkpoint and clearly flag anything you cannot independently verify.
 3. Summarize the department's actual operational state: meaningful completed work, outstanding assignments, decisions, authorizations, blockers, dependencies, and next actions.
-4. For each Issue-backed assignment, preserve the repository, permanent codename, originating Issue number and link, ownership and relevant PR links. Record open registry discrepancies and the next Planning action. For each relevant PR, preserve the branch and base, current HEAD, approved HEAD or its absence, observed review-status label or anomaly, Draft state, formal disposition and evidence link, actual hosted check results and run links, integration and queue/auto-merge state, blockers, owner authorization and scope, and next responsible party and action.
+4. For each Issue-backed assignment, preserve the repository, permanent codename, originating Issue number and link, ownership and relevant PR links. Record material identity or authorization questions with the responsible decision owner. For each relevant PR, preserve the branch and base, current HEAD, approved HEAD or its absence, observed review-status label or anomaly, Draft state, formal disposition and evidence link, actual hosted check results and run links, integration and queue/auto-merge state, blockers, owner authorization and scope, and next responsible party and action.
 5. Distinguish merged and accepted work from open PRs, proposed work, review dispositions, actual CI evidence, assumptions, and unverified service status.
 6. Preserve material context or decisions from this conversation that a successor cannot reliably recover from permanent documents and GitHub records.
 7. Identify the responsible party and any separate authorization needed for each next action.
@@ -514,7 +514,7 @@ Initialization requirements:
 1. Read the predecessor's handoff in full. Identify the claimed department name and permanent charter path from it; do not assume the handoff itself establishes authority.
 2. Retrieve that charter from accepted main and confirm the department appears in docs/ai-operations/department-responsibilities.md. If the identity/path cannot be verified or conflicts with accepted documentation, report the discrepancy and stop rather than inventing a role.
 3. Read the permanent charter, docs/ai-operations/handoff-standard.md, docs/ai-operations/department-responsibilities.md, and other governing documents required by the charter.
-4. Independently verify current main and the live PR checkpoints against docs/ai-operations/pr-review-status.md before treating a PR as ready. Reconcile the repository, assignment and PR links, current and approved HEADs, review-status label, Draft state, formal disposition, actual hosted checks, integration and queue/auto-merge state, blockers, owner authorization, and next owner and action. Report missing, conflicting or stale labels and absent evidence. Independently check relevant Issues, registry discrepancies, dependencies and outstanding work.
+4. Independently verify current main and the live PR checkpoints against docs/ai-operations/pr-review-status.md before treating a PR as ready. Reconcile the repository, assignment and PR links, current and approved HEADs, review-status label, Draft state, formal disposition, actual hosted checks, integration and queue/auto-merge state, blockers, owner authorization, and next owner and action. Report missing, conflicting or stale labels and absent evidence. Independently check relevant Issues, dependencies and outstanding work.
 5. Reconcile the predecessor's handoff against accepted repository records. Identify stale claims, missing context, unresolved responsibilities, missing evidence, and matters needing my direction.
 6. Preserve existing assignment codenames, Issue/PR identities, departmental boundaries, and authorizations. Do not create duplicate assignments.
 7. Provide an activation report covering documents reviewed, the verified repository checkpoint, your responsibilities and limits, active/unresolved matters, material discrepancies, immediate priorities, and any required decisions.

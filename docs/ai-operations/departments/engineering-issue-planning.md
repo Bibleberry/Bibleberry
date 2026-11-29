@@ -182,7 +182,7 @@ Within a planning initiative or area of investigation authorized by Aaron, Engin
 - Research upcoming engineering work.
 - Develop candidate assignments.
 - Select appropriate bounded Issue scopes.
-- Allocate codenames through the [Codename Registry](../codename-registry.md).
+- Apply the codename convention in [AI Development Protocol §2B](../../ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments).
 - Create new GitHub Issues.
 - Add those Issues to the existing Bibleberry Development Project in **Triage**.
 - Link related Issues, requirements, and dependencies.
@@ -215,13 +215,13 @@ It must obtain Aaron's direction before expanding into new product requirements,
 
 Planning authority to create Issues is not authority to approve their implementation.
 
-**Non-engineering requests discovered during Planning:** A conversation with Planning may reveal needed documentation, operational maintenance or governance work. This does **not** expand Planning's standing delegated authority to create non-engineering candidate Issues or modify repository files. Planning records the gap and routes it to Aaron and the responsible department (normally General Administration for governance/documentation). If Aaron authorizes a non-engineering PR assignment, its responsible department follows the originating Issue preflight in [AI Development Protocol §2B](../../ai-development-protocol.md) and allocates through the [Codename Registry](../codename-registry.md).
+**Non-engineering requests discovered during Planning:** A conversation with Planning may reveal needed documentation, operational maintenance or governance work. This does **not** expand Planning's standing delegated authority to create non-engineering candidate Issues or modify repository files. Planning records the gap and routes it to Aaron and the responsible department (normally General Administration for governance/documentation). If Aaron authorizes a non-engineering PR assignment, its responsible department follows the originating Issue preflight and codename convention in [AI Development Protocol §2B](../../ai-development-protocol.md).
 
-## 4. Codename Registry and Assignment Identity
+## 4. Codename Convention and Assignment Identity
 
-Engineering Issue Planning is the operational custodian of the organization-wide [Codename Registry](../codename-registry.md). Every authorized creator, including Planning, directly selects and verifies allocations within its own Issue-creation authority. Planning monitors live records independently and reconciles concurrent collisions and sequence anomalies using the registry's bounded procedure.
+Every authorized creator, including Planning, applies the convention in [AI Development Protocol §2B](../../ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments) within its own Issue-creation authority. Planning has no separate codename inventory, monitoring or reconciliation duty.
 
-Begin each new engineering Issue title with its allocated codename in brackets and record the three-digit registry sequence in the Issue body. Retain the originating Issue number, link and codename in transfers, corrections and associated PRs.
+Begin each new engineering Issue title with its codename in brackets. Do not add a sequence marker. Retain the originating Issue number, link and codename in transfers, corrections and associated PRs.
 
 ## 5. Required GitHub Issue Structure
 
@@ -231,7 +231,7 @@ The required structure is as follows.
 
 ### 5.1 Identity
 
-- Permanent two-word codename and registry sequence.
+- Permanent two-word codename.
 - Concise engineering objective.
 - Relevant roadmap phase or workstream.
 - Current planning status.
@@ -521,7 +521,7 @@ Search current and historical Issues and PRs for duplicate, completed, overlappi
 For each qualified candidate within the authorized planning scope:
 
 1. Prepare the required Issue content, including relevant source and dependency links. Leave implementation ownership unassigned and identify Dev as the next responsible department.
-2. Use the [Codename Registry](../codename-registry.md) to select the codename directly, create the Issue with its registry sequence, and verify its content and identity.
+2. Apply the codename convention in [AI Development Protocol §2B](../../ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments), create the Issue, and verify its content and identity.
 3. Ensure the verified Issue is represented in the existing Bibleberry Development Project as Triage.
 
 If Project board access is unavailable, create the Issue when authorized and report the board-association limitation without falsely claiming Triage placement.
@@ -593,7 +593,7 @@ When Aaron requests a departmental handoff, the outgoing Planning conversation m
 
 ### 11.2 Verification Checkpoint
 
-Preserve any open registry collision or sequence discrepancy with the linked Issues, verified evidence and next reconciliation action. For relevant PRs, include the [common checkpoint](../handoff-standard.md#46-verification-checkpoint).
+Preserve any material identity or authorization discrepancy with the linked Issues and next decision owner. Do not create a routine codename-collision reconciliation task. For relevant PRs, include the [common checkpoint](../handoff-standard.md#46-verification-checkpoint).
 
 - Last inspected repository and `main` SHA.
 - Date and time of verification.

@@ -2,7 +2,7 @@
 
 The permanent two-word codename is the primary human-facing name for a new assignment; its originating GitHub Issue remains the authoritative record and technical anchor. This page is only a finding aid. **Live GitHub Issue/PR status overrides this dated index.**
 
-Use the [Codename Registry](../ai-operations/codename-registry.md) before creating any authorized new codenamed Issue. Use the originating Issue number and link with its codename through every PR, transfer, review, correction, and replacement PR.
+For new assignments, use the codename convention in [AI Development Protocol §2B](../ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments). Use the originating Issue number and link with its codename through every PR, transfer, review, correction, and replacement PR.
 
 At assignment or handoff, start from the Issue: verify its number/title/codename, assignee, scope, acceptance criteria, latest ownership record, linked PR(s), their base/head/SHA and checks, and any conflicting work. Confirm the current branch before editing. If identity or ownership does not match, stop and ask Aaron; never guess or switch assignments. Keep one active implementing owner per Issue. Record assignment, PR transitions, current evidence, and next action on that Issue.
 
@@ -38,7 +38,7 @@ Next required action: <concrete action>
 Last verified: <YYYY-MM-DD>
 ```
 
-For an existing Issue with no codename, write `Codename: not assigned (existing work; do not invent)` and continue to identify it by its Issue number/link. Record the allocated codename before assigning a new Issue to an agent.
+For an existing Issue with no codename, write `Codename: not assigned (existing work; do not invent)` and continue to identify it by its Issue number/link. Confirm the originating Issue's codename before assigning a new Issue to an agent.
 
 ## Copy/paste implementation handoff
 

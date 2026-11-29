@@ -1,6 +1,6 @@
 # Pull request review status
 
-This is the common policy for open PRs in every Bibleberry organization repository. General Administration keeps this policy current in Bibleberry/Bibleberry. Supporting repositories link to the accepted policy and registry from their contributor or governance documentation. Their local instructions identify repository-specific checks, protected branches and contacts. Where accepted local governance assigns verification or protected merge execution to another role, that role supplies verified evidence and the independent classifier owns the review-status decision.
+This is the common policy for open PRs in every Bibleberry organization repository. General Administration keeps this policy current in Bibleberry/Bibleberry. Supporting repositories link to the accepted review-status policy and, where locally adopted, the codename convention in AI Development Protocol §2B from their contributor or governance documentation. Their local instructions identify repository-specific checks, protected branches and contacts. Where accepted local governance assigns verification or protected merge execution to another role, that role supplies verified evidence and the independent classifier owns the review-status decision.
 
 ## Ownership and updates
 
