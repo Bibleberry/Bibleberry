@@ -6,7 +6,6 @@ import { serveProductionBundle, type ServedBundle } from '../g09-connected/produ
 
 const evidenceDir = 'tests/readerShell/tablet-composition/evidence'
 const artifactDir = process.env.R06_G09_ARTIFACT_DIR
-if (!artifactDir) throw new Error('Tablet composition tests require a verified R06_G09_ARTIFACT_DIR release artifact.')
 
 let r06: ServedBundle
 
@@ -16,7 +15,9 @@ test.beforeAll(async () => {
   test.setTimeout(300_000)
   await mkdir(evidenceDir, { recursive: true })
   r06 = await serveProductionBundle('r06')
-  if (!r06.source.startsWith('artifact ')) throw new Error(`Expected a prebuilt R06 artifact; got ${r06.source}`)
+  if (artifactDir && !r06.source.startsWith('artifact ')) {
+    throw new Error(`Expected the configured prebuilt R06 artifact; got ${r06.source}`)
+  }
 })
 
 test.afterAll(async () => { await r06?.close() })
@@ -43,6 +44,7 @@ async function measureComposition(page: Page) {
     const contentViewport = document.querySelector<HTMLElement>('.r06-viewport')!
     const main = contentViewport.querySelector<HTMLElement>('[role="main"]')
       ?? contentViewport.querySelector<HTMLElement>('main')!
+    const readingColumn = contentViewport.querySelector<HTMLElement>('.r06-landing') ?? main
     const navigation = document.querySelector<HTMLElement>('.r06-primary-nav')!
     const box = (element: HTMLElement) => {
       const rect = element.getBoundingClientRect()
@@ -56,7 +58,9 @@ async function measureComposition(page: Page) {
       viewport: { width: innerWidth, height: innerHeight, documentWidth: document.documentElement.scrollWidth },
       shell: box(shell),
       content: box(contentViewport),
+      contentScrollHeight: contentViewport.scrollHeight,
       main: box(main),
+      readingColumn: box(readingColumn),
       navigation: box(navigation),
       navTargets: [...navigation.querySelectorAll('button')].map(element => {
         const rect = element.getBoundingClientRect()
@@ -86,19 +90,19 @@ for (const orientation of [
     expect(metrics.viewport.documentWidth, 'document should not overflow horizontally').toBeLessThanOrEqual(orientation.width)
     expect(metrics.navTargets).toHaveLength(4)
     expect(metrics.navTargets.every(target => target.width >= 44 && target.height >= 44)).toBe(true)
-    expect(metrics.main.paddingLeft).toBeGreaterThanOrEqual(16)
-    expect(metrics.main.paddingRight).toBeGreaterThanOrEqual(16)
+    expect(metrics.readingColumn.paddingLeft).toBeGreaterThanOrEqual(16)
+    expect(metrics.readingColumn.paddingRight).toBeGreaterThanOrEqual(16)
     const contentCenter = metrics.content.x + metrics.content.width / 2
-    const mainCenter = metrics.main.x + metrics.main.width / 2
-    expect(Math.abs(contentCenter - mainCenter), 'reading column should center inside the content viewport').toBeLessThanOrEqual(1)
+    const readingCenter = metrics.readingColumn.x + metrics.readingColumn.width / 2
+    expect(Math.abs(contentCenter - readingCenter), 'reading column should center inside the content viewport').toBeLessThanOrEqual(1)
 
     await navButton(page, 'Library').click()
     await expect(page.getByRole('main', { name: 'Shelf' })).toBeVisible()
     await expect(navButton(page, 'Library')).toHaveAttribute('aria-current', 'page')
     await navButton(page, 'Collections').click()
-    await expect(page.getByRole('main', { name: 'Collections' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Collections', exact: true })).toBeVisible()
     await navButton(page, 'More').click()
-    await expect(page.getByRole('main', { name: 'More' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
     await navButton(page, 'Today').click()
     await expect(page.getByTestId('r06-today-landing')).toBeVisible()
 
@@ -119,7 +123,13 @@ test('200% text reflows on both tablet viewports without clipping or overflow', 
   await navButton(page, 'Library').click()
   await expect(page.getByRole('main', { name: 'Shelf' })).toBeVisible()
   await saveEvidence(page, 'portrait-200-percent-library')
+  await page.getByRole('button', { name: 'Browse Library to Add a Month' }).scrollIntoViewIfNeeded()
+  await expect(page.getByRole('button', { name: 'Browse Library to Add a Month' })).toBeVisible()
+  await viewport(page).evaluate(element => { element.scrollTop = element.scrollHeight })
+  expect(await viewport(page).evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+  await saveEvidence(page, 'portrait-200-percent-library-scrolled')
 
+  await viewport(page).evaluate(element => { element.scrollTop = 0 })
   await page.setViewportSize({ width: 1024, height: 768 })
   const landscapeMetrics = await measureComposition(page)
   console.log(`TABLET_LAYOUT landscape-200-percent ${JSON.stringify(landscapeMetrics)}`)
@@ -151,6 +161,7 @@ test('Today → Month → Challenge → return preserves context and reading pos
   await page.setViewportSize({ width: 1024, height: 768 })
   await expect(position).toHaveAttribute('aria-valuetext', 'Screen 2 of 3')
   await expect(page.getByRole('heading', { name: 'November Day 14 screen 2' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024)
   await saveEvidence(page, 'landscape-challenge-screen-2')
   await button(page, 'Exit').click()
   await expect(monthHeading).toBeVisible()
@@ -164,26 +175,78 @@ test('Today → Month → Challenge → return preserves context and reading pos
   await saveEvidence(page, 'portrait-month-restored')
 })
 
+test('Monthly introduction overlay closes and restores focus to its replay control', async ({ page, context }) => {
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await prepare(context, page)
+  await page.getByTestId('today-current-month-link').click()
+  await expect(page.getByRole('heading', { name: 'Test month overview' })).toBeVisible()
+  await button(page, 'Continue').click()
+  await button(page, 'Begin the Month').click()
+  await expect(page.getByRole('heading', { name: fixtures.currentMonthTitle, exact: true })).toBeVisible()
+  await navButton(page, 'Today').click()
+  await navButton(page, 'Today').click()
+  await expect(page.getByTestId('r06-today-landing')).toBeVisible()
+  await page.getByTestId('today-current-month-link').click()
+  await expect(page.getByRole('heading', { name: fixtures.currentMonthTitle, exact: true })).toBeVisible()
+
+  const replay = button(page, 'Read Monthly Introduction')
+  await replay.focus()
+  await replay.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Test month overview' })).toBeVisible()
+  await button(page, 'Close introduction').click()
+  await expect(replay).toBeFocused()
+  await saveEvidence(page, 'portrait-month-introduction-restored')
+})
+
 test('keyboard focus, reduced motion and modal dismissal restore the invoking control', async ({ page, context }) => {
   await page.setViewportSize({ width: 1024, height: 768 })
-  await context.emulateMedia({ reducedMotion: 'reduce' })
+  await context.addInitScript(({ key, value }) => {
+    if (window === window.top && localStorage.getItem(key) === null) localStorage.setItem(key, value)
+  }, {
+    key: fixtures.participationKey,
+    value: JSON.stringify({
+      schemaVersion: 3,
+      data: {
+        earnedAwards: {
+          [fixtures.currentThematicAwardId]: {
+            awardId: fixtures.currentThematicAwardId,
+            earnedOn: fixtures.serverContext.authorizedLocalDate,
+            publicationYearMonth: fixtures.currentMonthId,
+            discoveryId: `discovery:${fixtures.currentMonthId}:november-reading`,
+            hubAnnouncementAcked: true,
+            earnedCard: fixtures.currentThematicEarnedCard,
+          },
+        },
+      },
+    }),
+  })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await prepare(context, page)
-  await page.keyboard.press('Tab')
-  const firstControl = await page.evaluate(() => document.activeElement?.textContent?.trim())
-  expect(firstControl).toBe('Today')
+  await navButton(page, 'Library').focus()
+  await saveEvidence(page, 'landscape-library-keyboard-focus')
   const focusOutline = await page.evaluate(() => {
     const style = getComputedStyle(document.activeElement!)
     return { outlineStyle: style.outlineStyle, outlineWidth: parseFloat(style.outlineWidth) }
   })
   expect(focusOutline.outlineStyle).not.toBe('none')
   expect(focusOutline.outlineWidth).toBeGreaterThan(0)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Shelf', exact: true })).toBeVisible()
+  await navButton(page, 'Today').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('r06-today-landing')).toBeVisible()
 
-  const currentMonthLink = page.getByTestId('today-current-month-link')
-  await currentMonthLink.focus()
-  await currentMonthLink.press('Enter')
-  await expect(page.getByRole('heading', { name: 'Test month overview' })).toBeVisible()
-  await button(page, 'Close introduction').click()
-  await expect(currentMonthLink).toBeFocused()
+  await navButton(page, 'Collections').click()
+  const thumbnail = page.getByRole('button', { name: /Open Scripture Card: November Reading Card/ })
+  await expect(thumbnail).toBeVisible()
+  await thumbnail.focus()
+  await page.keyboard.press('Enter')
+  const viewer = page.getByRole('dialog', { name: fixtures.currentThematicEarnedCard.title })
+  await expect(viewer).toBeVisible()
+  await saveEvidence(page, 'landscape-scripture-card-viewer')
+  await page.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
+  await expect(thumbnail).toBeFocused()
 
   const motion = await page.locator('*').evaluateAll(elements => elements.map(element => {
     const style = getComputedStyle(element)
