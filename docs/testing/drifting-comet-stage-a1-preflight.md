@@ -2,7 +2,7 @@
 
 [Issue #333](https://github.com/Bibleberry/Bibleberry/issues/333) · [Stage A0 proposal (PR #362)](drifting-comet-stage-a0.md) · [Preserved March 2027 CSV](drifting-comet-march-2027-roster.csv) · [Approved January 2027 CSV](drifting-comet-january-2027-roster.csv)
 
-**Verified base `main`:** `68fe79e128c334c67f9a0fe5d8d93ff6bd59d365`  
+**Verified base `main`:** `21d1bf18c4513228b41710db314d6fd2d093b7e5`  
 **Continuation branch:** `docs/issue-333-drifting-comet-preflight`  
 **Owner calendar decision (November 28, 2026 ET):** **January 2027 (`2027-01`)** approved as the proposed synthetic staging publication month.  
 **Owner editorial-review decision (November 28, 2026 ET):** Retain the existing Challenge editorial review requirement; prepare all 31 synthetic Challenges for **genuine review by Alexis** rather than circumventing the requirement.  
@@ -14,7 +14,7 @@
 
 ## 1. Calendar Decision & Dated Rehearsal Schedule (`2027-01`)
 
-Re-evaluating the Stage A0 March 2027 proposal on November 28, 2026 ET (`America/New_York`) showed that March 2027 defers live advance preview to February 27, 2027 (91 days) and historical/withdrawal evidence to April 1, 2027 (124 days). Because live read-only staging preflight confirmed zero monthly, Card, or News documents in `staging`, **January 2027 (`2027-01`, 31 days)** was approved as the target rehearsal calendar:
+Re-evaluating the Stage A0 March 2027 proposal on November 28, 2026 ET (`America/New_York`) showed that March 2027 defers live advance preview to February 27, 2027 (91 days) and historical/withdrawal evidence to April 1, 2027 (124 days). Because the dated read-only staging observation (Section 2) found zero monthly, Card, or News documents in `staging`, **January 2027 (`2027-01`, 31 days)** was approved as the target rehearsal calendar:
 
 - Delivers the complete natural live lifecycle **59 days sooner** than March 2027 (`2027-02-01` vs `2027-04-01`).
 - Provides ~4 weeks (`2026-11-29` through `2026-12-27`) for Issue `#333` reconciliation, Alexis's genuine Challenge review, Aaron's artwork-rights approval, Stage A1 authorization, manual 35-document authoring, and live pre-preview fail-closed proof before `2026-12-28`.
@@ -38,7 +38,7 @@ Use authoritative server time and the reader-local civil date (`America/New_York
 
 | Evidence class | Scope under `2027-01` |
 | --- | --- |
-| **Obtainable immediately** *(on authorized Stage A1 authoring/publish day)* | Manual Studio authoring of 35 docs + 2 approved PNGs in `/staging`; production isolation; preservation of all 6 `#63` fixtures; live Studio form validation & readiness inspector (`checksPass`, `scheduled`, `publishedSynced`); copy-only Day 01 correction & reversal trace; **live pre-preview fail-closed gateway checks** (before `2026-12-28`); Viewer-token `--preflight` / `--check-live-groq` checks. |
+| **Obtainable immediately** *(on authorized Stage A1 authoring/publish day)* | Manual Studio authoring of 35 docs + 2 approved PNGs in `/staging`; production isolation; preservation of all 6 `#63` fixtures; live Studio form validation & readiness inspector (`checksPass`, `scheduled`, `publishedSynced`); copy-only Day 01 correction & reversal trace; **live pre-preview fail-closed gateway checks** (before `2026-12-28`); separated Viewer verification and fresh draft-visible operator collision clearance. |
 | **Requiring real civil-date transitions** *(real server UTC; no fake clock)* | `2026-12-28` advance preview launch; `2027-01-01` active launch & Day 01 unlock; `2027-01-02` Day 02 unlock & thematic Card earning; `2027-01-31` Day 31 unlock & full-month Card earning; `2027-02-01` historical Library & post-historical withdrawal/recovery. *(Legitimate Option 1C cross-timezone check: on a boundary evening UTC, comparing `X-Bibleberry-Timezone: America/New_York`, `Pacific/Kiritimati`, and `Pacific/Niue` observes genuine server-enforced reader-local date differences without clock manipulation.)* |
 | **Obtainable via offline, time-controlled tests** *(labeled offline only)* | All four calendar lengths (`2096-02` 29-day leap Feb, `2098-02` 28-day Feb, `2098-03` 31-day March + `Feb 27` preview rule, `2098-04` 30-day April), exact boundary embargo, DST/fallback timezones, `earnedCard` fail-closed rules, formal `rosterVersion: 2` slot withdrawal, upstream timeout, and structured diagnostics. |
 | **Must remain UNVERIFIED until actual date boundary occurs** | Live hosted advance preview (`2026-12-28`), active launch (`2027-01-01`), Day 02 thematic unlock (`2027-01-02`), full-month Card earning (`2027-01-31`), and historical Library + post-historical withdrawal/recovery (`2027-02-01`). Under `2027-01`, the March-specific `Feb 27` preview date and 28/29/30-day live calendars remain live-unobserved (covered offline). |
@@ -47,68 +47,295 @@ Use authoritative server time and the reader-local civil date (`America/New_York
 
 ## 2. Sanitized Live Read-Only Preflight Evidence & Operator Instructions
 
-**Executed:** `2026-11-29T02:54–02:55Z` (`2026-11-28 21:54–21:55 EST`)  
-**Access used:** Existing authorized Sanity CLI session (`Administrator` role on project `80016lrq`) plus direct unauthenticated HTTP GET privacy probe. Strictly read-only metadata queries against `staging`; zero `production` document queries; zero writes; zero credential changes.
+### 2.1 Dated Read-Only Preflight Observation (`2026-11-29T02:54–02:55Z`)
 
-| Check | Status | Sanitized Verified Result |
+**Important boundary:** The table below records a **dated point-in-time read-only observation** executed on `2026-11-29T02:54–02:55Z` (`2026-11-28 21:54–21:55 EST`) using an existing authorized Sanity CLI `Administrator` session on project `80016lrq` plus an unauthenticated HTTP GET privacy probe (strictly read-only metadata queries against `staging`; zero `production` document queries; zero writes; zero credential changes). **It is NOT permanent authorization and NOT standing collision clearance for future Stage A1 writes.** Fresh draft-visible operator clearance (Section 2.3) is mandatory immediately before any authorized Stage A1 write begins.
+
+| Check | Status (as of `2026-11-29T02:55Z`) | Sanitized Observed Result |
 | --- | :---: | --- |
-| **Sanity project & dataset count** | **PASS** | Project `80016lrq` has exactly **two** datasets: `production` and `staging`. No third dataset (`berrymark-development`) exists. |
-| **Dataset privacy (`staging` & metadata check)** | **PASS** | `sanity datasets visibility get staging --project 80016lrq` returned **`private`** (project metadata for `production` also returned **`private`**). Direct unauthenticated HTTP GET to `https://80016lrq.api.sanity.io/v2026-11-01/data/query/staging?query=count(*)` returned `{"result":0}` (and `count(*[_type=="challenge"])` returned `0`), versus `17` published docs (`12` `system.*` + `5` published fixtures) when authenticated. |
+| **Sanity project & dataset count** | **PASS (dated)** | Project `80016lrq` had exactly **two** datasets: `production` and `staging`. No third dataset (`berrymark-development`) existed. |
+| **Dataset privacy (`staging` & metadata check)** | **PASS (dated)** | `sanity datasets visibility get staging --project 80016lrq` returned **`private`** (project metadata for `production` also returned **`private`**). Direct unauthenticated HTTP GET to `https://80016lrq.api.sanity.io/v2026-11-01/data/query/staging?query=count(*)` returned `{"result":0}` (and `count(*[_type=="challenge"])` returned `0`), versus `17` published docs (`12` `system.*` + `5` published fixtures) when authenticated. |
 | **Workspace identity & separation** | **PASS** | `studio/sanity.config.ts` separates `/production` (**Bibleberry Production**) and `/staging` (**Bibleberry Staging**). `studio/sanity.cli.ts` defaults to **`production`** — never run bare CLI mutations. `wrangler.staging.jsonc` pins `80016lrq` / `staging` / `2026-11-01`. Configured CORS origins on `80016lrq`: `http://localhost:3333` and `http://localhost:3000` (local Studio at `http://localhost:3333/staging` is already allowed; `127.0.0.1:3333` and any hosted Studio origin are not currently listed). |
-| **Principals & draft visibility** | **PASS (Admin) / NOT RUN (Viewer token)** | Two project principals exist: the owner `Administrator` account and the `Bibleberry Staging Gateway (Robot)` `Viewer` principal. Authenticated `Administrator` raw-perspective inventory returned both published and draft documents (`5` published + `1` draft non-system doc), while published-perspective inventory hid the draft. `SANITY_READ_TOKEN` (the `Viewer` robot token) was absent locally, so Viewer-token draft visibility and `scripts/r08a-monthly-fixtures.ts --preflight` / `--check-live-groq` remain **NOT RUN**. |
-| **ID, slug, date, asset & release collisions** | **PASS — CLEAR (0 collisions)** | Full raw-perspective metadata inventory of `staging` found **0** `monthlyPublication`, **0** `scriptureCard`, **0** `newsArticle`, **0** `sanity.imageAsset`/`sanity.fileAsset`, **0** `system.release`, **0** `versions.**`, and **0** R08A far-future docs (`2096-02`/`2098-*`). Zero collisions for `2027-01`. |
-| **Preserved existing synthetic fixtures** | **VERIFIED** | Exactly **6** non-system documents exist in `staging` — the `#63` / R05 Stage 3B synthetic acceptance fixtures (`1` `challengeSeries`, `4` published `challenge` docs, and `1` draft-only `challenge` doc under the `r05-3b-*` namespace). **Preserve all 6 untouched.** *(Exact unrelated revisions belong in the restricted operator record.)* |
+| **Principals & visibility** | **OBSERVED (Admin) / NOT RUN (Viewer token)** | Two project principals existed: the owner `Administrator` account and the `Bibleberry Staging Gateway (Robot)` `Viewer` principal. Authenticated `Administrator` raw-perspective inventory returned both published and draft documents (`5` published + `1` draft non-system doc), while published-perspective inventory hid the draft. `SANITY_READ_TOKEN` (the `Viewer` robot token) was absent locally, so Viewer verification (Section 2.2) remains **NOT RUN**. |
+| **ID, slug, date, asset & release collisions** | **OBSERVED CLEAR (dated — re-verify before A1)** | Full raw-perspective metadata inventory of `staging` found **0** `monthlyPublication`, **0** `scriptureCard`, **0** `newsArticle`, **0** `sanity.imageAsset`/`sanity.fileAsset`, **0** `system.release`, **0** `versions.**`, and **0** R08A far-future docs (`2096-02`/`2098-*`). Zero collisions for `2027-01` at observation time; must be re-cleared immediately before Stage A1 writes via Section 2.3. |
+| **Preserved existing synthetic fixtures** | **OBSERVED (dated — re-verify before A1)** | Exactly **6** non-system documents existed in `staging` — the `#63` / R05 Stage 3B synthetic acceptance fixtures (`1` `challengeSeries`, `4` published `challenge` docs, and `1` draft-only `challenge` doc `drafts.r05-3b-challenge-d-draft` under the `r05-3b-*` namespace). **Preserve all 6 untouched.** *(Exact unrelated revisions belong in the restricted operator record.)* |
 
 ### Operator Caveats (`@sanity/cli` 8.25.0)
 
-1. `sanity documents query --api-version 2026-11-01` defaults to `perspective=published` (hiding `drafts.*`) and provides no `--perspective` CLI flag; use direct authenticated HTTP GET with `perspective=raw` on `v2026-11-01` (or `--api-version 2024-01-01` in CLI) for raw draft inventory.
-2. `sanity documents query ... --anonymous` still sent the local CLI session token in `@sanity/cli` 8.25.0; verify dataset privacy using unauthenticated `curl` plus `sanity datasets visibility get staging --project 80016lrq`.
+1. `sanity documents query --api-version 2026-11-01` defaults to `perspective=published` (hiding `drafts.*`) and provides no `--perspective` CLI flag; use the env-reading Node HTTP GET commands below (`perspective=raw` on `v2026-11-01`) rather than bare `sanity documents query`.
+2. `sanity documents query ... --anonymous` still sent the local CLI session token in `@sanity/cli` 8.25.0; verify dataset privacy using unauthenticated `curl` (no token) plus `sanity datasets visibility get staging --project 80016lrq`.
 
-### Remaining Operator Instructions (`NOT RUN` Viewer-Token Checks)
+### Security Rules for All Authenticated Operator Commands
 
-Before starting an authorized Stage A1 session, have an authorized operator run the following read-only commands in a protected local shell with `SANITY_READ_TOKEN` exported (never passed via CLI arguments, never printed):
+- **Never** expand tokens into command-line arguments (no `curl -H "Authorization: Bearer ${TOKEN}"`, no `--token` flags). Every authenticated command below uses a **single-quoted `node - <<'NODE'` heredoc** that reads its existing token exclusively from `process.env`, so no secret ever appears in process `argv` (`/proc/<pid>/cmdline`, `ps`) or shell tracing (`set -x`), and no token or upstream error body is ever printed.
+- **Never** create, rotate, or escalate Sanity credentials under this runbook; use only already-authorized credentials in a protected local operator shell.
+- **Fail closed unconditionally:** A missing credential, network/timeout error, non-200 HTTP status, Sanity API error payload, malformed JSON, unexpected response shape, missing draft visibility, missing preserved `#63` fixture, or unresolved collision MUST produce **`HOLD`** (exit code `1`), never `CLEAR`.
+
+### 2.2 Track A — Staging Gateway Viewer Verification (`SANITY_READ_TOKEN` · `NOT RUN`)
+
+**Responsibility:** Establish the Staging Gateway `Viewer` robot token's intended read capability against `80016lrq / staging` and record its actual visibility limitation (`published_only` vs `raw_drafts_visible`).
+
+> **Hard boundary:** The Staging Gateway `Viewer` token may have published-only visibility (`draftFixtureCount === 0`). **Track A can NEVER grant Stage A1 collision clearance (`CLEAR`), even when it exits 0.** Comprehensive collision clearance and `#63` draft-fixture preservation belong exclusively to Track B (Section 2.3).
+
+Run in a protected local operator shell with existing `SANITY_READ_TOKEN` exported:
 
 ```sh
-# 1. Run R08A-4A read-only probes with the Staging Gateway Viewer token (zero writes)
+# A1. Run existing R08A-4A read-only probes with the Staging Gateway Viewer token (zero writes)
 node --experimental-strip-types scripts/r08a-monthly-fixtures.ts --preflight --check-live-groq
 
-# 2. Verify Viewer-token raw-perspective draft visibility (expect 1 for drafts.r05-3b-challenge-d-draft, or 0 if Viewer is published-only)
-curl -sS -G "https://80016lrq.api.sanity.io/v2026-11-01/data/query/staging" \
-  -H "Authorization: Bearer ${SANITY_READ_TOKEN}" \
-  --data-urlencode 'perspective=raw' \
-  --data-urlencode 'query=count(*[_id in path("drafts.**")])'
+# A2. Verify Viewer token baseline read capability & actual draft-visibility limit (zero writes; never grants collision CLEAR)
+node - <<'NODE'
+const token = process.env.SANITY_READ_TOKEN?.trim();
+if (!token) {
+  console.error('HOLD: SANITY_READ_TOKEN is unset.');
+  process.exit(1);
+}
 
-# 3. Immediate pre-write 2027-01 collision check (perspective=raw, expect empty result [])
-curl -sS -G "https://80016lrq.api.sanity.io/v2026-11-01/data/query/staging" \
-  -H "Authorization: Bearer ${SANITY_READ_TOKEN}" \
-  --data-urlencode 'perspective=raw' \
-  --data-urlencode '$month="2027-01"' \
-  --data-urlencode '$ids=["month-2027-01","drafts.month-2027-01","news-preview-2027-01","drafts.news-preview-2027-01","card-drifting-comet-2027-01-thematic","drafts.card-drifting-comet-2027-01-thematic","card-drifting-comet-2027-01-full","drafts.card-drifting-comet-2027-01-full"]' \
-  --data-urlencode '$filenames=["drifting-comet-2027-01-thematic-v1.png","drifting-comet-2027-01-full-v1.png"]' \
-  --data-urlencode 'query=*[_id in $ids || (_type == "monthlyPublication" && yearMonth == $month) || (_type == "scriptureCard" && plannedYearMonth == $month) || (_type == "newsArticle" && relatedMonth._ref in $ids) || (defined(slug.current) && slug.current match "drifting-comet-2027-01-*") || (_type == "sanity.imageAsset" && originalFilename in $filenames)]{_id, _rev, _type}'
+const endpoint = new URL('https://80016lrq.api.sanity.io/v2026-11-01/data/query/staging');
+const publishedIds = [
+  'r05-3b-series-acceptance',
+  'r05-3b-challenge-a-released',
+  'r05-3b-challenge-b-future',
+  'r05-3b-challenge-c-unreviewed',
+  'r05-3b-challenge-f-unapproved-block',
+];
+const draftIds = ['drafts.r05-3b-challenge-d-draft'];
+const query = '{ "publishedFixtureIds": *[_id in $publishedIds]._id, "draftFixtureIds": *[_id in $draftIds]._id }';
+
+endpoint.searchParams.set('perspective', 'raw');
+endpoint.searchParams.set('query', query);
+endpoint.searchParams.set('$publishedIds', JSON.stringify(publishedIds));
+endpoint.searchParams.set('$draftIds', JSON.stringify(draftIds));
+
+let res;
+try {
+  res = await fetch(endpoint, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    signal: AbortSignal.timeout(8000),
+  });
+} catch (err) {
+  console.error(`HOLD: Viewer query network/timeout error (${err?.name || 'Error'}).`);
+  process.exit(1);
+}
+
+if (!res.ok) {
+  await res.body?.cancel().catch(() => undefined);
+  console.error(`HOLD: Viewer query failed with HTTP ${res.status}.`);
+  process.exit(1);
+}
+
+let payload;
+try {
+  payload = await res.json();
+} catch {
+  console.error('HOLD: Viewer query returned invalid JSON.');
+  process.exit(1);
+}
+
+if (!payload || typeof payload !== 'object' || Array.isArray(payload) || 'error' in payload || !('result' in payload)) {
+  console.error('HOLD: Viewer query returned Sanity API error or missing result.');
+  process.exit(1);
+}
+
+const r = payload.result;
+if (
+  !r || typeof r !== 'object' || Array.isArray(r) ||
+  !Array.isArray(r.publishedFixtureIds) || !Array.isArray(r.draftFixtureIds) ||
+  !r.publishedFixtureIds.every(x => typeof x === 'string') ||
+  !r.draftFixtureIds.every(x => typeof x === 'string')
+) {
+  console.error('HOLD: Viewer query returned unexpected result shape.');
+  process.exit(1);
+}
+
+const missingPublished = publishedIds.filter(id => !r.publishedFixtureIds.includes(id));
+if (missingPublished.length > 0) {
+  console.error(`HOLD: Viewer token missed ${missingPublished.length} expected published #63 fixture(s).`);
+  process.exit(1);
+}
+
+const draftVisible = r.draftFixtureIds.includes('drafts.r05-3b-challenge-d-draft');
+console.log(JSON.stringify({
+  status: 'VIEWER_VERIFIED_NOT_COLLISION_CLEAR',
+  verifiedAtUtc: new Date().toISOString(),
+  publishedFixtureCount: r.publishedFixtureIds.length,
+  draftFixtureCount: r.draftFixtureIds.length,
+  viewerVisibility: draftVisible ? 'raw_drafts_visible' : 'published_only',
+  collisionClearanceGranted: false,
+}));
+NODE
 ```
 
-Record UTC timestamp, operator identity/role, Viewer draft-visibility count, and collision disposition (`CLEAR` vs hold) in the restricted rehearsal record.
+### 2.3 Track B — Draft-Visible Operator Inventory & Immediate Pre-Write Collision Clearance (`SANITY_OPERATOR_READ_TOKEN` · Required Immediately Before Stage A1)
+
+**Responsibility:** Performed by an authorized operator using an existing **draft-visible** read credential (`SANITY_OPERATOR_READ_TOKEN`, never a published-only Viewer token and never newly minted without separate authorization). Proves **both**:
+
+1. **Actual live draft visibility & `#63` fixture preservation:** All **6** preserved `#63` fixtures — specifically including draft-only `drafts.r05-3b-challenge-d-draft` — MUST be returned in `perspective=raw`. If `drafts.r05-3b-challenge-d-draft` is absent, this check **fails closed with `HOLD`** so a published-only token can never produce `CLEAR`.
+2. **Comprehensive fresh raw-perspective collision clearance:** Zero collisions across all 4 deterministic base IDs + 4 `drafts.*` IDs, all 34 exact `2027-01` Challenge/News/Card slugs, `yearMonth == "2027-01"`, `plannedYearMonth == "2027-01"`, both PNG filenames, `versions.**`, and `system.release`.
+
+Run immediately before any authorized Stage A1 write in a protected local operator shell with existing `SANITY_OPERATOR_READ_TOKEN` exported:
+
+```sh
+# B1. Fresh raw-perspective draft-visibility, #63 preservation, and 2027-01 collision clearance (zero writes)
+node - <<'NODE'
+const token = process.env.SANITY_OPERATOR_READ_TOKEN?.trim();
+if (!token) {
+  console.error('HOLD: SANITY_OPERATOR_READ_TOKEN is unset.');
+  process.exit(1);
+}
+
+const endpoint = new URL('https://80016lrq.api.sanity.io/v2026-11-01/data/query/staging');
+const month = '2027-01';
+const expectedBaselineIds = [
+  'r05-3b-series-acceptance',
+  'r05-3b-challenge-a-released',
+  'r05-3b-challenge-b-future',
+  'r05-3b-challenge-c-unreviewed',
+  'drafts.r05-3b-challenge-d-draft',
+  'r05-3b-challenge-f-unapproved-block',
+];
+const baseIds = [
+  'month-2027-01',
+  'news-preview-2027-01',
+  'card-drifting-comet-2027-01-thematic',
+  'card-drifting-comet-2027-01-full',
+];
+const ids = [...baseIds, ...baseIds.map(id => `drafts.${id}`)];
+const slugs = [
+  ...Array.from({ length: 31 }, (_, i) => `drifting-comet-2027-01-day-${String(i + 1).padStart(2, '0')}`),
+  'drifting-comet-2027-01-preview',
+  'drifting-comet-2027-01-thematic',
+  'drifting-comet-2027-01-full',
+];
+const filenames = [
+  'drifting-comet-2027-01-thematic-v1.png',
+  'drifting-comet-2027-01-full-v1.png',
+];
+
+const query = `{
+  "baselineIds": *[_id in $expectedBaselineIds]._id,
+  "collisions": *[
+    _id in $ids ||
+    (_type == "monthlyPublication" && yearMonth == $month) ||
+    (_type == "scriptureCard" && plannedYearMonth == $month) ||
+    (_type == "newsArticle" && relatedMonth._ref in $ids) ||
+    slug.current in $slugs ||
+    (_type == "sanity.imageAsset" && originalFilename in $filenames)
+  ]{ _id, _rev, _type },
+  "releaseVersions": *[_id in path("versions.**")]{ _id, _rev, _type },
+  "activeReleases": *[_type == "system.release"]{ _id, state },
+  "nonSystemCount": count(*[!(_type match "system.*")])
+}`;
+
+endpoint.searchParams.set('perspective', 'raw');
+endpoint.searchParams.set('query', query);
+endpoint.searchParams.set('$expectedBaselineIds', JSON.stringify(expectedBaselineIds));
+endpoint.searchParams.set('$month', JSON.stringify(month));
+endpoint.searchParams.set('$ids', JSON.stringify(ids));
+endpoint.searchParams.set('$slugs', JSON.stringify(slugs));
+endpoint.searchParams.set('$filenames', JSON.stringify(filenames));
+
+let res;
+try {
+  res = await fetch(endpoint, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    signal: AbortSignal.timeout(8000),
+  });
+} catch (err) {
+  console.error(`HOLD: Operator preflight network/timeout error (${err?.name || 'Error'}).`);
+  process.exit(1);
+}
+
+if (!res.ok) {
+  await res.body?.cancel().catch(() => undefined);
+  console.error(`HOLD: Operator preflight failed with HTTP ${res.status}.`);
+  process.exit(1);
+}
+
+let payload;
+try {
+  payload = await res.json();
+} catch {
+  console.error('HOLD: Operator preflight returned invalid JSON.');
+  process.exit(1);
+}
+
+if (!payload || typeof payload !== 'object' || Array.isArray(payload) || 'error' in payload || !('result' in payload)) {
+  console.error('HOLD: Operator preflight returned Sanity API error or missing result.');
+  process.exit(1);
+}
+
+const r = payload.result;
+if (
+  !r || typeof r !== 'object' || Array.isArray(r) ||
+  !Array.isArray(r.baselineIds) || !r.baselineIds.every(x => typeof x === 'string') ||
+  !Array.isArray(r.collisions) || !Array.isArray(r.releaseVersions) || !Array.isArray(r.activeReleases) ||
+  !Number.isInteger(r.nonSystemCount) || r.nonSystemCount < 0
+) {
+  console.error('HOLD: Operator preflight returned unexpected result shape.');
+  process.exit(1);
+}
+
+if (!r.baselineIds.includes('drafts.r05-3b-challenge-d-draft')) {
+  console.error('HOLD: Draft visibility not established (drafts.r05-3b-challenge-d-draft absent); cannot grant collision CLEAR.');
+  process.exit(1);
+}
+
+const missingBaseline = expectedBaselineIds.filter(id => !r.baselineIds.includes(id));
+if (missingBaseline.length > 0) {
+  console.error(`HOLD: Preserved #63 baseline incomplete (${missingBaseline.length} missing).`);
+  process.exit(1);
+}
+
+if (r.collisions.length > 0) {
+  console.error(`HOLD: Detected ${r.collisions.length} colliding record(s) for 2027-01.`);
+  process.exit(1);
+}
+
+if (r.releaseVersions.length > 0 || r.activeReleases.length > 0) {
+  console.error(`HOLD: Detected ${r.releaseVersions.length} release version(s) and ${r.activeReleases.length} release(s); inspect before writing.`);
+  process.exit(1);
+}
+
+console.log(JSON.stringify({
+  status: 'CLEAR',
+  verifiedAtUtc: new Date().toISOString(),
+  draftVisibilityConfirmed: true,
+  preservedBaselineCount: r.baselineIds.length,
+  collisionCount: 0,
+  releaseVersionCount: 0,
+  activeReleaseCount: 0,
+  nonSystemCount: r.nonSystemCount,
+}));
+NODE
+```
+
+Record UTC timestamp, operator identity/role, Track A Viewer visibility result, and Track B `CLEAR`/`HOLD` disposition separately in the restricted rehearsal record.
 
 ---
 
 ## 3. Revised January 2027 Document Manifest (35 Documents + 2 Assets)
 
-| Schema & Purpose | Published Base ID | Slug / Logical Key |
+| Schema & Purpose | Published Base ID | Slug / Logical Key & Required Placement |
 | --- | --- | --- |
 | `monthlyPublication` · `Synthetic QA · Drifting Comet · January 2027` | `month-2027-01` | `yearMonth="2027-01"`, `year=2027`, `month=1` |
-| `newsArticle` · `Synthetic QA · January rehearsal preview` | `news-preview-2027-01` | `drifting-comet-2027-01-preview` |
+| `newsArticle` · `Synthetic QA · January rehearsal preview` | `news-preview-2027-01` | `drifting-comet-2027-01-preview` (`category="monthlyPreview"`, `publishOnDate="2026-12-28"`) |
 | `challenge` · `Synthetic QA · Calendar check DD` *(31 records)* | Studio-assigned UUID v4 *(capture each base ID against its CSV row in the restricted log; verify zero `.` characters)* | Exact 31 slugs and civil dates in [drifting-comet-january-2027-roster.csv](drifting-comet-january-2027-roster.csv) |
-| `scriptureCard` · `Synthetic QA · Pattern pair` | `card-drifting-comet-2027-01-thematic` | `drifting-comet-2027-01-thematic` |
-| `scriptureCard` · `Synthetic QA · Full calendar` | `card-drifting-comet-2027-01-full` | `drifting-comet-2027-01-full` |
+| `scriptureCard` · `Synthetic QA · Pattern pair` | `card-drifting-comet-2027-01-thematic` | `slug="drifting-comet-2027-01-thematic"`, **`cardCategory="monthlyThematic"`**, `plannedYearMonth="2027-01"` |
+| `scriptureCard` · `Synthetic QA · Full calendar` | `card-drifting-comet-2027-01-full` | `slug="drifting-comet-2027-01-full"`, **`cardCategory="monthlyFull"`**, `plannedYearMonth="2027-01"` |
 
 - **Month (`month-2027-01`):** Created via Studio Structure (**Monthly publications → 2027 calendar months → 2027-01 → Monthly publication**), generating 31 ordered `scheduled` slots (`day-01`..`day-31`, `2027-01-01`..`2027-01-31`). Link each CSV row's published base Challenge ID once. Omit `coverImage` and `defaultSeries`.
   - **Introduction preview screen (`introduction.previewScreens[0]`):** `screenLabel="Synthetic Preview"`, `heading="January rehearsal preview"`, 1 `statementBlock` with `label="Synthetic QA"` (replacing default `"Alexis’s teaching"`) and `text="This is a synthetic calendar rehearsal."`.
   - **Welcome screen (`introduction.welcomeScreen`):** `screenLabel="Welcome"`, `heading="Welcome to the January rehearsal"`, `ctaLabel="Open January Calendar"`, 1 `statementBlock` with `label="Synthetic QA"` and `text="The January test calendar is open."`.
-  - **Thematic discovery (`discoveries[0]`):** `discoverySlug="pattern-pair"`, `title="Pattern pair"`, `qualifyingChallenges` = exact two weak references to Day 01 and Day 02 published base Challenge IDs, `card` = weak reference to `card-drifting-comet-2027-01-thematic`, `reservedCardId` unset.
-  - **Full-month Card (`fullMonthCard`):** `title="Full calendar"`, `card` = weak reference to `card-drifting-comet-2027-01-full`, `reservedCardId` unset.
+  - **Thematic discovery (`discoveries[0]`):** `discoverySlug="pattern-pair"`, `title="Pattern pair"`, `qualifyingChallenges` = exact two weak references to Day 01 and Day 02 published base Challenge IDs, `card` = weak reference to `card-drifting-comet-2027-01-thematic` (`cardCategory="monthlyThematic"`), `reservedCardId` unset.
+  - **Full-month Card (`fullMonthCard`):** `title="Full calendar"`, `card` = weak reference to `card-drifting-comet-2027-01-full` (`cardCategory="monthlyFull"`), `reservedCardId` unset.
 - **Preview News (`news-preview-2027-01`):** Created via **Advance preview News (`news-preview-2027-01`)**. `title="Synthetic QA · January rehearsal preview"`, `slug="drifting-comet-2027-01-preview"`, `category="monthlyPreview"`, `publishOnDate="2026-12-28"`, `summary="Preview the synthetic January calendar rehearsal."`, weak `relatedMonth` → `month-2027-01`. Link `month-2027-01.previewNews` weakly back to `news-preview-2027-01`. Omit `body`, `coverImage`, and `sourceSnapshot`.
-- **Scripture Cards (`card-drifting-comet-2027-01-thematic` & `card-drifting-comet-2027-01-full`):** Created via **Scripture Cards → Open or create Scripture Card (`card-<slug>`)** using the slug without `card-`. Both use `plannedYearMonth="2027-01"`, `assetRevision="v1"`, **`shareEligible=false`** (explicitly toggled off from the template's `true` default), and reference-only Scripture citation metadata (`book="Psalms"`, `reference="Psalm 19:1"`, `translation="Not configured"`, `usageRightsConfirmed=false` — verified accepted by `scriptureCard.ts`, `evaluateReadiness.ts`, `monthlyProjection.ts`, and `scriptureCard.test.ts`).
+- **Scripture Cards (`card-drifting-comet-2027-01-thematic` & `card-drifting-comet-2027-01-full`):** Created via **Scripture Cards → Open or create Scripture Card (`card-<slug>`)** using the slug without `card-`.
+  - Thematic Card (`card-drifting-comet-2027-01-thematic`): **`cardCategory="monthlyThematic"`** (required by `monthlyPublication.ts`, `evaluateReadiness.ts`, and `monthlyProjection.ts` for discovery links).
+  - Full-month Card (`card-drifting-comet-2027-01-full`): **`cardCategory="monthlyFull"`** (required by `monthlyPublication.ts`, `evaluateReadiness.ts`, and `monthlyProjection.ts` for `fullMonthCard.card`).
+  - Both Cards use `plannedYearMonth="2027-01"`, `assetRevision="v1"`, **`shareEligible=false`** (explicitly toggled off from the template's `true` default), and reference-only Scripture citation metadata (`book="Psalms"`, `reference="Psalm 19:1"`, `translation="Not configured"`, `usageRightsConfirmed=false` — verified accepted by `scriptureCard.ts`, `evaluateReadiness.ts`, `monthlyProjection.ts`, and `scriptureCard.test.ts`).
 
 ### Synthetic Challenge Content Packet for Alexis's Genuine Editorial Review
 
@@ -147,6 +374,7 @@ Two original flat geometric PNG files have been prepared in this repository for 
 | **Repository path** | [`docs/testing/assets/drifting-comet-2027-01-thematic-v1.png`](assets/drifting-comet-2027-01-thematic-v1.png) | [`docs/testing/assets/drifting-comet-2027-01-full-v1.png`](assets/drifting-comet-2027-01-full-v1.png) |
 | **Target upload filename** | `drifting-comet-2027-01-thematic-v1.png` | `drifting-comet-2027-01-full-v1.png` |
 | **Target Card document ID** | `card-drifting-comet-2027-01-thematic` | `card-drifting-comet-2027-01-full` |
+| **Required `cardCategory`** | **`monthlyThematic`** | **`monthlyFull`** |
 | **Format & dimensions** | PNG (RGB), `1200 × 1600` px (3:4 portrait) | PNG (RGB), `1200 × 1600` px (3:4 portrait) |
 | **File size** | `65,027` bytes | `49,571` bytes |
 | **SHA-256 checksum** | `69e6cce906ee61c702e560964de81d33b794dad1d6adceca2a4db92893d37707` | `d577a210bbe7473b5c663a9ff68cb98137ac45d225cf64407d7bc22eeed19ec8` |
@@ -166,48 +394,156 @@ Two original flat geometric PNG files have been prepared in this repository for 
 
 ## 5. Final Stage A1 Manual Studio Execution Procedure
 
-**Entry gate:** Begin **only** after: (1) Issue `#333` is reconciled to active status; (2) Aaron approves the exact `2027-01` manifest, both checksummed PNGs + usage rights, named Studio operator(s), and exact permissible Stage A1 write/publish/correction actions; (3) Alexis's participation is scheduled for genuine review of the 31 synthetic Challenges; and (4) the immediate pre-write Viewer-token collision check returns `CLEAR` (`0` hits; `6` preserved `#63` fixtures intact). Keep a restricted operator log from the first action.
+**Entry gate:** Begin **only** after all of the following are recorded:
+
+1. Issue `#333` is reconciled to active status under Drifting Comet.
+2. Aaron approves the exact `2027-01` manifest, both checksummed PNGs + usage rights, named Studio operator(s), and exact permissible Stage A1 write/publish/correction actions.
+3. Alexis's participation is scheduled for genuine review of the 31 synthetic Challenges.
+4. **Track A (Section 2.2):** Staging Gateway `Viewer` token verification (`SANITY_READ_TOKEN`) has been executed and its visibility limitation (`published_only` vs `raw_drafts_visible`) recorded.
+5. **Track B (Section 2.3):** An authorized **draft-visible operator** (`SANITY_OPERATOR_READ_TOKEN`) has freshly executed Command B1 immediately before Stage A1 writes and obtained **`CLEAR`** — proving live `perspective=raw` draft visibility (`drafts.r05-3b-challenge-d-draft` present), all **6** preserved `#63` fixtures intact, and **0** `2027-01` collisions/releases. Neither the dated `2026-11-29` Administrator observation nor a Track A Viewer query can satisfy this gate.
+
+Keep a restricted operator log from the first action.
 
 1. **Open the verified `/staging` Studio workspace.** Start local Studio (`http://localhost:3333/staging`, verified CORS-allowed) and confirm title **Bibleberry Staging**, project `80016lrq`, dataset `staging` before editing and after any restart or workspace switch. Never use bare `sanity` CLI mutation commands (`studio/sanity.cli.ts` defaults to `production`).
 2. **Author all 31 Challenges in draft.** Under **Challenges**, create one Challenge per row of [drifting-comet-january-2027-roster.csv](drifting-comet-january-2027-roster.csv) using the exact values in Section 3. Immediately capture each Studio-assigned opaque base ID from the document inspector, verify it contains **zero `.` characters** (required by `validateAndProjectLibraryMonthSummary`), and pair it with its CSV row in the restricted log. Confirm `statementBlock.label` is `"Synthetic QA"` (not `"Alexis’s teaching"`). Leave `adaptationReviewed = false` in draft.
 3. **Genuine editorial review & publication of the 31 Challenges.** Have **Alexis** review the 31 staged synthetic Challenge drafts in Studio. Upon her actual approval of each Challenge, record `adaptationReviewed = true`, truthful `reviewedBy`, exact real UTC `reviewedAt`, and non-ministry `reviewNotes`, confirm zero Studio form validation errors, and **Publish** each Challenge in `staging` *(required before month finalization because `monthlyPublication.ts` verifies referenced Challenges in `perspective: "published"`)*.
-4. **Author, approve & publish both Scripture Cards.** Under **Scripture Cards → Open or create Scripture Card (`card-<slug>`)**, open `drifting-comet-2027-01-thematic` and `drifting-comet-2027-01-full` (without `card-`) and confirm resulting deterministic IDs. Verify local PNG SHA-256 checksums match Section 4 before uploading. Fill `assetRevision="v1"`, exact `illustrationAlt` and `accessibleTranscription`, reference-only `scriptureCitation` (`Psalms` / `Psalm 19:1` / `Not configured` / `usageRightsConfirmed=false`), Aaron-approved `rightsAndAttribution` (`usageRightsConfirmed=true`), `cardCategory`, `plannedYearMonth="2027-01"`, and toggle **`shareEligible=false`**. Move `draft` → `inReview` → `approved` with truthful `technical_synthetic` review (real reviewer, real UTC `reviewedAt`), verify zero Studio form validation errors on every field (mitigating parity Defect D-1), and **Publish** both Cards in `staging`.
+4. **Author, approve & publish both Scripture Cards.** Under **Scripture Cards → Open or create Scripture Card (`card-<slug>`)**, open each slug without `card-` and confirm the deterministic document ID and exact required `cardCategory`:
+   - `drifting-comet-2027-01-thematic` → `_id="card-drifting-comet-2027-01-thematic"`, **`cardCategory="monthlyThematic"`**
+   - `drifting-comet-2027-01-full` → `_id="card-drifting-comet-2027-01-full"`, **`cardCategory="monthlyFull"`**
+   - Verify local PNG SHA-256 checksums match Section 4 before uploading. Fill `assetRevision="v1"`, exact `illustrationAlt` and `accessibleTranscription`, reference-only `scriptureCitation` (`Psalms` / `Psalm 19:1` / `Not configured` / `usageRightsConfirmed=false`), Aaron-approved `rightsAndAttribution` (`usageRightsConfirmed=true`), `plannedYearMonth="2027-01"`, and toggle **`shareEligible=false`**. Move `draft` → `inReview` → `approved` with truthful `technical_synthetic` review (real reviewer, real UTC `reviewedAt`), verify zero Studio form validation errors on every field (mitigating parity Defect D-1), and **Publish** both Cards in `staging`.
 5. **Author & publish Preview News.** Open **Monthly publications → 2027 calendar months → 2027-01 → Advance preview News (`news-preview-2027-01`)**. Confirm `category="monthlyPreview"`, `publishOnDate="2026-12-28"`, and weak `relatedMonth` → `month-2027-01`. Fill `title`, **non-empty `slug`** (`drifting-comet-2027-01-preview`, mitigating parity Defect D-3), `summary`, and truthful `technical_synthetic` `editorialReview`. Confirm zero form errors and **Publish** in `staging`.
-6. **Author `month-2027-01`, run attribution audit, finalize & schedule.**
+6. **Author `month-2027-01`, run scoped attribution audit, finalize & schedule.**
    - Open **Monthly publications → 2027 calendar months → 2027-01 → Monthly publication (`month-2027-01`)**.
-   - Confirm 31 ordered `scheduled` slots (`2027-01-01`..`2027-01-31`), link each day's published base Challenge ID, link `previewNews` → `news-preview-2027-01`, author Introduction & Welcome screens (changing every `statementBlock.label` → `"Synthetic QA"`), configure `pattern-pair` discovery (Days 01 & 02 + thematic Card) and `fullMonthCard` (full Card), and keep `reservedCardId` unset.
-   - Run the read-only `*Alexis*` statement-label audit on `staging` (`perspective=raw`) and require **0 hits** before scheduling:
-     ```groq
-     *[_type in ["challenge", "monthlyPublication"] && (
-       count(screens[].blocks[defined(label) && label match "*Alexis*"]) > 0 ||
-       count(introduction.previewScreens[].blocks[defined(label) && label match "*Alexis*"]) > 0 ||
-       count(introduction.welcomeScreen.blocks[defined(label) && label match "*Alexis*"]) > 0
-     )]{_id, _type}
+   - Confirm 31 ordered `scheduled` slots (`2027-01-01`..`2027-01-31`), link each day's published base Challenge ID, link `previewNews` → `news-preview-2027-01`, author Introduction & Welcome screens (changing every `statementBlock.label` → `"Synthetic QA"`), configure `pattern-pair` discovery (Days 01 & 02 + `card-drifting-comet-2027-01-thematic` with `cardCategory="monthlyThematic"`) and `fullMonthCard` (`card-drifting-comet-2027-01-full` with `cardCategory="monthlyFull"`), and keep `reservedCardId` unset.
+   - Run the **strictly scoped** read-only statement-attribution audit on `staging` (`perspective=raw`) restricted to the exact January 2027 rehearsal record IDs (`month-2027-01` + the 31 captured January Challenge base IDs, covering both published and `drafts.*` versions) and require **`PASS`** (`0` hits, all `32` rehearsal records present):
+
+     ```sh
+     # Export REHEARSAL_CHALLENGE_IDS as the comma-separated list of the 31 captured January 2027 base Challenge IDs
+     # and SANITY_OPERATOR_READ_TOKEN as the existing authorized draft-visible read credential (never via CLI args).
+     node - <<'NODE'
+     const token = process.env.SANITY_OPERATOR_READ_TOKEN?.trim();
+     if (!token) {
+       console.error('HOLD: SANITY_OPERATOR_READ_TOKEN is unset.');
+       process.exit(1);
+     }
+
+     const challengeIds = (process.env.REHEARSAL_CHALLENGE_IDS || '')
+       .split(',')
+       .map(s => s.trim())
+       .filter(Boolean);
+     const uniqueChallengeIds = [...new Set(challengeIds)];
+     if (
+       uniqueChallengeIds.length !== 31 ||
+       uniqueChallengeIds.some(id => id.startsWith('drafts.') || id.includes('.'))
+     ) {
+       console.error('HOLD: REHEARSAL_CHALLENGE_IDS must contain exactly 31 distinct base Challenge IDs without drafts. prefixes or "." characters.');
+       process.exit(1);
+     }
+
+     const baseIds = ['month-2027-01', ...uniqueChallengeIds];
+     const rehearsalIds = [...baseIds, ...baseIds.map(id => `drafts.${id}`)];
+     const endpoint = new URL('https://80016lrq.api.sanity.io/v2026-11-01/data/query/staging');
+     const query = `{
+       "presentIds": *[_id in $rehearsalIds]._id,
+       "alexisHits": *[_id in $rehearsalIds && (
+         count(screens[].blocks[defined(label) && label match "*Alexis*"]) > 0 ||
+         count(introduction.previewScreens[].blocks[defined(label) && label match "*Alexis*"]) > 0 ||
+         count(introduction.welcomeScreen.blocks[defined(label) && label match "*Alexis*"]) > 0
+       )]{ _id, _type }
+     }`;
+
+     endpoint.searchParams.set('perspective', 'raw');
+     endpoint.searchParams.set('query', query);
+     endpoint.searchParams.set('$rehearsalIds', JSON.stringify(rehearsalIds));
+
+     let res;
+     try {
+       res = await fetch(endpoint, {
+         method: 'GET',
+         headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+         signal: AbortSignal.timeout(8000),
+       });
+     } catch (err) {
+       console.error(`HOLD: Attribution audit network/timeout error (${err?.name || 'Error'}).`);
+       process.exit(1);
+     }
+
+     if (!res.ok) {
+       await res.body?.cancel().catch(() => undefined);
+       console.error(`HOLD: Attribution audit failed with HTTP ${res.status}.`);
+       process.exit(1);
+     }
+
+     let payload;
+     try {
+       payload = await res.json();
+     } catch {
+       console.error('HOLD: Attribution audit returned invalid JSON.');
+       process.exit(1);
+     }
+
+     if (!payload || typeof payload !== 'object' || Array.isArray(payload) || 'error' in payload || !('result' in payload)) {
+       console.error('HOLD: Attribution audit returned Sanity API error or missing result.');
+       process.exit(1);
+     }
+
+     const r = payload.result;
+     if (
+       !r || typeof r !== 'object' || Array.isArray(r) ||
+       !Array.isArray(r.presentIds) || !r.presentIds.every(x => typeof x === 'string') ||
+       !Array.isArray(r.alexisHits)
+     ) {
+       console.error('HOLD: Attribution audit returned unexpected result shape.');
+       process.exit(1);
+     }
+
+     const presentSet = new Set(r.presentIds);
+     const missingBase = baseIds.filter(id => !presentSet.has(id) && !presentSet.has(`drafts.${id}`));
+     if (missingBase.length > 0) {
+       console.error(`HOLD: ${missingBase.length} expected January 2027 rehearsal document(s) were absent from staging.`);
+       process.exit(1);
+     }
+
+     if (r.alexisHits.length > 0) {
+       console.error(`HOLD: Found ${r.alexisHits.length} January 2027 rehearsal document(s) retaining an "*Alexis*" statement label.`);
+       process.exit(1);
+     }
+
+     console.log(JSON.stringify({
+       status: 'PASS',
+       verifiedAtUtc: new Date().toISOString(),
+       scopedBaseDocumentCount: baseIds.length,
+       scopedRawIdCount: rehearsalIds.length,
+       alexisHitCount: 0,
+     }));
+     NODE
      ```
+
+   - **Scope preservation rule:** This mandatory zero-hit gate applies **strictly** to the January 2027 rehearsal records (`month-2027-01` and the 31 January Challenges, draft and published). Record any unrelated staging-wide observations separately in the restricted operator log; **never modify any preserved `#63` (`r05-3b-*`) fixture or unrelated record to satisfy a zero-hit attribution result.**
    - Move `month-2027-01` to `inReview`, complete truthful `technical_synthetic` `editorialReview`, set `rosterFinalization` (`isFinalized=true`, `rosterVersion=1`, real `finalizedBy` and `finalizedAt`, exact 31 published base Challenge IDs, empty `priorRosters`), confirm zero Studio form validation errors (mitigating Defects D-2 & D-4), set **`editorialStatus="scheduled"`**, and **Publish** in `staging`.
 7. **Inspect Published Readiness (PR #374 aligned).** Open **Editorial readiness report (`2027-01`)** (or **Inspect monthly readiness (YYYY-MM)**). Because `editorialStatus="approved"` intentionally reports `checksPass` with an informational finding while the gateway serves only `"scheduled"`, sign-off must confirm **all** of:
    - `overallStatus === "checksPass"`
    - `monthSummary.editorialStatus === "scheduled"`
    - `monthSummary.presence === "publishedSynced"`
-   - `31/31` published ready Challenges, `2/2` published approved Cards (`fullMonthCardStatus === "linkedAndReady"`), `finalizationSummary.matchesActiveScheduledSlots === true`, and published synced `news-preview-2027-01`.
+   - `31/31` published ready Challenges, `2/2` published approved Cards (`card-drifting-comet-2027-01-thematic` with `cardCategory="monthlyThematic"` and `card-drifting-comet-2027-01-full` with `cardCategory="monthlyFull"`, `fullMonthCardStatus === "linkedAndReady"`), `finalizationSummary.matchesActiveScheduledSlots === true`, and published synced `news-preview-2027-01`.
    - Record dataset, UTC report time, status, counts, and published `_rev` values in the restricted log.
 8. **Exercise a copy-only Challenge correction & reversal.** After baseline capture, edit only Day 01's `statementBlock.text` (`"Synthetic calendar check for January 01 (Pattern pair, part 1 of 2)."` → `"Synthetic calendar check updated for January 01 (Pattern pair, part 1 of 2)."`). Keep slug, date, ID, references, artwork, and `rosterVersion=1` unchanged. Have **Alexis** genuinely review the edit, update `reviewedAt`, verify zero errors, publish only Day 01, and re-verify readiness (`checksPass`). Record before/after `_rev`, actor, UTC time, and diff. For authorized reversal, restore prior wording from Studio history, re-review, publish a fresh revision, and re-verify readiness.
 9. **Exercise whole-month withdrawal & recovery (after historical & earned-Card evidence, under separate explicit action authorization).** Record pre-withdrawal `month-2027-01` `_rev` and rationale, set `month-2027-01.withdrawn = true`, and publish only `month-2027-01` (keeping roster and references intact). Confirm Studio readiness reports `blocked` (withdrawn) and Alpha B staging candidate suppresses month, linked Challenges, and linked preview News (`404`, `Cache-Control: no-store`, structured Worker log `contentUnavailable`, `stage: "upstream"`, `reason: "noEligibleDocument"` per [release-gateway-diagnostics.md](../operations/release-gateway-diagnostics.md)). For authorized recovery, confirm unchanged roster/linked revisions, clear `withdrawn = false`, publish a fresh revision, and re-verify readiness (`checksPass`) and live routes. Preserve all synthetic records without automatic deletion. *(Formal `rosterVersion: 2` single-slot withdrawal remains covered offline.)*
 
 ### Alpha B Handoff Package
 
-Hand off to Alpha B (keeping raw IDs/revisions/screenshots in the restricted record and sharing a sanitized summary): accepted Studio and candidate SHAs, approved `2027-01` manifest and artwork rights/checksum records, exact ID-to-date/slug/asset map, before/after revisions, UTC timestamps, named operators/reviewers and approval links, readiness report evidence, `*Alexis*` audit result, and Viewer-token preflight disposition.
+Hand off to Alpha B (keeping raw IDs/revisions/screenshots in the restricted record and sharing a sanitized summary): accepted Studio and candidate SHAs, approved `2027-01` manifest (confirming `cardCategory="monthlyThematic"` and `cardCategory="monthlyFull"`) and artwork rights/checksum records, exact ID-to-date/slug/asset map, before/after revisions, UTC timestamps, named operators/reviewers and approval links, readiness report evidence, **scoped** January 2027 attribution audit result (with any unrelated staging-wide observations logged separately), **Track A Viewer verification record**, and **fresh Track B draft-visible operator collision-clearance record** (confirming all 6 `#63` fixtures preserved).
 
 ---
 
 ## 6. Readiness-vs-Gateway Parity Findings (For Separate Engineering Issue Planning Assignment)
 
-> **Scope discipline:** The four pre-existing discrepancies below were discovered while verifying PR [#374](https://github.com/Bibleberry/Bibleberry/pull/374) parity coverage at verified `main` `68fe79e128c334c67f9a0fe5d8d93ff6bd59d365`. Per owner direction, **none of these are fixed under Drifting Comet**. Preserve them for a separate bounded Engineering Issue Planning assignment (coordinate with Anthropic Addresses [#369](https://github.com/Bibleberry/Bibleberry/issues/369) / readiness-parity follow-up).
+> **Scope discipline:** The four pre-existing discrepancies below were verified in source at accepted `main` `21d1bf18c4513228b41710db314d6fd2d093b7e5`. Per owner direction, **none of these are fixed under Drifting Comet**. Preserve them for separate coordination through [#369](https://github.com/Bibleberry/Bibleberry/issues/369) and Engineering Issue Planning.
 
 ### Finding D-1 — Linked `scriptureCard` metadata fetched by Studio readiness but never validated (silent `earnedCard` omission)
 
 - **Origin:** Pre-existing.
-- **Affected files & lines (`68fe79e`):**
+- **Affected files & lines (`21d1bf1`):**
   - `studio/readiness/fetchReadinessData.ts` lines 111–136 (`CARDS_METADATA_QUERY`)
   - `studio/readiness/evaluateReadiness.ts` lines 249–330 (`evaluateLinkedCardMetadata`)
   - `src/gateway/monthlyProjection.ts` lines 511–549 (`sanitizeCardArtworkUrl`) and 585–755 (`validateAndProjectLinkedCard`)
@@ -219,7 +555,7 @@ Hand off to Alpha B (keeping raw IDs/revisions/screenshots in the restricted rec
 ### Finding D-2 — `evaluateReadiness.ts` omits `discoverySlug` token-pattern validation and intra-discovery duplicate `qualifyingChallengeRefs` check
 
 - **Origin:** Pre-existing.
-- **Affected files & lines (`68fe79e`):**
+- **Affected files & lines (`21d1bf1`):**
   - `studio/readiness/evaluateReadiness.ts` lines 1485–1587
   - `src/gateway/monthlyProjection.ts` lines 797–802 (`SLUG_TOKEN_PATTERN`) and 818–831 (`seenRefs`)
 - **Observed vs expected behavior:** `evaluateReadiness.ts` checks that `discoverySlug` is non-empty and unique within the month, but does not enforce `SLUG_TOKEN_PATTERN` (`^[a-z0-9]+(?:-[a-z0-9]+)*$`), and does not reject duplicate `qualifyingChallengeRefs` within a single discovery. `validateDiscoveriesAndFullMonth` rejects invalid `discoverySlug` with `malformedDocument` (`404`) and duplicate qualifying refs with `invalidCalendarAssignment` (`404`), withholding the entire active month.
@@ -229,7 +565,7 @@ Hand off to Alpha B (keeping raw IDs/revisions/screenshots in the restricted rec
 ### Finding D-3 — `evaluateReadiness.ts` fetches but never validates `previewNews.slug`
 
 - **Origin:** Pre-existing.
-- **Affected files & lines (`68fe79e`):**
+- **Affected files & lines (`21d1bf1`):**
   - `studio/readiness/fetchReadinessData.ts` line 143 (`PREVIEW_NEWS_METADATA_QUERY`)
   - `studio/readiness/evaluateReadiness.ts` lines 1766–1774
   - `src/gateway/monthlyProjection.ts` lines 1285–1290 (`validateAndProjectNewsArticle`)
@@ -241,7 +577,7 @@ Hand off to Alpha B (keeping raw IDs/revisions/screenshots in the restricted rec
 ### Finding D-4 — Metadata-only readiness boundary vs `/api/challenges/:slug` block validation & `/api/library/months` dot-ID rejection
 
 - **Origin:** Pre-existing architectural boundary (documented in part by `SCHEMA_VALIDATION_DISCLAIMER`).
-- **Affected files & lines (`68fe79e`):**
+- **Affected files & lines (`21d1bf1`):**
   - `studio/readiness/fetchReadinessData.ts` lines 35–40 and 89–109
   - `src/gateway/projection.ts` lines 495–530 (`validateScreenBlocks`) and 604
   - `src/gateway/monthlyProjection.ts` lines 120–137 (`sanitizeIntroScreen`) and 1389–1448 (`hasNamespaceDelimiter` in `validateAndProjectLibraryMonthSummary`)
@@ -251,9 +587,9 @@ Hand off to Alpha B (keeping raw IDs/revisions/screenshots in the restricted rec
 
 ---
 
-## 7. Reproduced Offline Verification Evidence (`68fe79e128c334c67f9a0fe5d8d93ff6bd59d365`)
+## 7. Reproduced Offline Verification Evidence (`21d1bf18c4513228b41710db314d6fd2d093b7e5`)
 
-Run from repository root after basing `docs/issue-333-drifting-comet-preflight` on `origin/main` (`68fe79e128c334c67f9a0fe5d8d93ff6bd59d365`):
+Run from repository root after integrating accepted `origin/main` (`21d1bf18c4513228b41710db314d6fd2d093b7e5`):
 
 ```sh
 node --experimental-strip-types scripts/r08a-monthly-fixtures.ts
@@ -266,7 +602,8 @@ npm run test:gateway
 - **Studio schema, readiness & parity suite (`test:schema`):** **63/63 PASS** (`importProvenance` 13, `monthlyPublication` 16, `r08aMonthlyFixtures` 4, `scriptureCard` 9, `monthlyReadiness` 8, `resources` 8, `readinessGatewayParity` 5 across 29 editorial variants).
 - **Studio typecheck (`tsc --noEmit`):** **PASS**.
 - **Release Gateway suite (`npm run test:gateway`):** **133/133 PASS** (diagnostics, upstream timeout, dual-path release, linked Cards, Library months, staging verification, Worker routing).
-- **January 2027 CSV & calendar helper check:** All 31 rows of [drifting-comet-january-2027-roster.csv](drifting-comet-january-2027-roster.csv) verified row-by-row against `buildMonthlySlots(2027, 1)` (Studio & Gateway `daysInMonth(2027, 1) === 31`) and `computeAdvancePreviewStartDate(2027, 1) === "2026-12-28"`.
+- **January 2027 CSV, Card categories & calendar helper check:** All 31 rows of [drifting-comet-january-2027-roster.csv](drifting-comet-january-2027-roster.csv) verified row-by-row against `buildMonthlySlots(2027, 1)` (Studio & Gateway `daysInMonth(2027, 1) === 31`) and `computeAdvancePreviewStartDate(2027, 1) === "2026-12-28"`; both `cardCategory` values (`monthlyThematic`, `monthlyFull`) verified against `ALLOWED_CARD_CATEGORIES`.
+- **Runbook command security & fail-closed verification (synthetic tokens + mocked Sanity responses):** Extracted and executed verbatim Commands A2, B1, and Step 6 attribution audit under `bash -x` with synthetic credentials and mocked HTTP responses, confirming: zero token presence in process `argv` or shell trace output; Viewer published-only visibility (`draftFixtureCount=0`) never grants collision clearance (`collisionClearanceGranted: false`); Operator B1 fails closed (`HOLD`, exit `1`) on missing token, HTTP 401/500, invalid JSON, Sanity `{ error }` payload, unexpected result shape, absent `drafts.r05-3b-challenge-d-draft` (published-only credential), missing `#63` fixture, or non-zero collision/release, and emits `CLEAR` (exit `0`) only when draft visibility, all 6 preserved fixtures, and 0 collisions/releases all pass; Step 6 attribution audit restricts queries strictly to `$rehearsalIds` (64 IDs), fails closed on missing docs or `*Alexis*` hits, and ignores unrelated staging records.
 
 ---
 
@@ -274,7 +611,8 @@ npm run test:gateway
 
 - [ ] **Issue reconciliation (Dev Management & Planning):** Reopen/reconcile [#333](https://github.com/Bibleberry/Bibleberry/issues/333) and restore active Project v2 status under Drifting Comet.
 - [ ] **Artwork rights sign-off (Aaron):** Inspect both PNGs in Section 4, confirm SHA-256 checksums, and record explicit usage-rights approval before `rightsAndAttribution.usageRightsConfirmed = true` may be set.
-- [ ] **Viewer-token preflight (Authorized Operator):** Run Section 2's `SANITY_READ_TOKEN` commands immediately before Stage A1 writes and record `CLEAR` disposition.
-- [ ] **Alexis Challenge review coordination (Aaron & Alexis):** Confirm Alexis's review of the 31 synthetic Challenges in `staging` before publishing Challenges or finalizing `month-2027-01`.
+- [ ] **Track A — Staging Gateway Viewer verification (Authorized Operator):** Run Section 2.2 (`SANITY_READ_TOKEN`) to confirm gateway read capability and document Viewer visibility limitations (never treated as collision clearance).
+- [ ] **Track B — Fresh draft-visible operator collision & preservation clearance (Authorized Draft-Visible Operator):** Run Section 2.3 (`SANITY_OPERATOR_READ_TOKEN`) immediately before Stage A1 writes and record `CLEAR` proving live draft visibility (`drafts.r05-3b-challenge-d-draft`), all 6 `#63` fixtures intact, and 0 `2027-01` collisions/releases; any failure is `HOLD`.
+- [ ] **Alexis Challenge review coordination (Aaron & Alexis):** Confirm Alexis's genuine editorial review of the 31 synthetic Challenges in `staging` before publishing Challenges or finalizing `month-2027-01`.
 - [ ] **Explicit Stage A1 write authorization (Aaron):** Authorize named operator/reviewer, exact `80016lrq / staging` scope, and permissible draft, upload, publish, copy-only correction/reversal, and (separately) post-historical whole-month withdrawal/recovery actions.
-- [ ] **Separate Planning routing (Dev & Planning):** Route parity findings D-1 through D-4 to Engineering Issue Planning as a separate bounded assignment.
+- [ ] **Separate Planning routing (Dev & Planning):** Route parity findings D-1 through D-4 through [#369](https://github.com/Bibleberry/Bibleberry/issues/369) and Engineering Issue Planning as a separate bounded assignment.
