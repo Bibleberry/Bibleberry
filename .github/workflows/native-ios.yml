@@ -6,6 +6,9 @@ on:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    # Nightly full runtime acceptance of the current accepted main commit (about 2:17 a.m. US Eastern).
+    - cron: '17 7 * * *'
   workflow_dispatch:
     inputs:
       run_lifecycle_probe:
@@ -13,7 +16,7 @@ on:
         type: boolean
         default: false
 
-# Only PR runs share a concurrency group. Each main push and dispatch must run.
+# Only PR runs share a concurrency group. Each main push, scheduled run and dispatch must run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -30,8 +33,7 @@ env:
 
 jobs:
   scope:
-    name: Determine iOS PR scope
-    if: github.event_name == 'pull_request'
+    name: Determine iOS verification scope
     runs-on: ubuntu-24.04
     outputs:
       scope: ${{ steps.classify.outputs.scope }}
@@ -48,17 +50,20 @@ jobs:
           node-version: '22'
           package-manager-cache: false
 
-      - name: Classify complete PR and integration diffs
+      - name: Classify complete PR, integration or push diffs
         id: classify
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_FORCED: ${{ github.event.forced }}
         run: node scripts/ci/ios-scope.mjs
 
   ios-simulator:
     name: Signing-free iOS Simulator build
     needs: scope
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.scope.result != 'success' || needs.scope.outputs.scope != 'none') }}
+    # Build-only scope. Runtime scope builds the same app in the runtime job instead.
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.scope == 'build' }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,7 +88,8 @@ jobs:
   ios-runtime:
     name: iOS Simulator runtime acceptance
     needs: scope
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.result != 'success' || (needs.scope.outputs.scope != 'none' && needs.scope.outputs.scope != 'build')) }}
+    # Runtime scope, or any scope result that cannot be trusted.
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.scope != 'none' && needs.scope.outputs.scope != 'build')) }}
     runs-on: macos-26
     outputs:
       build-proof: ${{ steps.smoke-unit-tests.outcome }}
@@ -257,8 +263,9 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       SCOPE_RESULT: ${{ needs.scope.result }}
-      PR_SCOPE: ${{ needs.scope.outputs.scope }}
+      IOS_SCOPE: ${{ needs.scope.outputs.scope }}
       SCOPE_REASON: ${{ needs.scope.outputs.reason }}
+      PUSH_BEFORE_SHA: ${{ github.event.before }}
       BUILD_RESULT: ${{ needs.ios-simulator.result }}
       RUNTIME_RESULT: ${{ needs.ios-runtime.result }}
       RUNTIME_BUILD_PROOF: ${{ needs.ios-runtime.outputs.build-proof }}
@@ -266,49 +273,61 @@ jobs:
     steps:
       - name: Report iOS proof for this commit
         run: |
-          build_required=false
-          runtime_required=true
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            build_required=true
-            if [[ "$SCOPE_RESULT" == success ]]; then
-              case "$PR_SCOPE" in
-                none) build_required=false; runtime_required=false ;;
-                build) runtime_required=false ;;
-              esac
-            else
-              SCOPE_REASON='Scope job did not succeed; full runtime required'
-            fi
-          else
-            SCOPE_REASON='Full acceptance for main pushes and manual runs'
+          scope="$IOS_SCOPE"
+          reason="$SCOPE_REASON"
+          if [[ "$SCOPE_RESULT" != success || ! "$scope" =~ ^(none|build|runtime)$ ]]; then
+            scope=runtime
+            reason="Scope could not be established (${SCOPE_RESULT:-missing}); full runtime required"
           fi
+          build_required=true
+          runtime_required=true
+          case "$scope" in
+            none) build_required=false; runtime_required=false ;;
+            build) runtime_required=false ;;
+          esac
 
           failed=0
-          if [[ "$BUILD_RESULT" == success || ( "$GITHUB_EVENT_NAME" != pull_request && "$RUNTIME_BUILD_PROOF" == success ) ]]; then
+          # A failed or cancelled macOS job always fails verification, even when not required.
+          for result in "$BUILD_RESULT" "$RUNTIME_RESULT"; do
+            [[ "$result" == success || "$result" == skipped ]] || failed=1
+          done
+
+          if [[ "$BUILD_RESULT" == success || "$RUNTIME_BUILD_PROOF" == success ]]; then
             build_status='iOS Build Passed'
-          elif [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
-            build_status="No passing build proof from the runtime job (${RUNTIME_BUILD_PROOF:-unavailable})"
-            failed=1
           elif [[ "$build_required" == false && "$BUILD_RESULT" == skipped ]]; then
-            build_status='Not run / Not required for this PR'
+            build_status='Not run / Not required for this change'
           else
-            build_status="No passing build proof ($BUILD_RESULT)"
+            build_status="No passing build proof (build job ${BUILD_RESULT:-unavailable}, runtime job build ${RUNTIME_BUILD_PROOF:-unavailable})"
             failed=1
           fi
 
           if [[ "$RUNTIME_RESULT" == success && "$RUNTIME_SMOKE_PROOF" == success ]]; then
             runtime_status='iOS Runtime Verified'
           elif [[ "$runtime_required" == false && "$RUNTIME_RESULT" == skipped ]]; then
-            runtime_status='Not run / Not required for this PR'
+            runtime_status='Not run / Not required for this change'
           else
-            runtime_status="No passing runtime proof ($RUNTIME_RESULT)"
+            runtime_status="No passing runtime proof (${RUNTIME_RESULT:-unavailable})"
             failed=1
+          fi
+
+          if [[ "$failed" != 0 ]]; then
+            level='Failed verification'
+          elif [[ "$runtime_status" == 'iOS Runtime Verified' ]]; then
+            level='Full runtime acceptance'
+          elif [[ "$build_status" == 'iOS Build Passed' ]]; then
+            level='Build-only verification (no Simulator runtime)'
+          else
+            level='Skipped (no iOS-relevant change)'
           fi
 
           {
             printf '## iOS verification\n\n'
             printf -- '- Event: %s\n- PR head or run commit: `%s`\n- Build/integration SHA: `%s`\n' \
               "$GITHUB_EVENT_NAME" "$HEAD_SHA" "$GITHUB_SHA"
-            printf -- '- Scope: %s\n- Build: **%s**\n- Runtime: **%s**\n' \
-              "${SCOPE_REASON:-Scope missing; full runtime required}" "$build_status" "$runtime_status"
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              printf -- '- Push compared with previous main: `%s`\n' "${PUSH_BEFORE_SHA:-unavailable}"
+            fi
+            printf -- '- Scope: %s (%s)\n- Verification: **%s**\n- Build: **%s**\n- Runtime: **%s**\n' \
+              "$scope" "${reason:-no reason recorded}" "$level" "$build_status" "$runtime_status"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$failed"
