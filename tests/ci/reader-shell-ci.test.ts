@@ -104,7 +104,7 @@ test('package.json defines test:reader-shell for all Node-compatible reader-shel
   }
 })
 
-test('Bibleberry CI Build reader application job runs npm run test:reader-shell under the existing scope guard', () => {
+test('Bibleberry CI reader-core job (part of Build reader application) runs npm run test:reader-shell under the existing scope guard', () => {
   const workflow = readRepoFile('.github/workflows/ci.yml')
 
   assert.match(workflow, /^name: Bibleberry CI\r?$/m)
@@ -124,9 +124,11 @@ test('Bibleberry CI Build reader application job runs npm run test:reader-shell 
     'ci.yml must preserve push triggers targeting main',
   )
 
-  const readerJob = workflow.split(/^ {2}reader-app:\r?$/m)[1]?.split(/^ {2}[\w-]+:/m)[0]
-  assert.ok(readerJob, 'Expected the reader-app job in .github/workflows/ci.yml')
-  assert.match(readerJob, /^ {4}name: Build reader application\r?$/m)
+  // Brisk Current (#427): Build reader application aggregates reader-core and the browser jobs.
+  assert.match(workflow, /^ {4}needs:\r?\n(?: {6}- [\w-]+\r?\n)*? {6}- reader-core\r?$/m)
+  const readerJob = workflow.split(/^ {2}reader-core:\r?$/m)[1]?.split(/^ {2}[\w-]+:/m)[0]
+  assert.ok(readerJob, 'Expected the reader-core job in .github/workflows/ci.yml')
+  assert.match(readerJob, /^ {4}name: Reader core \(CI policy, unit, lint, build, Worker dry-run\)\r?$/m)
 
   const steps = readerJob.split(/^ {6}- /m).slice(1).map(step => step.trim())
   const readerShellSteps = steps.filter(step =>
@@ -136,7 +138,7 @@ test('Bibleberry CI Build reader application job runs npm run test:reader-shell 
   assert.equal(
     readerShellSteps.length,
     1,
-    'Expected exactly one step invoking npm run test:reader-shell in Build reader application',
+    'Expected exactly one step invoking npm run test:reader-shell in reader-core',
   )
 
   const [readerShellStep] = readerShellSteps
@@ -153,13 +155,12 @@ test('Bibleberry CI Build reader application job runs npm run test:reader-shell 
   )
   const installIndex = steps.findIndex(step => /^ {8}run: npm ci\r?$/m.test(step))
   const readerShellIndex = steps.indexOf(readerShellStep)
-  const chromiumIndex = steps.findIndex(step =>
-    /^ {8}run: npx playwright install chromium\r?$/m.test(step),
-  )
+  const verifiedIndex = steps.findIndex(step => /^name: Record completed reader verification\r?$/m.test(step))
 
   assert.ok(scopeIndex >= 0 && scopeIndex < installIndex, 'Scope check must precede npm ci')
   assert.ok(installIndex >= 0 && installIndex < readerShellIndex, 'Run after npm ci')
-  assert.ok(readerShellIndex < chromiumIndex, 'Run before Playwright Chromium provisioning')
+  assert.ok(readerShellIndex < verifiedIndex, 'Run before the job reports completed verification')
+  assert.doesNotMatch(readerJob, /npx playwright install chromium/, 'Node unit tests need no browser')
 })
 
 test('reader scope runs reader-shell unit tests on relevant edits, unknown diffs, merge_group, and push main', () => {
@@ -216,7 +217,7 @@ test('Node test runner exits nonzero when a matched reader-shell unit test fails
     assert.notEqual(
       result.status,
       0,
-      'A failing Node unit test must exit nonzero so the hosted Build reader application job fails',
+      'A failing Node unit test must exit nonzero so reader-core and Build reader application fail',
     )
     assert.match(
       `${result.stdout}\n${result.stderr}`,

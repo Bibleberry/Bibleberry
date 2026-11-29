@@ -14,7 +14,7 @@ function readRepoFile(relativePath: string): string {
   return readFileSync(resolve(REPO_ROOT, relativePath), 'utf8')
 }
 
-test('Bibleberry CI Build reader application job runs R06 reader-shell Playwright suite after Chromium setup', () => {
+test('Bibleberry CI runs the R06 reader-shell Playwright suite in two partition-checked shards after Chromium setup', () => {
   const workflow = readRepoFile('.github/workflows/ci.yml')
 
   assert.match(workflow, /^name: Bibleberry CI\r?$/m)
@@ -34,53 +34,59 @@ test('Bibleberry CI Build reader application job runs R06 reader-shell Playwrigh
     'ci.yml must preserve push triggers targeting main',
   )
 
-  const readerJob = workflow.split(/^ {2}reader-app:\r?$/m)[1]?.split(/^ {2}[\w-]+:/m)[0]
-  assert.ok(readerJob, 'Expected the reader-app job in .github/workflows/ci.yml')
-  assert.match(readerJob, /^ {4}name: Build reader application\r?$/m)
-
-  const steps = readerJob.split(/^ {6}- /m).slice(1).map(step => step.trim())
-  const playwrightSteps = steps.filter(step =>
-    /^ {8}run: npx playwright test --config tests\/readerShell\/playwright\.config\.ts\r?$/m.test(step),
-  )
-
+  // Brisk Current (#427): the suite runs only in the two shard jobs that Build reader application aggregates.
   assert.equal(
-    playwrightSteps.length,
-    1,
-    'Expected exactly one step invoking npx playwright test --config tests/readerShell/playwright.config.ts in Build reader application',
+    [...workflow.matchAll(/npx playwright test --config tests\/readerShell\/playwright\.config\.ts(?! g09-connected)/g)].length,
+    2,
+    'Expected the full R06 reader-shell suite to be invoked exactly once per shard',
   )
 
-  const [playwrightStep] = playwrightSteps
-  assert.deepEqual(playwrightStep.split(/\r?\n/), [
-    'name: Run R06 reader shell Playwright acceptance suite',
-    "        if: steps.scope.outputs.should_run == 'true'",
-    '        run: npx playwright test --config tests/readerShell/playwright.config.ts',
-  ])
-  assert.doesNotMatch(playwrightStep, /continue-on-error/i)
-  assert.doesNotMatch(playwrightStep, /\|\|\s*true\b/)
+  for (const shard of [1, 2]) {
+    const jobId = `reader-shell-acceptance-${shard}`
+    const readerJob = workflow.split(new RegExp(`^ {2}${jobId}:\\r?$`, 'm'))[1]?.split(/^ {2}[\w-]+:/m)[0]
+    assert.ok(readerJob, `Expected the ${jobId} job in .github/workflows/ci.yml`)
+    assert.match(readerJob, new RegExp(`^ {4}name: Reader R06 shell Playwright acceptance \\(shard ${shard}/2\\)\\r?$`, 'm'))
+    assert.doesNotMatch(readerJob, /continue-on-error/i)
 
-  const scopeIndex = steps.findIndex(step =>
-    /node scripts\/ci\/check-scope\.mjs --target reader\b/.test(step),
-  )
-  const installIndex = steps.findIndex(step => /^ {8}run: npm ci\r?$/m.test(step))
-  const chromiumIndex = steps.findIndex(step =>
-    /^ {8}run: npx playwright install chromium\r?$/m.test(step),
-  )
-  const playwrightIndex = steps.indexOf(playwrightStep)
-  const uploadIndex = steps.findIndex(step =>
-    /^ {8}name: playwright-smoke-results\r?$/m.test(step) ||
-    /^name: Upload smoke test failure artifacts\r?$/m.test(step),
-  )
+    const steps = readerJob.split(/^ {6}- /m).slice(1).map(step => step.trim())
+    const playwrightSteps = steps.filter(step =>
+      /^ {8}run: npx playwright test --config tests\/readerShell\/playwright\.config\.ts/m.test(step),
+    )
+    assert.equal(playwrightSteps.length, 1, `Expected exactly one R06 Playwright step in ${jobId}`)
 
-  assert.ok(scopeIndex >= 0 && scopeIndex < installIndex, 'Scope check must precede npm ci')
-  assert.ok(installIndex >= 0 && installIndex < chromiumIndex, 'Chromium setup must follow npm ci')
-  assert.ok(
-    chromiumIndex >= 0 && chromiumIndex < playwrightIndex,
-    'R06 reader-shell Playwright suite must run after Chromium provisioning',
-  )
-  assert.ok(
-    uploadIndex > playwrightIndex,
-    'Failure artifact upload must follow R06 reader-shell Playwright suite',
-  )
+    const [playwrightStep] = playwrightSteps
+    assert.deepEqual(playwrightStep.split(/\r?\n/), [
+      'name: Run R06 reader shell Playwright acceptance suite',
+      "        if: steps.scope.outputs.should_run == 'true'",
+      `        run: npx playwright test --config tests/readerShell/playwright.config.ts --shard=${shard}/2`,
+    ])
+    assert.doesNotMatch(playwrightStep, /\|\|\s*true\b/)
+
+    const index = (pattern: RegExp) => steps.findIndex(step => pattern.test(step))
+    const scopeIndex = index(/node scripts\/ci\/check-scope\.mjs --target reader\b/)
+    const installIndex = index(/^ {8}run: npm ci\r?$/m)
+    const chromiumIndex = index(/^ {8}run: npx playwright install chromium\r?$/m)
+    const partitionIndex = index(new RegExp(
+      `^ {8}run: node scripts/ci/verify-playwright-shards\\.mjs --config tests/readerShell/playwright\\.config\\.ts --total 2 --shard ${shard}\\r?$`,
+      'm',
+    ))
+    const playwrightIndex = steps.indexOf(playwrightStep)
+    const evidenceIndex = index(/^name: Upload Silent Observatory browser evidence\r?$/m)
+    const failureIndex = index(/^name: Upload R06 reader shell failure artifacts\r?$/m)
+    const verifiedIndex = index(/^name: Record completed reader verification\r?$/m)
+
+    assert.ok(scopeIndex >= 0 && scopeIndex < installIndex, 'Scope check must precede npm ci')
+    assert.ok(installIndex >= 0 && installIndex < chromiumIndex, 'Chromium setup must follow npm ci')
+    assert.ok(chromiumIndex < partitionIndex, 'Partition check follows setup')
+    assert.ok(partitionIndex >= 0 && partitionIndex < playwrightIndex, 'Partition check must precede the shard run')
+    assert.match(steps[partitionIndex], /if: steps\.scope\.outputs\.should_run == 'true'/)
+    assert.ok(playwrightIndex < evidenceIndex && evidenceIndex < failureIndex, 'Evidence uploads follow the suite')
+    assert.ok(failureIndex < verifiedIndex, 'Completion is recorded after the suite')
+    // Artifact names are collision-safe across shards.
+    assert.match(steps[evidenceIndex], new RegExp(`name: silent-observatory-browser-evidence-\\$\\{\\{ github\\.sha \\}\\}-shard-${shard}\\r?$`, 'm'))
+    assert.match(steps[failureIndex], new RegExp(`name: reader-shell-acceptance-results-shard-${shard}-`))
+    assert.match(steps[failureIndex], /if: failure\(\) && steps\.scope\.outputs\.should_run == 'true'/)
+  }
 })
 
 test('reader scope runs R06 reader-shell Playwright suite on relevant edits, unknown diffs, merge_group, and push main', () => {
@@ -155,7 +161,7 @@ test('Playwright test runner exits nonzero when a spec fails', () => {
     assert.notEqual(
       result.status,
       0,
-      'A failing Playwright test must exit nonzero so the hosted Build reader application job fails',
+      'A failing Playwright test must exit nonzero so its shard job and Build reader application fail',
     )
     assert.match(
       `${result.stdout}\n${result.stderr}`,
