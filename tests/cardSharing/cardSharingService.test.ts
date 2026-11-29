@@ -312,6 +312,39 @@ test('rejects unauthorized asset URLs and mismatched cardDocumentId', async () =
   }
 })
 
+test('rejects missing or unapproved artwork before reaching the image exporter', async () => {
+  let exportAttempts = 0
+  const exporter = makeStubExporter()
+  const service = createCardSharingService({
+    exporter: {
+      exportCardImage(card) {
+        exportAttempts++
+        return exporter.exportCardImage(card)
+      },
+    },
+    platform: makeStubPlatform(),
+  })
+  const award = makeAwardRecord()
+  const inputs = [
+    { award, participationData: emptyReaderParticipationData() },
+    ...[
+      undefined,
+      makeCardSnapshot({ imageUrl: '' }),
+      makeCardSnapshot({ imageUrl: 'https://unapproved.example/card.png' }),
+      makeCardSnapshot({ shareEligible: false }),
+      makeCardSnapshot({ rightsStatus: 'withdrawn' }),
+    ].map(earnedCard => ({
+      award,
+      participationData: makeParticipationWithAward(makeAwardRecord({ earnedCard })),
+    })),
+  ]
+  for (const input of inputs) {
+    const outcome = await service.shareEarnedCard(input)
+    assert.equal(outcome.status, 'failed')
+  }
+  assert.equal(exportAttempts, 0)
+})
+
 test('preserves complete theological explanation, Scripture reference, and attribution without mutating original card', async () => {
   const award = makeAwardRecord()
   const participation = makeParticipationWithAward(award)
