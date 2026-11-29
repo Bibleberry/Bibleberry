@@ -24,11 +24,31 @@ final class AppUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// Attaches a diagnostic screenshot to the result bundle.
+    ///
+    /// Screenshots are evidence only: no assertion depends on them. On overloaded hosted VMs the
+    /// screenshot request itself can time out (run 46286478233: "Failed to get screenshot: Timed out
+    /// while requesting screenshot."), which XCTest records as a fatal failure. Only that exact capture
+    /// failure is tolerated here, as a non-strict expected failure; every UI assertion around these
+    /// calls is unchanged and any other issue raised inside still fails the test.
     private func attachScreenshot(named name: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        let options = XCTExpectedFailure.Options()
+        options.isStrict = false
+        options.issueMatcher = { issue in
+            issue.compactDescription.contains("Failed to get screenshot")
+        }
+        let previousContinue = continueAfterFailure
+        continueAfterFailure = true
+        defer { continueAfterFailure = previousContinue }
+        XCTExpectFailure(
+            "Evidence screenshot capture can time out on overloaded hosted simulators",
+            options: options
+        ) {
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
     }
 
     private func exactButton(_ label: String, in app: XCUIApplication) -> XCUIElement {
