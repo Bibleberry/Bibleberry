@@ -45,6 +45,13 @@ HOST_PS_ATTEMPTS = 2
 # 412s with the old 420s cap; AppUITests waits are sized for loaded VMs, so allow more headroom.
 XCUITEST_TIMEOUT_SECONDS = 1200
 
+# Boot-stage upper bounds. On a loaded hosted VM (main push run 46284606405) `simctl bootstatus`
+# exceeded 240s on the first device, and on the recreated device every `simctl list devices`
+# call took 20-37s, so a 120s readiness budget expired after only 3 polls. Healthy boots finish
+# in well under these bounds and are not slowed; a genuinely stuck simulator still fails.
+BOOTSTATUS_TIMEOUT_SECONDS = 420
+DEFAULT_READY_TIMEOUT_SECONDS = 300.0
+
 
 def run_host_ps(args: list[str]) -> subprocess.CompletedProcess[str]:
     """Run a host `ps` command, retrying once only if it times out. Re-raises the last timeout."""
@@ -1676,7 +1683,7 @@ def _run_smoke_attempt(
     )
     run_simctl_with_retry(
         ["xcrun", "simctl", "bootstatus", udid, "-b"],
-        timeout=240,
+        timeout=BOOTSTATUS_TIMEOUT_SECONDS,
         retries=0,
         step_timings=step_timings,
         step_name="simctl_bootstatus",
@@ -2175,7 +2182,7 @@ def main() -> int:
     parser.add_argument(
         "--ready-timeout",
         type=float,
-        default=120.0,
+        default=DEFAULT_READY_TIMEOUT_SECONDS,
         help="Seconds to poll for simulator service readiness after bootstatus",
     )
     args = parser.parse_args()

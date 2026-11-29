@@ -898,6 +898,42 @@ class TestIosSimulatorSmoke(unittest.TestCase):
             axo_calls = [c for c in env.calls if c[:2] == ["ps", "-axo"]]
             self.assertGreaterEqual(len(axo_calls), 2, "timed-out scan must be re-run, not skipped")
 
+    def test_boot_stage_bounds_cover_observed_loaded_vm_timings(self) -> None:
+        # Run 46284606405: bootstatus >240s on device 1; device 2 readiness polls took 20-37s each.
+        self.assertGreaterEqual(smoke.BOOTSTATUS_TIMEOUT_SECONDS, 420)
+        self.assertGreaterEqual(smoke.DEFAULT_READY_TIMEOUT_SECONDS, 300.0)
+        # Still bounded: a stuck simulator must fail rather than hang the job.
+        self.assertLessEqual(smoke.BOOTSTATUS_TIMEOUT_SECONDS, 900)
+        self.assertLessEqual(smoke.DEFAULT_READY_TIMEOUT_SECONDS, 600.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            app_path = self._make_fake_app(tmpdir)
+            env = FakeSimulatorEnv(root_dir=tmpdir / "sim")
+            seen: dict[str, object] = {}
+            real_wait = smoke.wait_for_simulator_ready
+
+            def spy_wait(udid: str, **kwargs: object) -> dict[str, object]:
+                seen["timeout_s"] = kwargs.get("timeout_s")
+                return real_wait(udid, **kwargs)  # type: ignore[arg-type]
+
+            argv = [
+                "ios-simulator-smoke.py",
+                "--app-path",
+                str(app_path),
+                "--evidence-dir",
+                str(tmpdir / "evidence"),
+                "--simctl-only",
+            ]
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(smoke.subprocess, "run", side_effect=env),
+                mock.patch.object(smoke.time, "sleep"),
+                mock.patch.object(smoke, "find_new_app_crashes", return_value=[]),
+                mock.patch.object(smoke, "wait_for_simulator_ready", side_effect=spy_wait),
+            ):
+                self.assertEqual(smoke.main(), 0)
+            self.assertEqual(seen["timeout_s"], smoke.DEFAULT_READY_TIMEOUT_SECONDS)
+
     def test_run_host_ps_retries_only_timeouts_and_reraises_after_exhaustion(self) -> None:
         calls: list[list[str]] = []
 
