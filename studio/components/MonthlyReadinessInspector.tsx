@@ -808,7 +808,7 @@ export function MonthlyReadinessInspector({options}: MonthlyReadinessInspectorPr
   const readOnlyClient = useMemo(() => wrapReadOnlyClient(rawClient), [rawClient])
   const {ChildLink} = usePaneRouter()
 
-  const currentRequestKey = `${workspace?.dataset ?? ''}:${activeYearMonth}:${refreshToken}`
+  const currentRequestKey = `${workspace?.projectId ?? ''}:${workspace?.dataset ?? ''}:${activeYearMonth}:${refreshToken}`
   const loading = settledState?.requestKey !== currentRequestKey
   const report = settledState?.report ?? null
 
@@ -819,6 +819,7 @@ export function MonthlyReadinessInspector({options}: MonthlyReadinessInspectorPr
     void inspectMonthlyReadiness({
       client: readOnlyClient,
       dataset: workspace?.dataset,
+      projectId: workspace?.projectId,
       yearMonth: activeYearMonth,
       signal: controller.signal,
     }).then(nextReport => {
@@ -834,7 +835,7 @@ export function MonthlyReadinessInspector({options}: MonthlyReadinessInspectorPr
       cancelled = true
       controller.abort()
     }
-  }, [activeYearMonth, currentRequestKey, readOnlyClient, workspace?.dataset])
+  }, [activeYearMonth, currentRequestKey, readOnlyClient, workspace?.dataset, workspace?.projectId])
 
   const handleSubmitYearMonth = useCallback(
     (event: FormEvent) => {

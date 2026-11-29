@@ -150,7 +150,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY='' \
-            build 2>&1 | tee "$RUNNER_TEMP/ios-simulator-evidence/env/xcodebuild-build.log"
+            build-for-testing 2>&1 | tee "$RUNNER_TEMP/ios-simulator-evidence/env/xcodebuild-build.log"
 
       - name: Verify simulator app identity and web assets
         id: verify-app
