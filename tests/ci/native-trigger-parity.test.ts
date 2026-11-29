@@ -218,8 +218,17 @@ test('The iOS jobs share strict build checks, with simulator provisioning and ac
     'CODE_SIGNING_REQUIRED=NO', "CODE_SIGN_IDENTITY=''", 'Print :CFBundleIdentifier',
     'com.example.bibleberry.r20poc', 'public/index.html', "'*.js' -size +0c",
     'python3 -m unittest -v tests/ci/test_ios_simulator_smoke.py',
+    // Phase 4: one build-for-testing produces App.app, the UI test runner and one .xctestrun.
+    "CODE_SIGN_IDENTITY='' \\\n    build-for-testing\n", "-name '*.xctestrun' | wc -l)\" -eq 1",
+    'AppUITests-Runner.app',
   ]) assert.ok(helper.includes(requirement), `Build helper must include ${requirement}`);
   assert.doesNotMatch(build + helper, /simctl|downloadPlatform|importPlatform|ios-simulator-(?:snapshot|smoke)\.py|XCUITest/);
+
+  // The harness runs the prebuilt UI tests on the verified .xctestrun and never compiles them.
+  const harness = readRepoFile('scripts/ios-simulator-smoke.py');
+  assert.match(harness, /"test-without-building",\s*\n\s*"-xctestrun",/);
+  assert.doesNotMatch(harness, /^\s*"test",\s*$/m);
+  assert.doesNotMatch(harness, /"build-for-testing",|"-derivedDataPath",/);
 
   assert.match(runtime, /xcodebuild -downloadPlatform iOS/);
   assert.match(runtime, /xcodebuild -importPlatform/);
