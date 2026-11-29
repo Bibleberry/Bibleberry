@@ -304,7 +304,7 @@ Current Issues, PRs, commits, and verification evidence establish actual assignm
 
 ## 6. Assignment Identity and Codenames
 
-For any new Issue Dev is authorized to create, Dev directly selects, records and verifies the codename under the [Codename Registry](../codename-registry.md). Dev uses the originating Issue and its established codename when dispatching or continuing work.
+For any new Issue Dev is authorized to create, Dev applies the codename convention in [AI Development Protocol §2B](../../ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments). Dev uses the originating Issue and its established codename when dispatching or continuing work.
 
 For every engineering assignment, Dev must preserve:
 
