@@ -8,7 +8,7 @@
 **Owner editorial-review decision (November 28, 2026 ET):** Retain the existing Challenge editorial review requirement; prepare all 31 synthetic Challenges for **genuine review by Alexis** rather than circumventing the requirement.  
 **Authorization boundary:** This document and its companion roster/artwork files are **preparation only**. No Sanity writes, asset uploads, publication, credential changes, or Cloudflare deployments are authorized yet. Separate explicit owner approval is required before Stage A1 execution. Internal alpha gates **A2** and **A5** remain **NOT VERIFIED**.
 
-> **Assignment continuity:** Accepted Stage A0 deliverables ([drifting-comet-stage-a0.md](drifting-comet-stage-a0.md) and [drifting-comet-march-2027-roster.csv](drifting-comet-march-2027-roster.csv)) are preserved unchanged for audit history. Originating Issue [#333](https://github.com/Bibleberry/Bibleberry/issues/333) awaits Development Management and Planning reconciliation to restore its active status under the existing Drifting Comet identity.
+> **Assignment continuity:** Accepted Stage A0 deliverables ([drifting-comet-stage-a0.md](drifting-comet-stage-a0.md) and [drifting-comet-march-2027-roster.csv](drifting-comet-march-2027-roster.csv)) are preserved unchanged for audit history. Originating Issue [#333](https://github.com/Bibleberry/Bibleberry/issues/333) awaits Development Management reconciliation to restore its active status under the existing Drifting Comet identity.
 
 ---
 
@@ -536,9 +536,9 @@ Hand off to Alpha B (keeping raw IDs/revisions/screenshots in the restricted rec
 
 ---
 
-## 6. Readiness-vs-Gateway Parity Findings (For Separate Engineering Issue Planning Assignment)
+## 6. Readiness-vs-Gateway Parity Findings (For Separate Engineering Assignment)
 
-> **Scope discipline:** The four pre-existing discrepancies below were verified in source at accepted `main` `21d1bf18c4513228b41710db314d6fd2d093b7e5`. Per owner direction, **none of these are fixed under Drifting Comet**. Preserve them for separate coordination through [#369](https://github.com/Bibleberry/Bibleberry/issues/369) and Engineering Issue Planning.
+> **Scope discipline:** The four pre-existing discrepancies below were verified in source at accepted `main` `21d1bf18c4513228b41710db314d6fd2d093b7e5`. Per owner direction, **none of these are fixed under Drifting Comet**. Preserve them for separate coordination through [#369](https://github.com/Bibleberry/Bibleberry/issues/369) and Development Management.
 
 ### Finding D-1 — Linked `scriptureCard` metadata fetched by Studio readiness but never validated (silent `earnedCard` omission)
 
@@ -609,10 +609,10 @@ npm run test:gateway
 
 ## 8. Owner Authorization Checklist Before Stage A1 Execution
 
-- [ ] **Issue reconciliation (Dev Management & Planning):** Reopen/reconcile [#333](https://github.com/Bibleberry/Bibleberry/issues/333) and restore active Project v2 status under Drifting Comet.
+- [ ] **Issue reconciliation (Dev Management):** Reopen/reconcile [#333](https://github.com/Bibleberry/Bibleberry/issues/333) and restore active Project v2 status under Drifting Comet.
 - [ ] **Artwork rights sign-off (Aaron):** Inspect both PNGs in Section 4, confirm SHA-256 checksums, and record explicit usage-rights approval before `rightsAndAttribution.usageRightsConfirmed = true` may be set.
 - [ ] **Track A — Staging Gateway Viewer verification (Authorized Operator):** Run Section 2.2 (`SANITY_READ_TOKEN`) to confirm gateway read capability and document Viewer visibility limitations (never treated as collision clearance).
 - [ ] **Track B — Fresh draft-visible operator collision & preservation clearance (Authorized Draft-Visible Operator):** Run Section 2.3 (`SANITY_OPERATOR_READ_TOKEN`) immediately before Stage A1 writes and record `CLEAR` proving live draft visibility (`drafts.r05-3b-challenge-d-draft`), all 6 `#63` fixtures intact, and 0 `2027-01` collisions/releases; any failure is `HOLD`.
 - [ ] **Alexis Challenge review coordination (Aaron & Alexis):** Confirm Alexis's genuine editorial review of the 31 synthetic Challenges in `staging` before publishing Challenges or finalizing `month-2027-01`.
 - [ ] **Explicit Stage A1 write authorization (Aaron):** Authorize named operator/reviewer, exact `80016lrq / staging` scope, and permissible draft, upload, publish, copy-only correction/reversal, and (separately) post-historical whole-month withdrawal/recovery actions.
-- [ ] **Separate Planning routing (Dev & Planning):** Route parity findings D-1 through D-4 through [#369](https://github.com/Bibleberry/Bibleberry/issues/369) and Engineering Issue Planning as a separate bounded assignment.
+- [ ] **Separate engineering coordination (Dev):** Route parity findings D-1 through D-4 through [#369](https://github.com/Bibleberry/Bibleberry/issues/369) and Development Management as a separate bounded assignment.
