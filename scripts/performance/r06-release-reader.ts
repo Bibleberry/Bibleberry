@@ -178,7 +178,7 @@ const CDP_BLOCKED_URLS = [
   'https://*.supabase.co/*',
 ];
 
-async function installObservers(page: Page): Promise<void> {
+export async function installObservers(page: Page): Promise<void> {
   await page.addInitScript(fixedTime => {
     const NativeDate = Date;
     const timestamp = NativeDate.parse(fixedTime);
@@ -344,7 +344,7 @@ async function setNetworkProfile(cdp: CDPSession, profile: R06EmulationProfile, 
   });
 }
 
-async function configureCdp(cdp: CDPSession, profile: R06EmulationProfile): Promise<void> {
+export async function configureCdp(cdp: CDPSession, profile: R06EmulationProfile): Promise<void> {
   await cdp.send('Performance.enable');
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: profile.cpuRate });
   await cdp.send('Network.enable');
