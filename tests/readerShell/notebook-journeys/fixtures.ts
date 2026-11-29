@@ -28,6 +28,7 @@ export const octoberCard = {
 export async function installNotebookFixtures(page: Page) {
   const gateway = new SyntheticGateway()
   await gateway.install(page)
+  let progressContext = gateway.context
   // Keep the shared gateway's release/roster logic. Only enrich its earned payloads.
   await page.route('**/api/months/*/progress', async route => {
     const request = route.request()
@@ -36,8 +37,8 @@ export async function installNotebookFixtures(page: Page) {
     if (month !== monthId && month !== novemberCard.publicationYearMonth) return route.fallback()
     const ids = request.postDataJSON().completedChallengeIds as string[]
     const payload = month === monthId
-      ? buildHistoricalMonthProgressPayload(ids, gateway.context)
-      : buildCurrentMonthProgressPayload(ids, gateway.context)
+      ? buildHistoricalMonthProgressPayload(ids, progressContext)
+      : buildCurrentMonthProgressPayload(ids, progressContext)
     await route.fulfill({ json: {
       ...payload,
       discoveries: payload.discoveries.map(discovery => {
@@ -75,5 +76,11 @@ export async function installNotebookFixtures(page: Page) {
     if (new URL(request.url()).hostname === 'cdn.sanity.io') artRequests.push(request.url())
   })
   page.on('pageerror', error => errors.push(error.message))
-  return { artRequests, errors }
+  return {
+    artRequests,
+    errors,
+    setAuthorizedProgressDate(authorizedLocalDate: string) {
+      progressContext = { ...gateway.context, authorizedLocalDate }
+    },
+  }
 }
