@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import hashlib
 import json
+from typing import Any
 import os
 from pathlib import Path
 import plistlib
@@ -106,7 +108,7 @@ class FakeSimulatorEnv:
             return _completed(args, stdout="26.4\n")
         if args[0] == "xcodebuild" and "-version" in args:
             return _completed(args, stdout="Xcode 26.4.1\nBuild version 17E202\n")
-        if args[0] == "xcodebuild" and "test" in args:
+        if args[0] == "xcodebuild" and "test-without-building" in args:
             if self.xcuitest_outcomes:
                 outcome = self.xcuitest_outcomes.pop(0)
                 if isinstance(outcome, Exception):
@@ -742,6 +744,22 @@ class TestIosSimulatorSmoke(unittest.TestCase):
     # Granite Lantern Phase 2 deterministic regressions (a)-(k)
     # ------------------------------------------------------------------
 
+    def _write_xctestrun(self, derived_data: Path, ui_target: str) -> Path:
+        products = derived_data / "Build" / "Products"
+        products.mkdir(parents=True, exist_ok=True)
+        xctestrun = products / "App_iphonesimulator26.4-arm64-x86_64.xctestrun"
+        xctestrun.write_bytes(
+            plistlib.dumps(
+                {
+                    "__xctestrun_metadata__": {"FormatVersion": 2},
+                    "TestConfigurations": [
+                        {"TestTargets": [{"BlueprintName": "AppUITests", "UITargetAppPath": ui_target}]}
+                    ],
+                }
+            )
+        )
+        return xctestrun
+
     def _full_run_argv(
         self,
         app_path: Path,
@@ -750,6 +768,8 @@ class TestIosSimulatorSmoke(unittest.TestCase):
         *,
         max_device_resets: int = 1,
     ) -> list[str]:
+        # A build-for-testing product whose UI target is exactly the simctl-verified app.
+        self._write_xctestrun(derived_data, str(app_path))
         return [
             "ios-simulator-smoke.py",
             "--app-path",
@@ -855,6 +875,107 @@ class TestIosSimulatorSmoke(unittest.TestCase):
                 summary["postconditionResolutions"][0]["verdict"],
                 "conclusively_stopped",
             )
+
+    # (a1) a single host `ps -axo` stall (overloaded runner, Echo Forge run 46272641079) is retried
+    # once; postconditions are still fully verified before the terminate is accepted.
+    def test_single_host_ps_scan_timeout_is_retried_and_postconditions_still_verified(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            app_path = self._make_fake_app(tmpdir)
+            evidence_dir = tmpdir / "evidence"
+            env = FakeSimulatorEnv(root_dir=tmpdir / "sim")
+
+            def timeout_after_stopping(sim: FakeSimulatorEnv, args: list[str]) -> Exception:
+                sim._stop_running_for_udid(args[3], args[4])
+                return subprocess.TimeoutExpired(args, 30)
+
+            env.queue_outcome("terminate", timeout_after_stopping)
+            env.ps_all_outcomes.append(subprocess.TimeoutExpired(["ps", "-axo"], 30))
+
+            argv = [
+                "ios-simulator-smoke.py",
+                "--app-path",
+                str(app_path),
+                "--evidence-dir",
+                str(evidence_dir),
+                "--simctl-only",
+                "--max-device-resets",
+                "0",
+            ]
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(smoke.subprocess, "run", side_effect=env),
+                mock.patch.object(smoke.time, "sleep"),
+                mock.patch.object(smoke, "find_new_app_crashes", return_value=[]),
+            ):
+                rc = smoke.main()
+
+            self.assertEqual(rc, 0)
+            summary = json.loads((evidence_dir / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["status"], "passed")
+            self.assertEqual(env.create_count, 1)
+            self.assertEqual(summary["postconditionResolutions"][0]["verdict"], "conclusively_stopped")
+            axo_calls = [c for c in env.calls if c[:2] == ["ps", "-axo"]]
+            self.assertGreaterEqual(len(axo_calls), 2, "timed-out scan must be re-run, not skipped")
+
+    def test_boot_stage_bounds_cover_observed_loaded_vm_timings(self) -> None:
+        # Run 46284606405: bootstatus >240s on device 1; device 2 readiness polls took 20-37s each.
+        self.assertGreaterEqual(smoke.BOOTSTATUS_TIMEOUT_SECONDS, 420)
+        self.assertGreaterEqual(smoke.DEFAULT_READY_TIMEOUT_SECONDS, 300.0)
+        # Still bounded: a stuck simulator must fail rather than hang the job.
+        self.assertLessEqual(smoke.BOOTSTATUS_TIMEOUT_SECONDS, 900)
+        self.assertLessEqual(smoke.DEFAULT_READY_TIMEOUT_SECONDS, 600.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            app_path = self._make_fake_app(tmpdir)
+            env = FakeSimulatorEnv(root_dir=tmpdir / "sim")
+            seen: dict[str, object] = {}
+            real_wait = smoke.wait_for_simulator_ready
+
+            def spy_wait(udid: str, **kwargs: object) -> dict[str, object]:
+                seen["timeout_s"] = kwargs.get("timeout_s")
+                return real_wait(udid, **kwargs)  # type: ignore[arg-type]
+
+            argv = [
+                "ios-simulator-smoke.py",
+                "--app-path",
+                str(app_path),
+                "--evidence-dir",
+                str(tmpdir / "evidence"),
+                "--simctl-only",
+            ]
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(smoke.subprocess, "run", side_effect=env),
+                mock.patch.object(smoke.time, "sleep"),
+                mock.patch.object(smoke, "find_new_app_crashes", return_value=[]),
+                mock.patch.object(smoke, "wait_for_simulator_ready", side_effect=spy_wait),
+            ):
+                self.assertEqual(smoke.main(), 0)
+            self.assertEqual(seen["timeout_s"], smoke.DEFAULT_READY_TIMEOUT_SECONDS)
+
+    def test_run_host_ps_retries_only_timeouts_and_reraises_after_exhaustion(self) -> None:
+        calls: list[list[str]] = []
+
+        def always_timeout(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            calls.append(list(args))
+            raise subprocess.TimeoutExpired(args, kwargs.get("timeout", 0))
+
+        with mock.patch.object(smoke.subprocess, "run", side_effect=always_timeout):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                smoke.run_host_ps(["ps", "-axo", "pid="])
+        self.assertEqual(len(calls), smoke.HOST_PS_ATTEMPTS)
+
+        calls.clear()
+
+        def nonzero(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            calls.append(list(args))
+            return _completed(args, stderr="boom", returncode=2)
+
+        with mock.patch.object(smoke.subprocess, "run", side_effect=nonzero):
+            proc = smoke.run_host_ps(["ps", "-axo", "pid="])
+        self.assertEqual(proc.returncode, 2)
+        self.assertEqual(len(calls), 1, "non-timeout ps failures must not be retried")
 
     # (a2) terminate timeout followed by retry ESRCH (exit 3) recovers once stopped;
     # first-attempt ESRCH without prior timeout fails immediately.
@@ -1090,7 +1211,9 @@ class TestIosSimulatorSmoke(unittest.TestCase):
                     returncode=0,
                 )
             )
-            env_ps.ps_outcomes.append(subprocess.TimeoutExpired(["ps"], 15))
+            # First postcondition check: ps -p times out on both bounded host-ps attempts.
+            env_ps.ps_outcomes.append(subprocess.TimeoutExpired(["ps"], 30))
+            env_ps.ps_outcomes.append(subprocess.TimeoutExpired(["ps"], 30))
             env_ps.ps_outcomes.append(_completed(["ps"], stdout="garbage-unparseable-line\n", returncode=0))
 
             argv_ps = [
@@ -1125,7 +1248,9 @@ class TestIosSimulatorSmoke(unittest.TestCase):
 
             env_scan.queue_outcome("terminate", timeout_and_stop)
             env_scan.queue_outcome("terminate", timeout_and_stop)
-            env_scan.ps_all_outcomes.append(subprocess.TimeoutExpired(["ps", "-axo"], 15))
+            # First scan: both bounded host-ps attempts time out. Second scan: ps errors outright.
+            env_scan.ps_all_outcomes.append(subprocess.TimeoutExpired(["ps", "-axo"], 30))
+            env_scan.ps_all_outcomes.append(subprocess.TimeoutExpired(["ps", "-axo"], 30))
             env_scan.ps_all_outcomes.append(_completed(["ps", "-axo"], stderr="permission denied", returncode=2))
 
             argv_scan = [
@@ -1227,7 +1352,7 @@ class TestIosSimulatorSmoke(unittest.TestCase):
             self.assertIn("verification_mode=launchctl_stall_independent_fallback", proc_evidence)
             self.assertIn("bundle_id_verified=com.example.bibleberry.r20poc", proc_evidence)
             # Confirm XCUITest still ran on the same run
-            xcuitest_calls = [c for c in env.calls if c[0] == "xcodebuild" and "test" in c]
+            xcuitest_calls = [c for c in env.calls if c[0] == "xcodebuild" and "test-without-building" in c]
             self.assertEqual(len(xcuitest_calls), 1)
 
     # (f) app exited or wrong bundle ID -> strict failure without device reset
@@ -1524,7 +1649,7 @@ class TestIosSimulatorSmoke(unittest.TestCase):
                     self.assertNotIn("reused already-running PID", summary["error"])
                     self.assertTrue((ev_dir / "attempt-1" / "02b-simctl-console-pty.log").is_file())
                     self.assertTrue((ev_dir / "attempt-1" / "02b-simctl-console-pty-logs.txt").is_file())
-                    xcuitest_calls = [c for c in env.calls if c[0] == "xcodebuild" and "test" in c]
+                    xcuitest_calls = [c for c in env.calls if c[0] == "xcodebuild" and "test-without-building" in c]
                     self.assertEqual(xcuitest_calls, [])
 
             # Subcase 4: valid Preferences marker with stale initial launch PID (pid1 = 4321) fails explicitly
@@ -1638,7 +1763,7 @@ class TestIosSimulatorSmoke(unittest.TestCase):
             env = FakeSimulatorEnv(root_dir=tmpdir / "sim")
             env.xcuitest_outcomes.append(
                 _completed(
-                    ["xcodebuild", "test"],
+                    ["xcodebuild", "test-without-building"],
                     stdout="Test Case 'testBundledReaderLaunchLifecycleAndRestart' failed.\n",
                     stderr="XCTAssertTrue failed: Onboarding Continue button not rendered\n",
                     returncode=65,
@@ -1664,6 +1789,339 @@ class TestIosSimulatorSmoke(unittest.TestCase):
                 "Onboarding Continue button not rendered",
                 (evidence_dir / "attempt-1" / "03-xcuitest-stderr.log").read_text(encoding="utf-8"),
             )
+
+    def test_xcuitest_failure_text_is_surfaced_in_error_without_changing_outcome(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            app_path = self._make_fake_app(tmpdir)
+            evidence_dir = tmpdir / "evidence"
+            derived_data = tmpdir / "dd"
+            env = FakeSimulatorEnv(root_dir=tmpdir / "sim")
+            env.xcuitest_outcomes.append(
+                _completed(
+                    ["xcodebuild", "test-without-building"],
+                    stdout=(
+                        "/Users/runner/work/Bibleberry/ios/App/AppUITests/AppUITests.swift:90: error: "
+                        "-[AppUITests.AppUITests testBundledReaderLaunchLifecycleAndRestart] : "
+                        "XCTAssertTrue failed - Onboarding Continue button not rendered in WKWebView\n"
+                        "** TEST FAILED **\n"
+                    ),
+                    returncode=65,
+                )
+            )
+
+            with (
+                mock.patch.object(sys, "argv", self._full_run_argv(app_path, evidence_dir, derived_data, max_device_resets=1)),
+                mock.patch.object(smoke.subprocess, "run", side_effect=env),
+                mock.patch.object(smoke, "capture_console_pty_launch", side_effect=self._healthy_pty_capture()),
+                mock.patch.object(smoke.time, "sleep"),
+                mock.patch.object(smoke, "find_new_app_crashes", return_value=[]),
+            ):
+                rc = smoke.main()
+
+            self.assertEqual(rc, 1)
+            self.assertEqual(env.create_count, 1, "assertion failures must never trigger a device reset")
+            summary = json.loads((evidence_dir / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["status"], "failed")
+            self.assertEqual(summary["infrastructureRetries"], [])
+            self.assertIn("exit code 65", summary["error"])
+            self.assertIn("AppUITests.swift:90", summary["error"])
+            self.assertIn("Onboarding Continue button not rendered in WKWebView", summary["error"])
+
+    # ------------------------------------------------------------------
+    # Granite Lantern Phase 4: prebuilt AppUITests provenance and failure classes
+    # ------------------------------------------------------------------
+
+    def _run_full(
+        self,
+        tmpdir: Path,
+        env: "FakeSimulatorEnv",
+        *,
+        crashes: list[str] | None = None,
+        crashes_after_xcuitest: bool = False,
+    ) -> tuple[int, dict]:
+        app_path = tmpdir / "App.app"
+        evidence_dir = tmpdir / "evidence"
+        if crashes_after_xcuitest:
+            # The crash report appears only once AppUITests has run, as for a crash during the UI test.
+            ran_xcuitest = lambda *_a, **_k: crashes if any("test-without-building" in c for c in env.calls) else []
+            crash_mock: dict[str, Any] = {"side_effect": ran_xcuitest}
+        else:
+            crash_mock = {"return_value": crashes or []}
+        with (
+            mock.patch.object(sys, "argv", self._full_run_argv(app_path, evidence_dir, tmpdir / "dd", max_device_resets=1)),
+            mock.patch.object(smoke.subprocess, "run", side_effect=env),
+            mock.patch.object(smoke, "capture_console_pty_launch", side_effect=self._healthy_pty_capture()),
+            mock.patch.object(smoke.time, "sleep"),
+            mock.patch.object(smoke, "find_new_app_crashes", **crash_mock),
+        ):
+            rc = smoke.main()
+        return rc, json.loads((evidence_dir / "summary.json").read_text(encoding="utf-8"))
+
+    def test_resolve_ui_test_products_requires_one_xctestrun_targeting_the_verified_app(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            app_path = self._make_fake_app(tmpdir / "dd" / "Build" / "Products" / "Debug-iphonesimulator")
+            dd = tmpdir / "dd"
+            products = dd / "Build" / "Products"
+
+            with self.assertRaisesRegex(smoke.HarnessError, "exactly one"):
+                smoke.resolve_ui_test_products(tmpdir / "missing", app_path)
+            with self.assertRaisesRegex(smoke.HarnessError, "exactly one"):
+                smoke.resolve_ui_test_products(dd, app_path)
+
+            xctestrun = self._write_xctestrun(dd, "__TESTROOT__/Debug-iphonesimulator/App.app")
+            resolved = smoke.resolve_ui_test_products(dd, app_path)
+            self.assertEqual(resolved["xctestrun"], str(xctestrun))
+            self.assertEqual(resolved["uiTargetAppPath"], str(app_path.resolve()))
+            self.assertEqual(resolved["appBinarySha256"], hashlib.sha256(b"\x00").hexdigest())
+
+            (products / "Other.xctestrun").write_bytes(xctestrun.read_bytes())
+            with self.assertRaisesRegex(smoke.HarnessError, "exactly one"):
+                smoke.resolve_ui_test_products(dd, app_path)
+            (products / "Other.xctestrun").unlink()
+
+            self._write_xctestrun(dd, "__TESTROOT__/Release-iphonesimulator/App.app")
+            with self.assertRaisesRegex(smoke.HarnessError, "is not the simctl-verified app"):
+                smoke.resolve_ui_test_products(dd, app_path)
+
+            xctestrun.write_bytes(plistlib.dumps({"TestConfigurations": [{"TestTargets": [{}]}]}))
+            with self.assertRaisesRegex(smoke.HarnessError, "names no UITargetAppPath"):
+                smoke.resolve_ui_test_products(dd, app_path)
+
+            xctestrun.write_bytes(b"not a plist")
+            with self.assertRaisesRegex(smoke.HarnessError, "Cannot read"):
+                smoke.resolve_ui_test_products(dd, app_path)
+
+            self._write_xctestrun(dd, "__TESTROOT__/Debug-iphonesimulator/App.app")
+            (app_path / "App").unlink()
+            with self.assertRaisesRegex(smoke.HarnessError, "App executable missing"):
+                smoke.resolve_ui_test_products(dd, app_path)
+
+    def test_missing_build_for_testing_products_fail_as_harness_before_any_simulator_work(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            app_path = self._make_fake_app(tmpdir)
+            evidence_dir = tmpdir / "evidence"
+            env = FakeSimulatorEnv(root_dir=tmpdir / "sim")
+            argv = [
+                "ios-simulator-smoke.py", "--app-path", str(app_path),
+                "--derived-data", str(tmpdir / "dd"), "--evidence-dir", str(evidence_dir),
+            ]
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(smoke.subprocess, "run", side_effect=env),
+                mock.patch.object(smoke.time, "sleep"),
+            ):
+                rc = smoke.main()
+            self.assertEqual(rc, 1)
+            self.assertEqual(env.calls, [], "no simctl or xcodebuild call may run without proven products")
+            summary = json.loads((evidence_dir / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["status"], "failed")
+            self.assertEqual(summary["failureClass"], "harness")
+
+    def test_appuitests_run_prebuilt_xctestrun_without_compiling(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            self._make_fake_app(tmpdir)
+            env = FakeSimulatorEnv(root_dir=tmpdir / "sim")
+            rc, summary = self._run_full(tmpdir, env)
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(summary["status"], "passed")
+            self.assertNotIn("failureClass", summary)
+            xctestrun = str(tmpdir / "dd" / "Build" / "Products" / "App_iphonesimulator26.4-arm64-x86_64.xctestrun")
+            self.assertEqual(summary["uiTestProducts"]["xctestrun"], xctestrun)
+            self.assertEqual(summary["uiTestProducts"]["appBinarySha256"], hashlib.sha256(b"\x00").hexdigest())
+            xcodebuild_calls = [c for c in env.calls if c[0] == "xcodebuild" and "-version" not in c]
+            self.assertEqual(len(xcodebuild_calls), 1)
+            call = xcodebuild_calls[0]
+            self.assertEqual(call[1], "test-without-building")
+            self.assertEqual(call[call.index("-xctestrun") + 1], xctestrun)
+            self.assertIn("-destination", call)
+            for forbidden in ("test", "build", "build-for-testing", "-project", "-scheme", "-derivedDataPath"):
+                self.assertNotIn(forbidden, call)
+            # The simctl phase still installs, launches, terminates and relaunches the same app first.
+            simctl = [c[2] for c in env.calls if c[:2] == ["xcrun", "simctl"]]
+            for subcmd in ("install", "launch", "terminate", "uninstall"):
+                self.assertIn(subcmd, simctl)
+            self.assertLess(env.calls.index(call), len(env.calls))
+            self.assertGreater(
+                env.calls.index(call),
+                max(i for i, c in enumerate(env.calls) if c[:3] == ["xcrun", "simctl", "uninstall"]),
+            )
+
+    def test_app_binary_change_after_simctl_phase_fails_as_harness(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            app_path = self._make_fake_app(tmpdir)
+            env = FakeSimulatorEnv(root_dir=tmpdir / "sim")
+            real_env_call = env.__call__
+
+            def mutate_on_uninstall(args, **kwargs):
+                if list(args[:3]) == ["xcrun", "simctl", "uninstall"]:
+                    (app_path / "App").write_bytes(b"\x01")
+                return real_env_call(args, **kwargs)
+
+            app_dir = tmpdir
+            with (
+                mock.patch.object(sys, "argv", self._full_run_argv(app_path, app_dir / "evidence", app_dir / "dd")),
+                mock.patch.object(smoke.subprocess, "run", side_effect=mutate_on_uninstall),
+                mock.patch.object(smoke, "capture_console_pty_launch", side_effect=self._healthy_pty_capture()),
+                mock.patch.object(smoke.time, "sleep"),
+                mock.patch.object(smoke, "find_new_app_crashes", return_value=[]),
+            ):
+                rc = smoke.main()
+            summary = json.loads((app_dir / "evidence" / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(rc, 1)
+            self.assertEqual(summary["failureClass"], "harness")
+            self.assertIn("App binary changed", summary["error"])
+            self.assertFalse(any("test-without-building" in c for c in env.calls))
+
+    def test_failure_classes_follow_positive_evidence_only(self) -> None:
+        assertion = _completed(
+            ["xcodebuild", "test-without-building"],
+            stdout="/x/AppUITests.swift:90: error: -[AppUITests.AppUITests t] : XCTAssertTrue failed - Today tab missing\n",
+            returncode=65,
+        )
+        bare = _completed(["xcodebuild", "test-without-building"], stdout="** TEST FAILED **\n", returncode=65)
+        # Real text from #418 job 141420294040: a screenshot transport symptom, not an assertion.
+        screenshot_timeout = _completed(
+            ["xcodebuild", "test-without-building"],
+            stdout=(
+                "/x/AppUITests.swift:41: error: -[AppUITests.AppUITests testBundledReaderLaunchLifecycleAndRestart] : "
+                "testBundledReaderLaunchLifecycleAndRestart(): Failed to get screenshot: Timed out while requesting screenshot.\n"
+            ),
+            returncode=65,
+        )
+        runner_lost = _completed(
+            ["xcodebuild", "test-without-building"],
+            stdout=(
+                "/x/AppUITests.swift:88: error: -[AppUITests.AppUITests t] : "
+                "Lost connection to the test runner while it was running the test.\n"
+            ),
+            returncode=65,
+        )
+        mixed = _completed(
+            ["xcodebuild", "test-without-building"],
+            stdout=(
+                "/x/AppUITests.swift:90: error: -[AppUITests.AppUITests t] : XCTAssertTrue failed - Today tab missing\n"
+                "/x/AppUITests.swift:41: error: -[AppUITests.AppUITests t] : Failed to get screenshot: Timed out while requesting screenshot.\n"
+            ),
+            returncode=65,
+        )
+        for label, outcome, crashes, expected, evidence in [
+            ("assertion text", assertion, [], "application", "assertion"),
+            ("exit 65 without failure text", bare, [], "unknown", "none"),
+            ("screenshot timeout text", screenshot_timeout, [], "unknown", "non-assertion"),
+            ("runner transport text", runner_lost, [], "unknown", "non-assertion"),
+            ("assertion mixed with transport text", mixed, [], "unknown", "mixed"),
+            ("crash report wins over non-assertion text", screenshot_timeout, ["App-2026-11-29.ips"], "application", "non-assertion"),
+            ("crash report before AppUITests", None, ["App-2026-11-29.ips"], "application", None),
+        ]:
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                tmpdir = Path(tmp)
+                self._make_fake_app(tmpdir)
+                env = FakeSimulatorEnv(root_dir=tmpdir / "sim")
+                if outcome is not None:
+                    env.xcuitest_outcomes.append(outcome)
+                rc, summary = self._run_full(
+                    tmpdir, env, crashes=crashes, crashes_after_xcuitest=outcome is not None and bool(crashes)
+                )
+                self.assertEqual(rc, 1)
+                self.assertEqual(summary["failureClass"], expected)
+                self.assertEqual(summary["infrastructureRetries"], [], "classification never adds retries")
+                self.assertEqual(summary.get("xcuitestFailureEvidence"), evidence)
+                if outcome is not None and evidence != "none":
+                    # Failure text stays in the error and annotations whatever the class.
+                    self.assertIn("Failures:", summary["error"])
+
+    def test_classify_xcuitest_failures_requires_every_failure_to_be_an_assertion(self) -> None:
+        cases = {
+            "none": [],
+            "assertion": [
+                "AppUITests.swift:90: XCTAssertTrue failed - Onboarding Continue button not rendered",
+                "t(): XCTAssertEqual failed: (\"1\") is not equal to (\"2\")",
+                "t(): XCTUnwrap failed: expected non-nil value of type \"String\"",
+            ],
+            "non-assertion": [
+                "testBundledReaderLaunchLifecycleAndRestart(): Failed to get screenshot: Timed out while requesting screenshot.",
+                "Lost connection to the test runner while it was running the test.",
+                "Application com.example.bibleberry.r20poc failed to launch or exited before finishing launch.",
+                "Test runner never began executing tests after launching.",
+            ],
+        }
+        for expected, failures in cases.items():
+            if expected == "assertion":
+                for failure in failures:
+                    self.assertEqual(smoke.classify_xcuitest_failures([failure]), "assertion", failure)
+            elif expected == "non-assertion":
+                for failure in failures:
+                    self.assertEqual(smoke.classify_xcuitest_failures([failure]), "non-assertion", failure)
+            else:
+                self.assertEqual(smoke.classify_xcuitest_failures(failures), "none")
+        self.assertEqual(
+            smoke.classify_xcuitest_failures([cases["assertion"][0], cases["non-assertion"][0]]), "mixed"
+        )
+        # An assertion message that merely mentions XCTAssert without failing is not an assertion.
+        self.assertEqual(smoke.classify_xcuitest_failures(["note: XCTAssertTrue passed"]), "non-assertion")
+
+    def test_infrastructure_exhaustion_is_classified_and_first_attempt_evidence_is_kept(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            app_path = self._make_fake_app(tmpdir)
+            evidence_dir = tmpdir / "evidence"
+            env = FakeSimulatorEnv()
+            for _ in range(4):
+                env.queue_outcome("install", subprocess.TimeoutExpired(["xcrun", "simctl", "install"], 120))
+            argv = [
+                "ios-simulator-smoke.py", "--app-path", str(app_path), "--evidence-dir", str(evidence_dir),
+                "--simctl-only", "--max-device-resets", "1",
+            ]
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(smoke.subprocess, "run", side_effect=env),
+                mock.patch.object(smoke.time, "sleep"),
+                mock.patch.object(smoke, "find_new_app_crashes", return_value=[]),
+            ):
+                rc = smoke.main()
+            self.assertEqual(rc, 1)
+            summary = json.loads((evidence_dir / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["failureClass"], "infrastructure")
+            self.assertEqual(len(summary["infrastructureRetries"]), 1)
+            first = summary["infrastructureRetries"][0]
+            self.assertEqual(first["failureClass"], "infrastructure")
+            self.assertEqual(first["evidenceDir"], "attempt-1")
+            self.assertIn("install", first["error"])
+            self.assertTrue((evidence_dir / "attempt-1").is_dir())
+
+    def test_extract_xcuitest_failures_prefers_xcresult_and_falls_back_to_output(self) -> None:
+        xcresult = {
+            "result": "Failed",
+            "testFailures": [
+                {
+                    "testName": "testBundledReaderLaunchLifecycleAndRestart()",
+                    "targetName": "AppUITests",
+                    "failureText": "XCTAssertTrue failed - Capacitor WKWebView did not appear",
+                },
+                {"testName": "ignored", "failureText": ""},
+                "not-a-dict",
+            ],
+        }
+        self.assertEqual(
+            smoke.extract_xcuitest_failures(xcresult, "AppUITests.swift:1: error: other\n"),
+            ["testBundledReaderLaunchLifecycleAndRestart(): XCTAssertTrue failed - Capacitor WKWebView did not appear"],
+        )
+        output = (
+            "noise\n"
+            "/a/b/AppUITests.swift:60: error: -[X y] : XCTAssertTrue failed - A\n"
+            "/a/b/AppUITests.swift:60: error: -[X y] : XCTAssertTrue failed - A\n"
+        )
+        self.assertEqual(
+            smoke.extract_xcuitest_failures(None, output),
+            ["AppUITests.swift:60: -[X y] : XCTAssertTrue failed - A"],
+        )
+        self.assertEqual(smoke.extract_xcuitest_failures({"testFailures": None}, "** TEST FAILED **"), [])
 
     # (k) exhaustion of retries and device reset preserves original error despite cleanup timeouts
     def test_exhausted_terminate_retries_and_device_reset_preserves_original_error(self) -> None:

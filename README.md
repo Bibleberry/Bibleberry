@@ -6,7 +6,7 @@ A mobile-first biblical formation prototype built with React, TypeScript, Vite, 
 
 ## Project handoff and development roadmap
 
-**Start here when resuming Bibleberry with any AI assistant:**
+**Knowledge navigation:** At appointment use the [continuity standard](docs/ai-operations/handoff-standard.md) and relevant role charter. Retrieve the following sources when the task needs them; verify live GitHub evidence at the point of action.
 
 1. [**Current Project Status**](docs/project/current-status.md): latest accepted build, verified staging evidence, limitations and next recommended assignment; verify fresh GitHub refs/Issues/PRs.
 2. [**Single Product & Application Development Roadmap**](docs/product/application-development-roadmap.md): the **only authoritative implementation sequence**, organized into six dependency phases while preserving workstream IDs R01–R21 and R08A.

@@ -1,7 +1,7 @@
 import { copyFile } from 'node:fs/promises'
 import { dirname, relative, resolve } from 'node:path'
 import { build, loadConfigFromFile } from 'vite'
-import { assertReaderModules } from './r06-staging-profile.mjs'
+import { assertReaderModules, eagerReaderShell } from './r06-staging-profile.mjs'
 
 const root = process.cwd()
 const disabledModules = new Map([
@@ -48,7 +48,7 @@ await build({
   mode: 'production',
   envFile: false,
   publicDir: false,
-  plugins: [boundary, ...plugins.filter(plugin => plugin.name !== 'vite-plugin-inspect-dom-simple')],
+  plugins: [boundary, eagerReaderShell(root), ...plugins.filter(plugin => plugin.name !== 'vite-plugin-inspect-dom-simple')],
   build: { outDir: 'dist', emptyOutDir: true, sourcemap: false },
 })
 await copyFile('public/favicon.svg', 'dist/favicon.svg')

@@ -1,5 +1,7 @@
 # Bibleberry Interactive Challenge Lab — Implementation Handoff
 
+> **Historical Version 4.1 prototype handoff, not current application status.** The active reader is the [R06 shell](src/readerShell/README.md); see [Current Project Status](docs/project/current-status.md) for current evidence and navigation. The legacy shell is frozen to bug fixes pending authorized retirement. This record does not authorize new work.
+
 ## Status and scope
 
 The contained developer-only prototype is complete in the existing Version 4.1 application. It implements four guided Biblical Teaching Challenges from Alexis Waid’s supplied November 1, 2, 3, and 5 manuscripts. The ordinary reader experiences and data collections were not replaced.
