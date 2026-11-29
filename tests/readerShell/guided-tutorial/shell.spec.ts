@@ -86,11 +86,13 @@ async function mockGateway(target: Page | Parameters<Parameters<typeof test>[2]>
   await target.route(`**/api/months/${monthId}`, route =>
     route.fulfill({ json: buildDefaultHistoricalMonthPayload() }),
   )
-  await target.route('**/api/months', route =>
+  // Saffron Pavilion (#328): previously mocked nonexistent `/api/months` and `/api/progress/evaluate`
+  // routes with mismatched builder arguments. These are the release gateway's actual routes.
+  await target.route('**/api/library/months**', route =>
     route.fulfill({ json: buildLibraryMonthsPayload() }),
   )
-  await target.route('**/api/news', route =>
-    route.fulfill({ json: buildNewsPayload() }),
+  await target.route('**/api/news**', route =>
+    route.fulfill({ json: buildNewsPayload(new URL(route.request().url()).searchParams.get('category')) }),
   )
   await target.route(`**/api/challenges/${todaySlug}`, route =>
     route.fulfill({ json: { ok: true, challenge: todayChallenge } }),
@@ -98,32 +100,12 @@ async function mockGateway(target: Page | Parameters<Parameters<typeof test>[2]>
   await target.route(`**/api/challenges/${teachingSlug}`, route =>
     route.fulfill({ json: { ok: true, challenge } }),
   )
-  await target.route('**/api/progress/evaluate', async route => {
-    const body = route.request().postDataJSON() as {
-      readonly monthId?: string
-      readonly completedChallengeIds?: readonly string[]
-    }
-    const completed = body.completedChallengeIds ?? []
-    if (body.monthId === currentMonthId) {
-      await route.fulfill({
-        json: buildCurrentMonthProgressPayload({
-          completedChallengeIds: completed,
-          earnedThematic: completed.includes(todayDocumentId),
-        }),
-      })
-      return
-    }
-    if (body.monthId === monthId) {
-      await route.fulfill({
-        json: buildHistoricalMonthProgressPayload({
-          completedChallengeIds: completed,
-          earnedThematic: completed.includes(documentId),
-        }),
-      })
-      return
-    }
-    await route.fulfill({ status: 404, json: { ok: false, error: 'Not found' } })
-  })
+  await target.route(`**/api/months/${currentMonthId}/progress`, route =>
+    route.fulfill({ json: buildCurrentMonthProgressPayload(route.request().postDataJSON().completedChallengeIds) }),
+  )
+  await target.route(`**/api/months/${monthId}/progress`, route =>
+    route.fulfill({ json: buildHistoricalMonthProgressPayload(route.request().postDataJSON().completedChallengeIds) }),
+  )
 }
 
 test.beforeAll(async () => {
