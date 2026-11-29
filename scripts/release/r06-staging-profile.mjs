@@ -1,4 +1,5 @@
 import { deepStrictEqual } from 'node:assert/strict'
+import { resolve } from 'node:path'
 
 export const flags = Object.freeze({
   VITE_ENABLE_R06_SHELL: 'true',
@@ -10,6 +11,21 @@ export const flags = Object.freeze({
   VITE_ENABLE_PARTICIPATION_PILOT: 'false',
   VITE_ENABLE_NATIVE_LIFECYCLE_PROBE: 'false',
 })
+
+// The guest release always mounts R06. Include its shell in the static entry
+// graph while leaving the ordinary Vite/native entry behind the existing flag.
+export function eagerReaderShell(root) {
+  const loader = resolve(root, 'src/readerShell/loadReaderShell.ts')
+  return {
+    name: 'r06-staging-eager-shell',
+    enforce: 'pre',
+    transform(_source, id) {
+      if (id !== loader) return
+      return `import R06ReaderShell from './R06ReaderShell.tsx'
+export function loadReaderShell() { return R06ReaderShell }`
+    },
+  }
+}
 
 export const staging = Object.freeze({
   $schema: 'node_modules/wrangler/config-schema.json',
