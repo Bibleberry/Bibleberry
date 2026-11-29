@@ -1,12 +1,7 @@
-import { Activity, useState, type ReactNode } from 'react'
+import { Activity, Suspense, useState, type ReactNode } from 'react'
 import { LibraryRouteVisible } from '../../components/library/libraryRouteVisibility.ts'
-import { AppLibraryShelfHost } from '../../appIntegration/AppLibraryShelfHost.tsx'
 import { ReleasedChallengeHost } from '../../cms/reader/ReleasedChallengeHost.tsx'
 import type { ChallengeDetailProvider } from '../../cms/reader/challengeDetailProvider.ts'
-import { MonthScreenHost } from '../../components/month/MonthScreenHost.tsx'
-import { FieldNotebookHost } from '../../components/notebook/FieldNotebookHost.tsx'
-import { SavedScriptureHost } from '../../components/savedScripture/SavedScriptureHost.tsx'
-import { NewsReaderHost } from '../../components/news/NewsReaderHost.tsx'
 import type { ReaderProfileStore } from '../../readerProfile/store.ts'
 import type { OnboardingStepStatus, ReaderProfile } from '../../readerProfile/types.ts'
 import { FirstUseIntroduction } from '../entry/FirstUseIntroduction.tsx'
@@ -14,7 +9,6 @@ import type { GuidedTutorialRenderer } from '../entry/index.ts'
 import type { TutorialSaveFailure } from './useReaderNavigation.ts'
 import { activeRoute, type NavigationAction, type NavigationState } from '../navigation/index.ts'
 import { activeScreenKey } from '../navigation/routeTable.ts'
-import { MoreLanding } from './MoreLanding.tsx'
 import { MoreIntroductionReplay } from './MoreIntroductionReplay.tsx'
 import { AccountProgressScreen } from './AccountProgressScreen.tsx'
 import { AppearanceSettingsScreen } from '../appearance/index.ts'
@@ -22,7 +16,16 @@ import { CollectionsLanding } from '../collections/CollectionsLanding.tsx'
 import { FoundationsOverview } from '../foundations/index.ts'
 import { TodayHost } from '../today/TodayHost.tsx'
 import { encodeDiscoveriesBatch, VIEW_DISCOVERIES_SCREEN } from '../today/discoveriesBatch.ts'
-import { ViewDiscoveriesGallery } from '../today/ViewDiscoveriesGallery.tsx'
+
+import { deferReaderRoute, ReaderRouteLoading } from './DeferredReaderRoute.tsx'
+
+const AppLibraryShelfHost = deferReaderRoute(() => import('../../appIntegration/AppLibraryShelfHost.tsx').then(module => module.AppLibraryShelfHost))
+const MonthScreenHost = deferReaderRoute(() => import('../../components/month/MonthScreenHost.tsx').then(module => module.MonthScreenHost))
+const FieldNotebookHost = deferReaderRoute(() => import('../../components/notebook/FieldNotebookHost.tsx').then(module => module.FieldNotebookHost))
+const SavedScriptureHost = deferReaderRoute(() => import('../../components/savedScripture/SavedScriptureHost.tsx').then(module => module.SavedScriptureHost))
+const NewsReaderHost = deferReaderRoute(() => import('../../components/news/NewsReaderHost.tsx').then(module => module.NewsReaderHost))
+const MoreLanding = deferReaderRoute(() => import('./MoreLanding.tsx').then(module => module.MoreLanding))
+const ViewDiscoveriesGallery = deferReaderRoute(() => import('../today/ViewDiscoveriesGallery.tsx').then(module => module.ViewDiscoveriesGallery))
 
 type Send = (action: NavigationAction) => void
 
@@ -395,7 +398,9 @@ export function ReaderScreens({
           return (
             <div key={screen} className="r06-screen" hidden={hidden} tabIndex={-1}>
               <LibraryRouteVisible value={!hidden}>
-                <LibraryWorkspace browse={browse} send={sendFromHost} />
+                <Suspense fallback={<ReaderRouteLoading />}>
+                  <LibraryWorkspace browse={browse} send={sendFromHost} />
+                </Suspense>
               </LibraryRouteVisible>
             </div>
           )
@@ -403,9 +408,11 @@ export function ReaderScreens({
         return (
           <main key={screen} className="r06-screen" hidden={hidden} tabIndex={-1}>
             <Activity mode={hidden ? 'hidden' : 'visible'}>
-              {screen === 'collections:notebook'
-                ? <FieldNotebookHost onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />
-                : <SavedScriptureHost onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />}
+              <Suspense fallback={<ReaderRouteLoading />}>
+                {screen === 'collections:notebook'
+                  ? <FieldNotebookHost onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />
+                  : <SavedScriptureHost onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />}
+              </Suspense>
             </Activity>
           </main>
         )
@@ -422,21 +429,23 @@ export function ReaderScreens({
           {pending
             ? <p role="status">Opening Bibleberry…</p>
             : (
-                <CurrentScreen
-                  state={state}
-                  revision={revision}
-                  send={send}
-                  challengeProvider={challengeProvider}
-                  captureReplayReturn={captureReplayReturn}
-                  profileStore={profileStore}
-                  initialReminderTime={initialReminderTime}
-                  tutorialSaveFailure={tutorialSaveFailure}
-                  onFirstUseIntroFinished={onFirstUseIntroFinished}
-                  onFirstUseIntroContinueSessionOnly={onFirstUseIntroContinueSessionOnly}
-                  onFirstUseTutorialFinished={onFirstUseTutorialFinished}
-                  onFirstUseTutorialContinueSessionOnly={onFirstUseTutorialContinueSessionOnly}
-                  renderGuidedTutorial={renderGuidedTutorial}
-                />
+                <Suspense fallback={<ReaderRouteLoading />}>
+                  <CurrentScreen
+                    state={state}
+                    revision={revision}
+                    send={send}
+                    challengeProvider={challengeProvider}
+                    captureReplayReturn={captureReplayReturn}
+                    profileStore={profileStore}
+                    initialReminderTime={initialReminderTime}
+                    tutorialSaveFailure={tutorialSaveFailure}
+                    onFirstUseIntroFinished={onFirstUseIntroFinished}
+                    onFirstUseIntroContinueSessionOnly={onFirstUseIntroContinueSessionOnly}
+                    onFirstUseTutorialFinished={onFirstUseTutorialFinished}
+                    onFirstUseTutorialContinueSessionOnly={onFirstUseTutorialContinueSessionOnly}
+                    renderGuidedTutorial={renderGuidedTutorial}
+                  />
+                </Suspense>
               )}
         </div>
       )}
