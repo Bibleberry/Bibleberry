@@ -16,6 +16,7 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     viteServer = await createServer({
       configFile: resolve(repositoryRoot, 'vite.config.ts'),
       root: repositoryRoot,
+      define: { 'import.meta.env.VITE_ENABLE_R06_SHELL': JSON.stringify('false') },
       server: {
         host: '127.0.0.1',
         port: 0,
@@ -325,7 +326,7 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await expect(diagNav.getByRole('button', { name: 'Complete Challenge' })).toBeVisible()
   })
 
-  test('completion-failure recovery screen is accessible, moves focus to alert heading, styles >=44px controls, and recovers on Retry Finish', async ({
+  test('flag-off shared host recovery handles repeated failure, accessible reflow, and Retry Finish', async ({
     page,
   }) => {
     await page.goto(`${baseUrl}?onFinish=true`)
@@ -357,20 +358,42 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await expect(retryBtn).toBeVisible()
     await expect(returnBtn).toBeVisible()
 
-    for (const control of [retryBtn, returnBtn]) {
-      const box = await control.boundingBox()
-      expect(box).not.toBeNull()
-      expect(box!.height).toBeGreaterThanOrEqual(44)
-    }
-
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
-    expect(overflow).toBe(false)
-
     // Keyboard navigation reaches Retry Finish and Return to Host
     await page.keyboard.press('Tab')
     await expect(retryBtn).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(returnBtn).toBeFocused()
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' })
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 812 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      for (const control of [retryBtn, returnBtn]) {
+        const box = await control.boundingBox()
+        expect(box).not.toBeNull()
+        expect(box!.width).toBeGreaterThanOrEqual(44)
+        expect(box!.height).toBeGreaterThanOrEqual(44)
+        await control.focus()
+        const style = await control.evaluate(element => {
+          const computed = getComputedStyle(element)
+          return { outline: computed.outlineStyle, shadow: computed.boxShadow, transition: computed.transitionDuration }
+        })
+        expect(style.outline !== 'none' || style.shadow !== 'none').toBe(true)
+        expect(style.transition.split(',').every(duration => parseFloat(duration) <= 0.01)).toBe(true)
+      }
+    }
+
+    // A retry while storage is still full returns focus to the same truthful failure state.
+    await retryBtn.focus()
+    await page.keyboard.press('Enter')
+    await expect(alertPanel).toBeVisible()
+    await expect(alertPanel).toBeFocused()
+    await expect(page.getByTestId('telemetry-counts')).toContainText('Completions dispatched: 0')
+    expect(await page.evaluate(key => {
+      const raw = localStorage.getItem(key)
+      return raw ? Object.keys(JSON.parse(raw).data.completedChallenges) : []
+    }, STORAGE_KEY)).toEqual([])
 
     // Recover storage and retry via keyboard
     await page.evaluate(() => window.dispatchEvent(new Event('storage-recovered')))
