@@ -637,7 +637,8 @@ test('G09 cross-cutting: storage failure stays truthful and retryable; repeated 
     await button(page, 'Finish').click()
     await expect(page.getByText('Unable to save completion.')).toBeVisible()
     // Truthful: nothing is claimed, both recovery choices remain operable by keyboard.
-    await expect(page.getByRole('status')).toHaveText('Unable to save completion.')
+    await expect(page.getByRole('alert')).toBeFocused()
+    await expect(page.getByRole('alert').getByRole('heading', { name: 'Unable to save completion.' })).toBeVisible()
     await expect(button(page, 'Retry Finish')).toBeVisible()
     await expect(button(page, 'Exit')).toBeVisible()
     await page.keyboard.press('Tab')
@@ -858,12 +859,10 @@ for (const width of [320, 375] as const) {
 }
 
 // Finding F1 (Issue #328 PR): see docs/testing/r06-connected-acceptance.md.
-test('KNOWN DEFECT F1 — completion-failure recovery moves focus, has a heading, and keeps 44px controls', async ({
+test('G09 F1 — completion-failure recovery moves focus, has a heading, and keeps 44px controls', async ({
   page,
   context,
 }) => {
-  // Expected to fail until Dev dispositions F1. If this starts passing, remove `test.fail` and the finding.
-  test.fail(true, 'F1: PersistedChallengeHost failure state is unstyled, drops focus to <body>, and uses 24px-high controls')
   const gateway = new SyntheticGateway()
   await startProfile(context, gateway)
   await seedOnboarded(context)
