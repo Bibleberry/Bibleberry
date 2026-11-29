@@ -15,7 +15,6 @@ import {
   participationKey,
   readerProfileKey,
   shelfKey,
-  teachingSlug,
   todayChallenge,
   todayDocumentId,
 } from '../fixtures/m1aGatewayFixtures.ts'
@@ -23,8 +22,6 @@ import {
   RESTRICTED_MANUSCRIPT_SENTINEL,
   SyntheticGateway,
   decemberChallenge,
-  decemberMonthId,
-  decemberTitle,
   unauthorizedSlug,
   unreleasedFutureSlug,
   withdrawnSlug,
@@ -98,12 +95,6 @@ async function profile(page: Page) {
 async function shelf(page: Page) {
   const raw = (await storage(page)).shelf
   return raw ? JSON.parse(raw) : null
-}
-
-async function noHorizontalOverflow(page: Page) {
-  await expect
-    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
-    .toBeLessThanOrEqual(1)
 }
 
 /** Fails the test on any uncaught page error or console error from the production bundle. */
@@ -485,4 +476,442 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
   expect(errors).toEqual([])
   // Every gateway request on the ordinary journey succeeded; nothing failed silently.
   expect(gateway.calls.filter(call => call.status !== 200)).toEqual([])
+})
+
+// ---------- J2 and release negatives on a fresh profile ----------
+
+test('G09 J2 first-use external Challenge before onboarding, Exit/Finish → Today, and fail-closed unauthorized, embargoed, withdrawn and invalid routes', async ({
+  page,
+  context,
+}) => {
+  const gateway = new SyntheticGateway()
+  await startProfile(context, gateway)
+  const errors = watchErrors(page)
+  await page.setViewportSize({ width: 375, height: 700 })
+  const sentinelAbsent = async (target: Page) => {
+    expect(await target.content()).not.toContain(RESTRICTED_MANUSCRIPT_SENTINEL)
+  }
+
+  await test.step('cold authorized hash link with a forged Month origin opens teaching first; Finish → Today', async () => {
+    await page.goto(`${r06.url}#/challenge/${withdrawnSlug}?origin=month&yearMonth=${monthId}`)
+    await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 1 of 2')
+    await expect(page.getByTestId('onboarding-step-heading')).toHaveCount(0)
+    await expect(page.getByTestId('guided-app-tutorial')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Test month overview' })).toHaveCount(0)
+    await expect(nav(page)).toBeHidden()
+    await button(page, 'Next').click()
+    await button(page, 'Finish').click()
+    // The forged origin is ignored: an external Challenge always returns to Today.
+    await expect(todayHeading(page)).toBeVisible()
+    await expect(page.getByTestId('onboarding-step-heading')).toHaveCount(0)
+    expect(await profile(page)).toMatchObject({ introStatus: 'pending', tutorialStatus: 'pending' })
+    expect(Object.keys((await participation(page)).completedChallenges)).toEqual(['cms:november-reading-13'])
+    expect((await storage(page)).monthIntro).toBeNull()
+    await page.reload()
+    await expect(todayHeading(page)).toBeVisible()
+    await expect(page.getByTestId('onboarding-step-heading')).toHaveCount(0)
+  })
+
+  await test.step('cold path-based link (served by the SPA fallback) opens teaching; Exit → Today', async () => {
+    const pathLaunch = await context.newPage()
+    await pathLaunch.goto(`${r06.url}challenge/${todaySlug()}`)
+    await expect(position(pathLaunch)).toHaveAttribute('aria-valuetext', 'Screen 1 of 2')
+    await expect(pathLaunch.getByTestId('onboarding-step-heading')).toHaveCount(0)
+    await button(pathLaunch, 'Exit').click()
+    await expect(todayHeading(pathLaunch)).toBeVisible()
+    await pathLaunch.close()
+  })
+
+  await test.step('next ordinary fresh launch re-offers the pending Introduction → Tutorial without touching reading data', async () => {
+    const before = (await storage(page)).participation
+    const ordinary = await context.newPage()
+    await ordinary.setViewportSize({ width: 375, height: 700 })
+    await ordinary.goto(r06.url)
+    await expect(ordinary.getByTestId('onboarding-step-heading')).toBeVisible()
+    await ordinary.getByTestId('onboarding-skip-button').click()
+    await expect(ordinary.getByTestId('guided-app-tutorial')).toHaveAttribute('data-tutorial-mode', 'first-use')
+    await ordinary.keyboard.press('Escape')
+    await expect(ordinary.getByTestId('guided-app-tutorial')).toHaveCount(0)
+    await expect(todayHeading(ordinary)).toBeVisible()
+    expect(await profile(ordinary)).toMatchObject({ introStatus: 'skipped', tutorialStatus: 'skipped' })
+    expect((await storage(ordinary)).participation).toBe(before)
+    await ordinary.close()
+  })
+
+  const denied = async (hash: string, heading: 'Challenge unavailable' | 'Page unavailable') => {
+    const before = (await storage(page)).participation
+    await page.evaluate(next => { window.location.hash = next }, hash)
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible()
+    await expect(position(page)).toHaveCount(0)
+    await sentinelAbsent(page)
+    await button(page, 'Return to Today').click()
+    await expect(todayHeading(page)).toBeVisible()
+    expect((await storage(page)).participation).toBe(before)
+  }
+
+  await test.step('warm ingress fails closed with Return to Today and grants no credit', async () => {
+    // Unreviewed editorial eligibility: the gateway-shaped body must never render.
+    await denied(`#/challenge/${unauthorizedSlug}`, 'Challenge unavailable')
+    // Embargoed future slot: the gateway answers a neutral 404.
+    await denied(`#/challenge/${unreleasedFutureSlug}`, 'Challenge unavailable')
+    // Unknown slug and malformed route.
+    await denied('#/challenge/forged-entry?origin=month&yearMonth=2026-10', 'Challenge unavailable')
+    await denied('#/month/2026-99', 'Page unavailable')
+    // Withdrawn after it was read: the stored completion stays, the teaching is withheld.
+    gateway.withdrawn.add(withdrawnSlug)
+    await denied(`#/challenge/${withdrawnSlug}`, 'Challenge unavailable')
+    expect(Object.keys((await participation(page)).completedChallenges)).toEqual(['cms:november-reading-13'])
+  })
+
+  await test.step('embargoed and withdrawn content never reaches the Month agenda or navigation session', async () => {
+    await page.getByTestId('today-current-month-link').click()
+    await button(page, 'Continue').click()
+    await button(page, 'Begin the Month').click()
+    await expect(page.getByRole('heading', { name: currentMonthTitle, exact: true })).toBeVisible()
+    // Coming Soon slots show no Challenge button and no body.
+    await expect(page.getByRole('button', { name: /Upcoming November Challenge 16/ })).toHaveCount(0)
+    await sentinelAbsent(page)
+    const session = await page.evaluate(key => sessionStorage.getItem(key) ?? '', navigationKey)
+    expect(session).not.toContain(RESTRICTED_MANUSCRIPT_SENTINEL)
+    expect(session).not.toContain('Synthetic November Day 13 teaching body.')
+  })
+
+  expect(errors).toEqual([])
+})
+
+function todaySlug() {
+  return 'november-challenge-15'
+}
+
+// ---------- persistence, storage failure and idempotent Finish ----------
+
+async function seedOnboarded(context: BrowserContext) {
+  await context.addInitScript(
+    ({ key, value }) => {
+      if (window !== window.top || localStorage.getItem(key) !== null) return
+      localStorage.setItem(key, value)
+    },
+    {
+      key: readerProfileKey,
+      value: JSON.stringify({
+        schemaVersion: 1,
+        origin: 'defaults',
+        profile: {
+          introStatus: 'completed',
+          tutorialStatus: 'completed',
+          guestInviteDismissed: false,
+          appearance: { mode: 'followSeasons', chosenPaletteId: null },
+          contrastMode: 'system',
+          textScale: 'default',
+          reminder: { enabled: false, time: '08:00' },
+        },
+      }),
+    },
+  )
+}
+
+test('G09 cross-cutting: storage failure stays truthful and retryable; repeated Finish never duplicates completion or Cards', async ({
+  page,
+  context,
+}) => {
+  const gateway = new SyntheticGateway()
+  await startProfile(context, gateway)
+  await seedOnboarded(context)
+  const errors = watchErrors(page)
+  await page.setViewportSize({ width: 375, height: 700 })
+  await page.goto(r06.url)
+
+  await test.step('a failed completion write keeps the reader open, records nothing, and Retry Finish saves once', async () => {
+    await page.getByTestId('today-primary-cta').click()
+    await button(page, 'Next').click()
+    await page.evaluate(key => {
+      const write = Storage.prototype.setItem
+      Storage.prototype.setItem = function (name, value) {
+        if (name === key && Object.keys(JSON.parse(value).data.completedChallenges ?? {}).length) {
+          throw new DOMException('Synthetic storage full', 'QuotaExceededError')
+        }
+        write.call(this, name, value)
+      }
+      window.addEventListener('g09-storage-recovered', () => { Storage.prototype.setItem = write }, { once: true })
+    }, participationKey)
+    await button(page, 'Finish').click()
+    await expect(page.getByText('Unable to save completion.')).toBeVisible()
+    // Truthful: nothing is claimed, both recovery choices remain operable by keyboard.
+    await expect(page.getByRole('status')).toHaveText('Unable to save completion.')
+    await expect(button(page, 'Retry Finish')).toBeVisible()
+    await expect(button(page, 'Exit')).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(button(page, 'Retry Finish')).toBeFocused()
+    expect((await participation(page)).completedChallenges).toEqual({})
+    expect((await participation(page)).earnedAwards ?? {}).toEqual({})
+    await page.evaluate(() => window.dispatchEvent(new Event('g09-storage-recovered')))
+    await button(page, 'Retry Finish').click()
+    await expect(todayHeading(page)).toBeVisible()
+    await expect.poll(async () => Object.keys((await participation(page)).earnedAwards)).toEqual([currentThematicAwardId])
+    expect(Object.keys((await participation(page)).completedChallenges)).toEqual([`cms:${todayDocumentId}`])
+  })
+
+  await test.step('Read Again with a rapid double Finish and a reload keeps one completion date and one award', async () => {
+    const first = await participation(page)
+    await page.getByTestId('today-primary-cta').click()
+    await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 1 of 2')
+    await button(page, 'Next').click()
+    await button(page, 'Finish').dblclick()
+    await expect(todayHeading(page)).toBeVisible()
+    await page.reload()
+    await expect(page.getByTestId('today-primary-status')).toHaveText('Completed')
+    const after = await participation(page)
+    expect(after.completedChallenges).toEqual(first.completedChallenges)
+    expect(Object.keys(after.earnedAwards)).toEqual([currentThematicAwardId])
+    expect(after.earnedAwards[currentThematicAwardId].earnedOn).toBe(first.earnedAwards[currentThematicAwardId].earnedOn)
+  })
+
+  await test.step('reading position persists across reload and a new tab, and Back/Forward restore it', async () => {
+    await page.getByTestId('today-current-month-link').click()
+    await button(page, 'Continue').click()
+    await button(page, 'Begin the Month').click()
+    const day14 = page.getByRole('button', { name: /November Challenge 14/ })
+    await day14.click()
+    await button(page, 'Next').click()
+    await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 2 of 3')
+    await page.reload()
+    await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 2 of 3')
+    await page.goBack()
+    await expect(page.getByRole('heading', { name: currentMonthTitle, exact: true })).toBeVisible()
+    await page.goForward()
+    await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 2 of 3')
+    const other = await context.newPage()
+    await other.goto(r06.url)
+    await other.getByTestId('today-current-month-link').click()
+    await other.getByRole('button', { name: /November Challenge 14/ }).click()
+    await expect(position(other)).toHaveAttribute('aria-valuetext', 'Screen 2 of 3')
+    await other.close()
+    expect((await participation(page)).completedChallenges[`cms:${currentMonthMultiScreenDocumentId}`]).toBeUndefined()
+  })
+
+  expect(errors).toEqual([])
+})
+
+
+// ---------- accessibility and responsive matrix ----------
+
+interface SurfaceAudit {
+  readonly documentOverflow: number
+  readonly viewportOverflow: number
+  readonly clippedRight: readonly string[]
+  readonly smallButtons: readonly string[]
+  readonly longestMotionSeconds: number
+}
+
+async function auditSurface(page: Page): Promise<SurfaceAudit> {
+  return page.evaluate(() => {
+    const width = document.documentElement.clientWidth
+    const viewport = document.querySelector('.r06-viewport')
+    const visible = (element: Element) => {
+      const box = element.getBoundingClientRect()
+      return box.width > 0 && box.height > 0
+    }
+    const label = (element: Element) =>
+      (element.getAttribute('aria-label') || element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40)
+    let longestMotionSeconds = 0
+    for (const element of document.querySelectorAll('*')) {
+      const style = getComputedStyle(element)
+      for (const value of [...style.transitionDuration.split(','), ...style.animationDuration.split(',')]) {
+        const trimmed = value.trim()
+        const seconds = parseFloat(trimmed) * (trimmed.endsWith('ms') ? 0.001 : 1)
+        if (seconds > longestMotionSeconds) longestMotionSeconds = seconds
+      }
+    }
+    return {
+      documentOverflow: document.documentElement.scrollWidth - width,
+      viewportOverflow: viewport ? viewport.scrollWidth - viewport.clientWidth : 0,
+      clippedRight: [...document.querySelectorAll('button, a[href], h1, h2, h3, p, li')]
+        .filter(element => visible(element) && element.getBoundingClientRect().right > width + 1)
+        .map(label),
+      smallButtons: [...document.querySelectorAll('button')]
+        .filter(element => {
+          const box = element.getBoundingClientRect()
+          return visible(element) && (box.width < 44 || box.height < 44)
+        })
+        .map(element => `${label(element)} ${Math.round(element.getBoundingClientRect().width)}x${Math.round(element.getBoundingClientRect().height)}`),
+      longestMotionSeconds,
+    }
+  })
+}
+
+for (const width of [320, 375] as const) {
+  test(`G09 cross-cutting at ${width}px, 200% text and reduced motion: every journey surface reflows, keeps 44px controls, and is keyboard operable`, async ({
+    page,
+    context,
+  }) => {
+    const gateway = new SyntheticGateway()
+    await startProfile(context, gateway)
+    await seedOnboarded(context)
+    const errors = watchErrors(page)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width, height: 640 })
+    await page.goto(r06.url)
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' })
+    expect(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true)
+
+    const audited: string[] = []
+    const check = async (surface: string) => {
+      const audit = await auditSurface(page)
+      expect.soft(audit, `${surface} at ${width}px / 200%`).toEqual({
+        documentOverflow: 0,
+        viewportOverflow: 0,
+        clippedRight: [],
+        smallButtons: [],
+        longestMotionSeconds: expect.any(Number),
+      })
+      expect.soft(audit.longestMotionSeconds, `${surface} motion under reduced motion`).toBeLessThanOrEqual(0.01)
+      audited.push(surface)
+    }
+
+    await test.step('keyboard reaches and operates the four primary destinations with visible focus', async () => {
+      await expect(page.getByTestId('today-primary-cta')).toBeVisible()
+      await check('Today')
+      const tabs = nav(page).getByRole('button')
+      await expect(tabs).toHaveText(['Today', 'Library', 'Collections', 'More'])
+      await tabs.nth(1).focus()
+      const focusStyle = await tabs.nth(1).evaluate(element => {
+        const style = getComputedStyle(element)
+        return { outline: style.outlineStyle, shadow: style.boxShadow }
+      })
+      expect(focusStyle.outline !== 'none' || focusStyle.shadow !== 'none').toBe(true)
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('main', { name: 'Shelf', exact: true })).toBeVisible()
+      await expect(tabs.nth(1)).toHaveAttribute('aria-current', 'page')
+      await tabs.nth(0).focus()
+      await page.keyboard.press('Enter')
+      await expect(page.getByTestId('today-primary-cta')).toBeVisible()
+    })
+
+    await test.step('focused Challenge reader and Month Screen', async () => {
+      await page.getByTestId('today-primary-cta').focus()
+      await page.keyboard.press('Enter')
+      await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 1 of 2')
+      await check('Challenge reader')
+      await button(page, 'Next').focus()
+      await page.keyboard.press('Enter')
+      await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 2 of 2')
+      await button(page, 'Exit').focus()
+      await page.keyboard.press('Enter')
+      await expect(todayHeading(page)).toBeVisible()
+      await page.getByTestId('today-current-month-link').click()
+      await check('Monthly Introduction')
+      await button(page, 'Continue').click()
+      await button(page, 'Begin the Month').click()
+      await expect(page.getByRole('heading', { name: currentMonthTitle, exact: true })).toBeVisible()
+      await check('Month Screen')
+    })
+
+    await test.step('Library, Foundations and Browse All Months', async () => {
+      await tab(page, 'Library')
+      await check('Library Shelf')
+      await button(page, 'Foundations').focus()
+      await page.keyboard.press('Enter')
+      await expect(page.getByTestId('foundations-overview')).toBeVisible()
+      await check('Foundations overview')
+      await page.getByTestId('foundations-back').focus()
+      await page.keyboard.press('Enter')
+      await expect(button(page, 'Foundations')).toBeFocused()
+      await button(page, 'Browse All Months').click()
+      await expect(page.getByRole('button', { name: /Open October 2026/ })).toBeVisible()
+      await check('Browse All Months')
+    })
+
+    await test.step('Collections, Field Notebook and Saved Scripture', async () => {
+      await tab(page, 'Collections')
+      await check('Collections')
+      const notebook = page.getByRole('main').getByRole('button', { name: 'Field Notebook', exact: true })
+      await notebook.focus()
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
+      await check('Field Notebook')
+      await page.goBack()
+      await expect(notebook).toBeFocused()
+      await page.getByRole('main').getByRole('button', { name: 'Saved Scripture', exact: true }).click()
+      await check('Saved Scripture')
+    })
+
+    await test.step('More, News, Appearance & Settings and Account & Progress', async () => {
+      await tab(page, 'More')
+      await check('More')
+      await button(page, 'View All News').click()
+      await expect(page.getByRole('heading', { name: 'Ministry News' })).toBeVisible()
+      await check('News')
+      await page.goBack()
+      await page.getByTestId('more-appearance-settings-button').click()
+      await check('Appearance & Settings')
+      await page.getByTestId('appearance-settings-back').focus()
+      await page.keyboard.press('Enter')
+      await expect(page.getByTestId('more-appearance-settings-button')).toBeFocused()
+      await page.getByTestId('more-account-progress-button').click()
+      await expect(page.getByTestId('account-progress-screen')).toBeVisible()
+      await check('Account & Progress')
+    })
+
+    expect(audited).toHaveLength(14)
+    expect(errors).toEqual([])
+  })
+}
+
+// Finding F1 (Issue #328 PR): see docs/testing/r06-connected-acceptance.md.
+test('KNOWN DEFECT F1 — completion-failure recovery has a labelled landmark, receives focus, and keeps 44px controls', async ({
+  page,
+  context,
+}) => {
+  // Expected to fail until Dev dispositions F1. If this starts passing, remove `test.fail` and the finding.
+  test.fail(true, 'F1: PersistedChallengeHost failure state is unstyled, drops focus to <body>, and uses 24px-high controls')
+  const gateway = new SyntheticGateway()
+  await startProfile(context, gateway)
+  await seedOnboarded(context)
+  await page.setViewportSize({ width: 375, height: 700 })
+  await page.goto(r06.url)
+  await page.getByTestId('today-primary-cta').click()
+  await button(page, 'Next').click()
+  await page.evaluate(key => {
+    const write = Storage.prototype.setItem
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key && Object.keys(JSON.parse(value).data.completedChallenges ?? {}).length) {
+        throw new DOMException('Synthetic storage full', 'QuotaExceededError')
+      }
+      write.call(this, name, value)
+    }
+  }, participationKey)
+  await button(page, 'Finish').click()
+  await expect(page.getByText('Unable to save completion.')).toBeVisible()
+  await expect(page.getByRole('main')).toHaveCount(1)
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+  for (const name of ['Retry Finish', 'Exit']) {
+    const box = (await button(page, name).boundingBox())!
+    expect(box.width).toBeGreaterThanOrEqual(44)
+    expect(box.height).toBeGreaterThanOrEqual(44)
+  }
+})
+
+// ---------- feature flag off ----------
+
+test('G09 legacy regression: the flag-off production build opens the legacy shell and never starts R06', async ({ page }) => {
+  const errors = watchErrors(page)
+  const apiRequests: string[] = []
+  await page.route('https://**', route => route.abort())
+  await page.route('**/api/**', async route => {
+    apiRequests.push(new URL(route.request().url()).pathname)
+    await route.fulfill({ status: 404, json: { ok: false } })
+  })
+  await page.addInitScript(() => {
+    if (window !== window.top) return
+    localStorage.setItem('bibleberry-prototype-v1', JSON.stringify({ onboarded: true, appearance: 'system' }))
+  })
+  await page.goto(legacy.url)
+  await expect(page.getByRole('button', { name: 'Foundations', exact: true }).filter({ visible: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Archive', exact: true }).filter({ visible: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Collections', exact: true })).toHaveCount(0)
+  await expect(page.getByTestId('r06-today-landing')).toHaveCount(0)
+  expect(await page.evaluate(key => sessionStorage.getItem(key), navigationKey)).toBeNull()
+  expect(await page.evaluate(keys => keys.map(key => localStorage.getItem(key)), [shelfKey, monthIntroKey])).toEqual([null, null])
+  expect(apiRequests.filter(path => path.startsWith('/api/months'))).toEqual([])
+  expect(errors).toEqual([])
 })
