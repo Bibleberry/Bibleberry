@@ -2151,7 +2151,7 @@ test('verifies interrupted start reconciliation, rerun/triggering_actor rejectio
   //    while non-reconcile continuation and skipped-job replay still fail closed.
   const originalFetch = globalThis.fetch;
   let mockRunAttempt = 1;
-  let mockActor = 'ContraPhilosophy';
+  const mockActor = 'ContraPhilosophy';
   let mockTriggeringActor = 'ContraPhilosophy';
   let mockJobs: Array<{ name: string; status: string; conclusion: string | null }> = [
     { name: PREFLIGHT_JOB_NAME, status: 'completed', conclusion: 'success' },

@@ -217,12 +217,6 @@ interface RawGraphQLPullRequest extends Omit<PullRequestSnapshot, 'statusCheckRo
   } | null;
 }
 
-interface WorkflowRunApproval {
-  environments?: Array<{ name?: string }>;
-  state?: string;
-  user?: { login?: string };
-}
-
 interface RestIssueComment {
   id: number;
   body?: string | null;
