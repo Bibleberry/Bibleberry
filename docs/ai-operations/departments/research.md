@@ -14,7 +14,7 @@ Consult current authoritative product decisions, architecture, accepted code, Is
 
 Research may create candidates under the shared [candidate authority and identity rules](../department-responsibilities.md#departments-and-assignment-flow), and routes engineering candidates to Dev for intake. A candidate does not authorize implementation or decide readiness.
 
-Research does not dispatch implementation, set engineering priorities or board statuses on Dev's behalf, conduct independent review of its own implementation, authorize merges or make Aaron's or Alexis's decisions. Dev may commission Research to investigate a gap or clarify an Issue; the requesting owner remains accountable for decisions and next actions. Preserve material incidental findings under [§5A](../../ai-development-protocol.md#5a-incidental-findings-and-engineering-knowledge-preservation).
+Research does not dispatch implementation, set engineering priorities or board statuses on Dev's behalf, conduct independent review of its own implementation, authorize merges or make reserved (§1A) or editorial decisions. Dev may commission Research to investigate a gap or clarify an Issue; the requesting owner remains accountable for decisions and next actions. Preserve material incidental findings under [§5A](../../ai-development-protocol.md#5a-incidental-findings-and-engineering-knowledge-preservation).
 
 ## Handoff
 
