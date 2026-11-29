@@ -18,7 +18,8 @@ import { FoundationsOverview } from '../foundations/index.ts'
 import { TodayHost } from '../today/TodayHost.tsx'
 import { encodeDiscoveriesBatch, VIEW_DISCOVERIES_SCREEN } from '../today/discoveriesBatch.ts'
 
-import { deferReaderRoute, ReaderRouteLoading } from './DeferredReaderRoute.tsx'
+import { deferReaderRoute } from './deferReaderRoute.ts'
+import { ReaderRouteLoading } from './ReaderRouteLoading.tsx'
 
 const AppLibraryShelfHost = deferReaderRoute(() => import('../../appIntegration/AppLibraryShelfHost.tsx').then(module => module.AppLibraryShelfHost))
 const FieldNotebookHost = deferReaderRoute(() => import('../../components/notebook/FieldNotebookHost.tsx').then(module => module.FieldNotebookHost))
