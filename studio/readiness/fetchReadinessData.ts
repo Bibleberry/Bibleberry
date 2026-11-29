@@ -1,4 +1,8 @@
-import {stripDraftPrefix} from '../schemaTypes/monthlyHelpers'
+import {
+  ALLOWED_CHALLENGE_BLOCK_TYPES,
+  ALLOWED_INTRO_BLOCK_TYPES,
+  stripDraftPrefix,
+} from '../schemaTypes/monthlyHelpers'
 import {evaluateMonthlyReadiness, isAuthorizedDataset, isValidTargetYearMonth} from './evaluateReadiness'
 import type {
   ChallengeMetadata,
@@ -10,6 +14,23 @@ import type {
   ReadOnlySanityClient,
   ScriptureCardMetadata,
 } from './types'
+
+export const DEFAULT_SANITY_PROJECT_ID = '80016lrq'
+
+const CHALLENGE_BLOCK_TYPES_GROQ = JSON.stringify(ALLOWED_CHALLENGE_BLOCK_TYPES)
+const INTRO_BLOCK_TYPES_GROQ = JSON.stringify(ALLOWED_INTRO_BLOCK_TYPES)
+
+/**
+ * Strictly metadata-only GROQ boolean predicate matching Gateway `validateAndSanitizeScriptureCore`.
+ * Evaluates inside Sanity without projecting any Scripture passage text or teaching bodies.
+ */
+function buildInvalidScriptureCoreGroq(prefix: string): string {
+  const field = (name: string) => (prefix === '@' ? name : `${prefix}.${name}`)
+  return `(!defined(${field('reference')}) || length(${field('reference')}) == 0 || !defined(${field('translation')}) || length(${field('translation')}) == 0 || !(${field('textStatus')} in ["provided", "referenceOnly"]) || !(${field('practiceStatus')} in ["configured", "notConfigured"]) || (${field('textStatus')} == "provided" && (!defined(${field('passage')}) || length(${field('passage')}) == 0)) || (${field('textStatus')} == "referenceOnly" && defined(${field('passage')}) && length(${field('passage')}) > 0) || (defined(${field('passage')}) && length(${field('passage')}) > 0 && ${field('usageRightsConfirmed')} != true) || (${field('practiceStatus')} == "configured" && (${field('textStatus')} != "provided" || !defined(${field('passage')}) || length(${field('passage')}) == 0 || ${field('usageRightsConfirmed')} != true)))`
+}
+
+const INVALID_INTRO_BLOCK_PREDICATE_GROQ = `!defined(_key) || length(_key) == 0 || !(_type in ${INTRO_BLOCK_TYPES_GROQ}) || (_type == "scriptureBlock" && ${buildInvalidScriptureCoreGroq('scripture')})`
+const INVALID_CHALLENGE_BLOCK_PREDICATE_GROQ = `!defined(_key) || length(_key) == 0 || !(_type in ${CHALLENGE_BLOCK_TYPES_GROQ}) || (_type == "scriptureBlock" && ${buildInvalidScriptureCoreGroq('scripture')}) || (_type == "optionalStudyBlock" && defined(scriptures) && count(scriptures[!defined(_key) || length(_key) == 0 || ${buildInvalidScriptureCoreGroq('@')}]) > 0)`
 
 export const MONTH_PUBLICATION_METADATA_QUERY = `*[_type == "monthlyPublication" && (_id in [$baseId, $draftId] || yearMonth == $yearMonth)]{
   _id,
@@ -35,8 +56,10 @@ export const MONTH_PUBLICATION_METADATA_QUERY = `*[_type == "monthlyPublication"
   "introduction": {
     "previewScreenCount": count(introduction.previewScreens),
     "previewScreensMissingBlocksCount": count(introduction.previewScreens[!defined(blocks) || count(blocks) == 0]),
+    "previewScreensInvalidBlockCount": count(introduction.previewScreens[].blocks[${INVALID_INTRO_BLOCK_PREDICATE_GROQ}]),
     "hasWelcomeScreen": defined(introduction.welcomeScreen),
-    "welcomeBlockCount": count(introduction.welcomeScreen.blocks)
+    "welcomeBlockCount": count(introduction.welcomeScreen.blocks),
+    "welcomeInvalidBlockCount": count(introduction.welcomeScreen.blocks[${INVALID_INTRO_BLOCK_PREDICATE_GROQ}])
   },
   "slots": slots[]{
     _key,
@@ -102,6 +125,9 @@ export const CHALLENGES_METADATA_QUERY = `*[_type == "challenge" && _id in $ids]
   "scriptureRightsConfirmed": primaryScripture.usageRightsConfirmed,
   "practiceStatus": primaryScripture.practiceStatus,
   "screenCount": count(screens),
+  "screensMissingKeyCount": count(screens[!defined(_key) || length(_key) == 0]),
+  "screensMissingBlocksCount": count(screens[!defined(blocks) || count(blocks) == 0]),
+  "invalidBlockCount": count(screens[].blocks[${INVALID_CHALLENGE_BLOCK_PREDICATE_GROQ}]),
   "adaptationReviewed": editorialReview.adaptationReviewed,
   "reviewedBy": editorialReview.reviewedBy,
   "reviewedAt": editorialReview.reviewedAt,
@@ -119,6 +145,7 @@ export const CARDS_METADATA_QUERY = `*[_type == "scriptureCard" && _id in $ids]{
   editorialStatus,
   withdrawn,
   "hasArtwork": defined(artwork.asset._ref),
+  "artworkAssetValid": defined(artwork.asset._ref) && defined(artwork.asset->_id) && artwork.asset->_type == "sanity.imageAsset" && defined(artwork.asset->path) && string::startsWith(artwork.asset->path, "images/" + $projectId + "/" + $dataset + "/") && !(artwork.asset->_id in path("drafts.**")) && !(artwork.asset->_id in path("versions.**")),
   assetRevision,
   "hasIllustrationAlt": defined(illustrationAlt) && length(illustrationAlt) > 0,
   "hasAccessibleTranscription": defined(accessibleTranscription) && length(accessibleTranscription) > 0,
@@ -297,15 +324,21 @@ function collectReferencedIds(docs: (MonthPublicationMetadata | null)[]): {
 export async function fetchReadinessSnapshot({
   client,
   dataset,
+  projectId,
   yearMonth,
   signal,
 }: {
   client: ReadOnlySanityClient | null | undefined
   dataset: string | undefined | null
+  projectId?: string | undefined | null
   yearMonth: string
   signal?: AbortSignal
 }): Promise<ReadinessDatasetSnapshot> {
   const normalizedDataset = typeof dataset === 'string' ? dataset.trim() : ''
+  const normalizedProjectId =
+    typeof projectId === 'string' && projectId.trim().length > 0
+      ? projectId.trim()
+      : DEFAULT_SANITY_PROJECT_ID
   const snapshot = makeBaseSnapshot(normalizedDataset, yearMonth.trim())
 
   if (!isAuthorizedDataset(normalizedDataset)) {
@@ -413,12 +446,20 @@ export async function fetchReadinessSnapshot({
           )
         : Promise.resolve([]),
       cardBaseIds.length > 0
-        ? publishedClient.fetch<unknown>(CARDS_METADATA_QUERY, {ids: cardBaseIds}, {signal})
+        ? publishedClient.fetch<unknown>(
+            CARDS_METADATA_QUERY,
+            {ids: cardBaseIds, projectId: normalizedProjectId, dataset: snapshot.dataset},
+            {signal},
+          )
         : Promise.resolve([]),
       cardBaseIds.length > 0
         ? rawClient.fetch<unknown>(
             CARDS_METADATA_QUERY,
-            {ids: expandDraftAndBaseIds(cardBaseIds)},
+            {
+              ids: expandDraftAndBaseIds(cardBaseIds),
+              projectId: normalizedProjectId,
+              dataset: snapshot.dataset,
+            },
             {signal},
           )
         : Promise.resolve([]),
@@ -489,6 +530,7 @@ function rawDraftFilter(rows: unknown): unknown {
 export async function inspectMonthlyReadiness(options: {
   client: ReadOnlySanityClient | null | undefined
   dataset: string | undefined | null
+  projectId?: string | undefined | null
   yearMonth: string
   signal?: AbortSignal
   evaluatedAtIso?: string
