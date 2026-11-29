@@ -30,6 +30,14 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
+/**
+ * Sanity reserves `.` as a path/namespace delimiter (e.g. `drafts.*`, `versions.*`).
+ * Canonical published document IDs in Bibleberry must never contain `.`.
+ */
+export function hasNamespaceDelimiter(value: unknown): boolean {
+  return typeof value === 'string' && value.includes('.')
+}
+
 function extractSlotChallengeRef(slot: Record<string, unknown>): string | undefined {
   if (typeof slot.challengeRef === 'string') {
     return slot.challengeRef
@@ -571,9 +579,9 @@ function validateAndProjectBase(
 
   const doc = rawDoc
 
-  // 1. Must not be a draft document
+  // 1. Must be a canonical published document ID (no drafts.* / versions.* / namespace delimiter)
   const id = doc._id
-  if (typeof id !== 'string' || id.trim().length === 0 || id.startsWith('drafts.')) {
+  if (typeof id !== 'string' || id.trim().length === 0 || hasNamespaceDelimiter(id)) {
     return { ok: false, reason: 'draftDocument' }
   }
 

@@ -47,15 +47,15 @@ const reviewedTests = [
   'tests/shelfUI/shelfModel.test.ts',
 ]
 
-test('reader CI runs exactly the reviewed hermetic tests before browser provisioning', () => {
+test('reader-core runs exactly the reviewed hermetic tests without a browser', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8')
-  const readerJob = workflow.split(/^ {2}reader-app:\r?$/m)[1]?.split(/^ {2}[\w-]+:/m)[0]
-  assert.ok(readerJob, 'Expected the reader-app job in ci.yml')
+  const readerJob = workflow.split(/^ {2}reader-core:\r?$/m)[1]?.split(/^ {2}[\w-]+:/m)[0]
+  assert.ok(readerJob, 'Expected the reader-core job in ci.yml')
 
   const steps = readerJob.split(/^ {6}- /m).map(step => step.trim())
   const stepName = 'name: Run hermetic regression tests'
   const regressionSteps = steps.filter(step => step.split(/\r?\n/, 1)[0] === stepName)
-  assert.equal(regressionSteps.length, 1, 'Expected one hermetic regression step in reader-app')
+  assert.equal(regressionSteps.length, 1, 'Expected one hermetic regression step in reader-core')
   const [regressionStep] = regressionSteps
   assert.deepEqual(regressionStep.split(/\r?\n/), [
     stepName,
@@ -67,9 +67,15 @@ test('reader CI runs exactly the reviewed hermetic tests before browser provisio
 
   const regressionIndex = steps.indexOf(regressionStep)
   const installIndex = steps.findIndex(step => /^ {8}run: npm ci\r?$/m.test(step))
-  const chromiumIndex = steps.findIndex(step => /^ {8}run: npx playwright install chromium\r?$/m.test(step))
+  const verifiedIndex = steps.findIndex(step => /^name: Record completed reader verification\r?$/m.test(step))
   assert.ok(installIndex >= 0 && installIndex < regressionIndex, 'Run after npm ci')
-  assert.ok(regressionIndex < chromiumIndex, 'Run before Chromium setup')
+  assert.ok(regressionIndex < verifiedIndex, 'Run before the job reports completed verification')
+  assert.doesNotMatch(readerJob, /npx playwright install chromium/, 'Hermetic tests need no browser')
+  assert.equal(
+    workflow.split(/\r?\n/).filter(line => line === '      - name: Run hermetic regression tests').length,
+    1,
+    'Hermetic regressions run in exactly one job',
+  )
 })
 
 test('reader scope runs the reviewed regressions for test edits, unknown diffs, and merge groups', () => {

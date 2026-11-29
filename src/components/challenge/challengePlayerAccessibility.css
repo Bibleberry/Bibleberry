@@ -45,3 +45,46 @@
 .challenge-player__read-again {
   min-height: 44px;
 }
+
+.challenge-player__finish-status {
+  padding: 24px 0;
+}
+
+.challenge-player__finish-recovery {
+  padding: 28px 24px;
+  border: 1px solid var(--danger);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.challenge-player__finish-status:focus,
+.challenge-player__finish-recovery:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 6px;
+}
+
+.challenge-player__finish-recovery h1 {
+  margin-bottom: 12px;
+  font-size: clamp(1.65rem, 3.2vw, 2.25rem);
+  line-height: 1.2;
+}
+
+.challenge-player__finish-recovery p {
+  max-width: 58ch;
+  margin-bottom: 0;
+  color: var(--muted);
+}
+
+.challenge-player__finish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.challenge-player__finish-actions .button {
+  min-width: 44px;
+  min-height: 44px;
+}
