@@ -11,6 +11,19 @@ import { FIXTURE_TIME, FIXTURE_TIME_ZONE } from './performance/connected-fixture
 import { measureConnectedReader } from './performance/connected-reader.ts';
 import { parseConnectedReport, renderConnectedMarkdown } from './performance/connected-report.ts';
 import { startPreviewServer, stopPreviewServer } from './performance/previewServer.ts';
+import {
+  buildR06ReleaseReader,
+  inspectR06ReleaseBuild,
+  R06_RELEASE_FLAGS,
+} from './performance/r06-release-build.ts';
+import { R06_FIXTURE_TIME, R06_FIXTURE_TIME_ZONE } from './performance/r06-release-fixtures.ts';
+import {
+  measureR06ReleaseRun,
+  R06_EMULATION_PROFILES,
+  type R06EmulationProfile,
+} from './performance/r06-release-reader.ts';
+import { parseR06ReleaseReport, renderR06ReleaseMarkdown } from './performance/r06-release-report.ts';
+import { startR06ReleaseServer } from './performance/r06-release-server.ts';
 import { renderR21BaselineMarkdown } from './performance/render-r21-markdown.ts';
 import type {
   NavigationMetrics,
@@ -486,10 +499,106 @@ async function writeFileEnsuringDir(targetPath: string, content: string): Promis
   await fs.writeFile(resolved, content, 'utf8');
 }
 
+function reportR06Profile(profile: R06EmulationProfile) {
+  return {
+    name: profile.name,
+    viewport: '390x844 CSS px, touch enabled, device scale factor 1' as const,
+    cpuThrottlingRate: profile.cpuRate,
+    network: profile.network
+      ? {
+          latencyMs: profile.network.latencyMs,
+          downloadKbps: Math.round(profile.network.downloadBytesPerSec * 8 / 1000),
+          uploadKbps: Math.round(profile.network.uploadBytesPerSec * 8 / 1000),
+        }
+      : ('No explicit CPU/network throttling' as const),
+  };
+}
+
+async function runR06ReleaseBaseline(cli: ReturnType<typeof parseBaselineOptions>) {
+  const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'r21-r06-release-'));
+  let browser: Browser | undefined;
+  let server: Awaited<ReturnType<typeof startR06ReleaseServer>> | undefined;
+
+  const cleanupSignal = async () => {
+    try {
+      await browser?.close();
+    } finally {
+      await server?.stop();
+      await fs.rm(outDir, { recursive: true, force: true });
+    }
+    process.exitCode = 130;
+  };
+  process.once('SIGINT', cleanupSignal);
+  process.once('SIGTERM', cleanupSignal);
+
+  try {
+    const bundleAnalysis = await buildR06ReleaseReader(outDir);
+    const build = await inspectR06ReleaseBuild(outDir, bundleAnalysis);
+    server = await startR06ReleaseServer(outDir);
+    browser = await chromium.launch({ headless: true });
+    const browserVersion = browser.version();
+    const git = readGitMetadata();
+
+    const environmentsResult = [];
+    for (const profile of R06_EMULATION_PROFILES) {
+      const runs = [];
+      for (let run = 0; run < cli.runs; run += 1) {
+        try {
+          runs.push(await measureR06ReleaseRun(browser, server, profile));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          throw new Error(`${profile.name} r06-release sample ${run + 1}: ${message}`, { cause: error });
+        }
+      }
+      environmentsResult.push({
+        environment: reportR06Profile(profile),
+        runs,
+      });
+    }
+
+    const report = parseR06ReleaseReport({
+      schemaVersion: 'r21-r06-release-v1',
+      scenario: 'r06-release',
+      scopeNotice: 'Desktop Chromium mobile-viewport emulation with synthetic gateway fixtures only; not physical Android hardware, Android System WebView, or live CDN/Sanity evidence.',
+      measuredAt: new Date().toISOString(),
+      gitCommitSha: git.sha,
+      gitBranch: git.branch,
+      gitDirty: git.dirty,
+      runtime: {
+        nodeVersion: process.version,
+        browserName: 'chromium',
+        browserVersion,
+      },
+      host: readUnprivilegedHostInfo(),
+      fixtureDate: R06_FIXTURE_TIME,
+      timeZone: R06_FIXTURE_TIME_ZONE,
+      httpCacheEnabled: true,
+      buildFlags: R06_RELEASE_FLAGS,
+      runCountPerEnvironment: cli.runs,
+      productionBuild: build,
+      environments: environmentsResult,
+    });
+    await writeReport(cli, report, () => renderR06ReleaseMarkdown(report));
+  } finally {
+    process.off('SIGINT', cleanupSignal);
+    process.off('SIGTERM', cleanupSignal);
+    try {
+      await browser?.close();
+    } finally {
+      await server?.stop();
+      await fs.rm(outDir, { recursive: true, force: true });
+    }
+  }
+}
+
 async function main() {
   const cli = parseBaselineOptions(process.argv.slice(2));
   if (cli.scenario === 'prototype') {
     await runBaseline(cli, path.resolve('dist'));
+    return;
+  }
+  if (cli.scenario === 'r06-release') {
+    await runR06ReleaseBaseline(cli);
     return;
   }
   const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'r21-connected-'));
