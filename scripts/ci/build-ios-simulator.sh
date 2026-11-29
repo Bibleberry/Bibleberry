@@ -16,6 +16,9 @@ prepare_ios_project() {
   grep -Fq 'CapacitorPreferences' ios/App/CapApp-SPM/Package.swift
 }
 
+# Builds App.app and the AppUITests runner once, before any Simulator boots. The runtime harness
+# then runs `test-without-building` on the resulting .xctestrun, so the UI tests drive the exact
+# App.app its lifecycle phase verified and nothing compiles on a loaded Simulator host.
 build_unsigned_ios_app() {
   xcodebuild \
     -project ios/App/App.xcodeproj \
@@ -27,7 +30,7 @@ build_unsigned_ios_app() {
     CODE_SIGNING_ALLOWED=NO \
     CODE_SIGNING_REQUIRED=NO \
     CODE_SIGN_IDENTITY='' \
-    build
+    build-for-testing
 }
 
 verify_ios_bundle() {
@@ -39,6 +42,8 @@ verify_ios_bundle() {
   test "$bundle_id" = 'com.example.bibleberry.r20poc'
   test -s "$app/public/index.html"
   test -n "$(find "$app/public/assets" -type f -name '*.js' -size +0c -print -quit)"
+  test "$(find "$app/../.." -maxdepth 1 -type f -name '*.xctestrun' | wc -l)" -eq 1
+  test -d "$app/../AppUITests-Runner.app"
   echo "Bundle ID: $bundle_id"
   echo "Build SHA: $GITHUB_SHA"
   echo "App size: $(du -sh "$app" | cut -f1)"
