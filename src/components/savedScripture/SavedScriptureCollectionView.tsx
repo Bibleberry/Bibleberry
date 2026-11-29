@@ -68,6 +68,7 @@ export function SavedScriptureCollectionView({
   const [query, setQuery] = useState('')
   const [browseMode, setBrowseMode] = useState<SavedScriptureBrowseMode>('recent')
   const [selectedBookKey, setSelectedBookKey] = useState<string | null>(null)
+  const [pendingBookHeadingFocusKey, setPendingBookHeadingFocusKey] = useState<string | null>(null)
   const [returnBookFocusKey, setReturnBookFocusKey] = useState<string | null>(null)
   const [detailsState, setDetailsState] = useState<{
     readonly item: SavedScriptureCollectionItem
@@ -123,14 +124,22 @@ export function SavedScriptureCollectionView({
   useEffect(() => {
     if (selectedBookKey && !activeBookGroup) {
       setSelectedBookKey(null)
+      setPendingBookHeadingFocusKey(null)
     }
   }, [selectedBookKey, activeBookGroup])
 
   useEffect(() => {
-    if (!hasActiveQuery && browseMode === 'byBook' && activeBookGroup) {
-      bookHeadingRef.current?.focus({ preventScroll: true })
+    if (
+      !pendingBookHeadingFocusKey
+      || hasActiveQuery
+      || browseMode !== 'byBook'
+      || activeBookGroup?.bookKey !== pendingBookHeadingFocusKey
+    ) {
+      return
     }
-  }, [hasActiveQuery, browseMode, activeBookGroup])
+    bookHeadingRef.current?.focus({ preventScroll: true })
+    setPendingBookHeadingFocusKey(null)
+  }, [pendingBookHeadingFocusKey, hasActiveQuery, browseMode, activeBookGroup])
 
   useEffect(() => {
     if (!returnBookFocusKey || selectedBookKey !== null || hasActiveQuery || browseMode !== 'byBook') {
@@ -256,8 +265,16 @@ export function SavedScriptureCollectionView({
     }
   }
 
+  const handleSearchChange = (nextQuery: string) => {
+    setQuery(nextQuery)
+    setPendingBookHeadingFocusKey(null)
+    setReturnBookFocusKey(null)
+  }
+
   const handleClearSearch = () => {
     setQuery('')
+    setPendingBookHeadingFocusKey(null)
+    setReturnBookFocusKey(null)
     setLiveAnnouncement('Cleared search filter.')
     searchInputRef.current?.focus({ preventScroll: true })
   }
@@ -265,6 +282,7 @@ export function SavedScriptureCollectionView({
   const handleSelectBrowseMode = (mode: SavedScriptureBrowseMode) => {
     setQuery('')
     setSelectedBookKey(null)
+    setPendingBookHeadingFocusKey(null)
     setReturnBookFocusKey(null)
     setBrowseMode(mode)
     setLiveAnnouncement(
@@ -276,6 +294,7 @@ export function SavedScriptureCollectionView({
 
   const handleSelectBook = (group: SavedScriptureBookGroup) => {
     setSelectedBookKey(group.bookKey)
+    setPendingBookHeadingFocusKey(group.bookKey)
     setReturnBookFocusKey(null)
     setLiveAnnouncement(
       `Showing ${group.count} saved ${group.count === 1 ? 'reference' : 'references'} in ${group.bookName}.`,
@@ -285,6 +304,7 @@ export function SavedScriptureCollectionView({
   const handleBackToBooks = () => {
     const returningFrom = selectedBookKey
     setSelectedBookKey(null)
+    setPendingBookHeadingFocusKey(null)
     if (returningFrom) {
       setReturnBookFocusKey(returningFrom)
     }
@@ -450,7 +470,7 @@ export function SavedScriptureCollectionView({
                   type="search"
                   className="saved-scripture-search__input"
                   value={query}
-                  onChange={event => setQuery(event.target.value)}
+                  onChange={event => handleSearchChange(event.target.value)}
                   placeholder="Reference, Bible book, or translation (e.g. Psalm 23, WEBP)"
                   aria-describedby={searchHintId}
                   autoComplete="off"

@@ -512,11 +512,30 @@ test('captures Scripture across R06 teaching, Month Intro/Welcome, and Earned Ca
     'Colossians',
   ])
 
-  // Search matching + truthful no-match + Clear search
+  // Search matching + keyboard delete to empty + Clear search buttons keep focus on Search input inside a selected book
+  await main.getByRole('button', { name: 'Psalms: 1 saved reference' }).click()
+  const psalmsHeading = main.getByRole('heading', { name: 'Psalms', level: 2 })
+  await expect(psalmsHeading).toBeFocused()
+
   const searchBox = main.getByRole('searchbox', { name: 'Search Saved Scripture' })
-  await searchBox.fill('Revelation 22:21')
+  await searchBox.focus()
+  await page.keyboard.type('23')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  await expect(psalmsHeading).toBeVisible()
+  await expect(searchBox).toBeFocused()
+
+  await page.keyboard.type('Revelation 22:21')
+  await expect(searchBox).toHaveValue('Revelation 22:21')
   await expect(main.getByRole('heading', { name: 'No matching Saved Scripture' })).toBeVisible()
   await main.getByRole('button', { name: 'Clear search', exact: true }).click()
+  await expect(psalmsHeading).toBeVisible()
+  await expect(searchBox).toBeFocused()
+  await page.keyboard.type('Isaiah')
+  await expect(searchBox).toHaveValue('Isaiah')
+  await expect(main.locator('.saved-scripture-card__reference')).toHaveText(['Isaiah 40:31'])
+  await main.getByRole('button', { name: 'Clear search text' }).click()
+  await expect(psalmsHeading).toBeVisible()
   await expect(searchBox).toBeFocused()
 
   // Reload confirms durable 5 records and intact completed Challenge / earned Card
