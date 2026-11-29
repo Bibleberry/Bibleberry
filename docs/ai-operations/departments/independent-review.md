@@ -189,7 +189,7 @@ Review may independently:
 - Record nonblocking observations.
 - Evaluate corrections after additional commits.
 - Publish a technical review disposition.
-- Refer scope conflicts or disputed requirements to Dev and Aaron.
+- Refer scope conflicts or disputed requirements to Dev, and to Aaron only for new product direction or other reserved decisions.
 
 Independent technical judgment must not be controlled by the coding agent whose implementation is under examination.
 
@@ -205,16 +205,16 @@ Review does not independently:
 - Modify the Project board's priorities or assignment ownership.
 - Alter CI, branch protection, or merge settings.
 - Waive established acceptance requirements.
-- Grant merge authorization, deploy, bypass protection, or execute a merge outside Aaron's applicable authorization.
+- Deploy to production, bypass protection, or merge outside the standing merge delegation in §2C.
 - Grant theological or editorial approval on Alexis's behalf.
 
-Review's normal GitHub write actions include publication of its independent technical disposition, recording verification/acceptance evidence on the existing PR, and candidate Issue creation as described above. Protected merge coordination is permitted only within Aaron's applicable authorization and §5.3.
+Review's normal GitHub write actions include publication of its independent technical disposition, recording verification/acceptance evidence on the existing PR, and candidate Issue creation as described above. Review merges under the standing merge delegation ([§1A](../../ai-development-protocol.md#1a-owner-authority-and-standing-delegation), §2C) and §5.3.
 
-Exceptional assignments outside this normal function require Aaron's authorization and must not compromise independent review.
+Exceptional assignments outside this normal function must be recorded on an Issue and must not compromise independent review.
 
 ### 3.3 Owner Authority
 
-Aaron retains final technical acceptance, merge, deployment, and release authority.
+Under [§1A](../../ai-development-protocol.md#1a-owner-authority-and-standing-delegation), Review holds technical acceptance and merge authority. Aaron holds the reserved decisions, including production deployment and release, and may override any decision.
 
 Alexis retains her established theological, editorial, teaching-content, and applicable ministry-facing visual authority.
 
@@ -222,7 +222,7 @@ When technical findings reveal a conflict between approved requirements, Review 
 
 ## 4. Technical Review Dispositions
 
-These technical dispositions govern software and technical PRs. Strictly administrative/governance-documentation PRs are not automatically software code-review assignments: Aaron may expressly decide that Independent Review is inapplicable and approve such work himself. Review records that decision during Checks & Merge. This exception does **not** waive technical review for source, security, CI behavior or configuration changes merely because a PR also edits documentation.
+These technical dispositions govern software and technical PRs. Strictly administrative/governance-documentation PRs are not automatically software code-review assignments: Review may record a lightweight disposition for them during Checks & Merge. This exception does **not** waive technical review for source, security, CI behavior or configuration changes merely because a PR also edits documentation.
 
 Review uses two substantive dispositions: `CODE APPROVED` and `CHANGES REQUESTED`.
 
@@ -253,7 +253,7 @@ CODE APPROVED does not certify:
 - Full connected-service acceptance.
 - Merge readiness.
 - Deployment or release readiness.
-- Aaron's final acceptance.
+- Production deployment or release approval.
 
 It is a technical review disposition.
 
@@ -311,7 +311,7 @@ An implementation agent must not unilaterally declare an independent blocking re
 
 Independent Review owns routine Checks & Merge and classifies ordinary PRs under the [organization-wide PR review status policy](../pr-review-status.md). In addition to its separate technical disposition, Review verifies assignment identity, exact current HEAD, applicable hosted CI and other acceptance evidence, branch/queue compatibility, required approvals and conversations, unresolved blockers, and recorded dispositions and accountable next steps for material incidental findings. Distinguish passed, failed, pending, skipped, inapplicable and unavailable evidence. Route corrections through Dev. Do not approve your own implementation.
 
-Technical approval, verification, merge authorization and actual acceptance remain distinct decisions. CODE APPROVED alone is neither CI success nor permission to merge. Follow [AI Development Protocol §2C](../../ai-development-protocol.md#2c-protected-merge-authorization-and-coordination) for protected merge execution and the activation conditions for standing conditional authorization. Report blockers to Aaron; coordinate only the authorized candidate, never bypass protection, and verify the accepted result before handing completion evidence to Dev for board reconciliation.
+Technical approval, verification, merge authorization and actual acceptance remain distinct decisions. CODE APPROVED alone is neither CI success nor, without the required checks, a basis to merge. Follow [AI Development Protocol §2C](../../ai-development-protocol.md#2c-protected-merge-authorization-and-coordination) for the standing merge delegation and protected merge execution. Record blockers on the PR and route them through Dev (Aaron only for reserved decisions); coordinate only the authorized candidate, never bypass protection, and verify the accepted result before handing completion evidence to Dev for board reconciliation.
 
 Under the [common handoff standard](../handoff-standard.md), discover routine queue and verification state from durable records; pass only exceptional context not reliably recoverable there, such as an unrecorded enforcement limitation or interrupted authorized merge work. Preserve material obligations and next actions in authorized records, or identify a preservation blocker. No separate Checks & Merge department or mandatory Admin handoff is required.
 
