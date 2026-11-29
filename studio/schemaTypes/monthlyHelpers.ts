@@ -31,16 +31,41 @@ export const REVIEWED_BLOCK_TYPES = new Set([
   'optionalStudyBlock',
 ])
 
+export const ALLOWED_CHALLENGE_BLOCK_TYPES = [
+  'statementBlock',
+  'richTextBlock',
+  'teachingText',
+  'scriptureBlock',
+  'comparisonBlock',
+  'contrast',
+  'visualCardsBlock',
+  'connectedSequenceBlock',
+  'reflectionBlock',
+  'optionalStudyBlock',
+  'prayerBlock',
+] as const
+
+export const ALLOWED_INTRO_BLOCK_TYPES = [
+  'statementBlock',
+  'richTextBlock',
+  'scriptureBlock',
+] as const
+
 export const YEAR_MONTH_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])$/
 export const ISO_CIVIL_DATE_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/
 export const SLUG_TOKEN_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 export const CARD_PLACEHOLDER_PATTERN = /^card-[a-z0-9]+(?:-[a-z0-9]+)*$/
 export const CARD_ID_PATTERN = CARD_PLACEHOLDER_PATTERN
 export const ASSET_REVISION_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/
+export const SANITY_IMAGE_ASSET_REF_PATTERN = /^image-([a-zA-Z0-9]+)-(\d+x\d+)-([a-zA-Z0-9]+)$/
 export const SHA256_PATTERN = /^[0-9a-f]{64}$/
 
 export function stripDraftPrefix(id: string): string {
   return id.replace(/^drafts\./, '')
+}
+
+export function hasNamespaceDelimiter(id: string): boolean {
+  return id.includes('.')
 }
 
 export function deterministicCardIdFromSlug(slug: string): string {

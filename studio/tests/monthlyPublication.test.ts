@@ -350,6 +350,23 @@ test('blocks initial roster v1 with withdrawn slots or mismatched finalizedChall
   draftInRoster.rosterFinalization.finalizedChallengeIds[0] = `drafts.${draftInRoster.rosterFinalization.finalizedChallengeIds[0]}`
   const resDraftRoster = await validateDocument({document: draftInRoster, schema, client, getDocumentExists: async () => true})
   assert.ok(markerPaths(resDraftRoster).includes('rosterFinalization.finalizedChallengeIds'))
+
+  // Non-canonical dot-delimited Challenge ID (e.g., versions.* or custom.id.*) rejected in slot, roster, and discovery
+  const dotId = 'custom.id.day1'
+  const dotDoc = structuredClone(doc)
+  dotDoc.slots[0].challenge._ref = dotId
+  dotDoc.rosterFinalization.finalizedChallengeIds[0] = dotId
+  dotDoc.discoveries[0].qualifyingChallenges[0]._ref = dotId
+  const dotClient = createMockClient({
+    publishedChallenges: [
+      {...publishedChallenges[0], _id: dotId},
+      ...publishedChallenges.slice(1),
+    ],
+  })
+  const resDot = await validateDocument({document: dotDoc, schema, client: dotClient, getDocumentExists: async () => true})
+  assert.ok(markerPaths(resDot).includes('slots.0.challenge'))
+  assert.ok(markerPaths(resDot).includes('rosterFinalization.finalizedChallengeIds'))
+  assert.ok(markerPaths(resDot).includes('discoveries.0.qualifyingChallenges'))
 })
 
 test('allows emergency slot withdrawal in v2+ with priorRosters & withdrawalReason while enforcing active roster equality & V-DISC-SUBSET', async () => {
