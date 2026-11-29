@@ -89,6 +89,11 @@ test('iOS verifies Draft and Ready PRs by commit without a redundant promotion r
 test('Required and named PR verification jobs remain intact with standard hosted runners', () => {
   const expectedJobs: Array<{ file: string; jobId: string; jobName: string }> = [
     { file: '.github/workflows/ci.yml', jobId: 'reader-app', jobName: 'Build reader application' },
+    { file: '.github/workflows/ci.yml', jobId: 'reader-core', jobName: 'Reader core (CI policy, unit, lint, build, Worker dry-run)' },
+    { file: '.github/workflows/ci.yml', jobId: 'reader-shell-acceptance-1', jobName: 'Reader R06 shell Playwright acceptance (shard 1/2)' },
+    { file: '.github/workflows/ci.yml', jobId: 'reader-shell-acceptance-2', jobName: 'Reader R06 shell Playwright acceptance (shard 2/2)' },
+    { file: '.github/workflows/ci.yml', jobId: 'reader-library-shelf', jobName: 'Reader Library-to-Shelf coverage' },
+    { file: '.github/workflows/ci.yml', jobId: 'reader-smoke', jobName: 'Reader regression smoke suite' },
     { file: '.github/workflows/ci.yml', jobId: 'reader-browser-suites', jobName: 'Reader browser suites (Chromium)' },
     { file: '.github/workflows/ci.yml', jobId: 'r06-release-artifact', jobName: 'Build and verify R06 release artifact' },
     { file: '.github/workflows/ci.yml', jobId: 'cms-adapter-tests', jobName: 'Verify CMS adapters and BerryMark preview' },
@@ -111,9 +116,12 @@ test('Required and named PR verification jobs remain intact with standard hosted
       /^ {4}runs-on: ubuntu-24\.04\s*$/m,
       `${file} job "${jobId}" must run on standard hosted ubuntu-24.04`,
     );
-    assert.doesNotMatch(
-      jobBlock,
-      /^ {4}if:/m,
+    // Brisk Current (#427): the Build reader application aggregate must run even when a child
+    // fails or is cancelled, so its only permitted job-level condition is exactly always().
+    const jobConditions = [...jobBlock.matchAll(/^ {4}if:(.*)$/gm)].map((match) => match[1].trim());
+    assert.deepEqual(
+      jobConditions,
+      jobId === 'reader-app' ? ['always()'] : [],
       `${file} job "${jobId}" must not gate execution with a job-level Draft condition`,
     );
   }
@@ -192,6 +200,11 @@ test('PR verification workflows preserve read-only permissions, SHA-pinned actio
 test('Change-scope skip logs explicitly distinguish irrelevant files from Draft PR suppression', () => {
   const scopedJobs: Array<{ file: string; jobId: string; target: string }> = [
     { file: '.github/workflows/ci.yml', jobId: 'reader-app', target: 'reader' },
+    { file: '.github/workflows/ci.yml', jobId: 'reader-core', target: 'reader' },
+    { file: '.github/workflows/ci.yml', jobId: 'reader-shell-acceptance-1', target: 'reader' },
+    { file: '.github/workflows/ci.yml', jobId: 'reader-shell-acceptance-2', target: 'reader' },
+    { file: '.github/workflows/ci.yml', jobId: 'reader-library-shelf', target: 'reader' },
+    { file: '.github/workflows/ci.yml', jobId: 'reader-smoke', target: 'reader' },
     { file: '.github/workflows/ci.yml', jobId: 'reader-browser-suites', target: 'reader' },
     { file: '.github/workflows/ci.yml', jobId: 'r06-release-artifact', target: 'reader' },
     { file: '.github/workflows/ci.yml', jobId: 'cms-adapter-tests', target: 'cms-adapter' },
