@@ -37,7 +37,7 @@ class SimulatorInfrastructureError(RuntimeError):
 
 class ApplicationAcceptanceError(RuntimeError):
     """Raised on positive evidence of an app defect: a crash report, a Capacitor bridge Proxy trap,
-    or an XCUITest failure that reported assertion text."""
+    or an XCUITest failure whose every reported failure is an XCTest assertion."""
 
 
 class HarnessError(RuntimeError):
@@ -1687,6 +1687,26 @@ def extract_xcuitest_failures(xcresult_summary: Any, xcodebuild_output: str, lim
     return failures[:limit]
 
 
+# An XCTest assertion reports "XCTAssert<Kind> failed" or "XCTUnwrap failed". Only that text is
+# positive evidence of an app/UI defect; screenshot, launch, runner and transport failures are not.
+_XCTEST_ASSERTION = re.compile(r"\bXCT(?:Assert[A-Za-z]*|Unwrap)\s+failed\b")
+
+
+def classify_xcuitest_failures(failures: list[str]) -> str:
+    """Classify extracted XCUITest failure text without changing the pass/fail outcome.
+
+    Returns "assertion" only when every failure is an XCTest assertion, "none" when no text was
+    found, "non-assertion" when none is, and "mixed" otherwise. Only "assertion" selects the
+    application failure class; everything else stays unknown.
+    """
+    if not failures:
+        return "none"
+    assertions = [bool(_XCTEST_ASSERTION.search(failure)) for failure in failures]
+    if all(assertions):
+        return "assertion"
+    return "mixed" if any(assertions) else "non-assertion"
+
+
 def _collect_ui_target_app_paths(node: Any) -> list[str]:
     found: list[str] = []
     if isinstance(node, dict):
@@ -2226,8 +2246,10 @@ def _run_smoke_attempt(
             if failures
             else " No assertion text found in xcresult or xcodebuild output."
         )
-        # Assertion text is positive evidence of an app/UI failure; without it the cause is unknown.
-        error_type = ApplicationAcceptanceError if failures else RuntimeError
+        # Diagnostics above are kept whole; only all-assertion evidence classifies as application.
+        evidence = classify_xcuitest_failures(failures)
+        summary["xcuitestFailureEvidence"] = evidence
+        error_type = ApplicationAcceptanceError if evidence == "assertion" else RuntimeError
         raise error_type(
             f"xcodebuild AppUITests failed with exit code {test_proc.returncode}.{detail} "
             f"See {evidence_dir / '03-xcuitest-stdout.log'} and stderr."

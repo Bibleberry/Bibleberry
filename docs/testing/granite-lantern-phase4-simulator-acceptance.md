@@ -27,11 +27,11 @@ The simulator was already a single controlled session: lifecycle checks and XCUI
   | Class | Evidence |
   |---|---|
   | `infrastructure` | CoreSimulator or simctl transport failure, with no new crash report |
-  | `application` | A new crash report, a Capacitor `.then()` Proxy trap, or an XCUITest failure that reported assertion text |
+  | `application` | A new crash report (always wins), a Capacitor `.then()` Proxy trap, or an XCUITest failure where every extracted failure is an XCTest assertion (`XCTAssert… failed`, `XCTUnwrap failed`) |
   | `harness` | Missing or mismatched build-for-testing products |
-  | `unknown` | Anything else, including XCUITest exit 65 with no assertion text |
+  | `unknown` | Anything else: XCUITest exit 65 with no failure text, non-assertion text such as a screenshot timeout, a lost test runner or a launch failure, or assertions mixed with such text |
 
-  An infrastructure retry entry keeps the first attempt's class, error and evidence directory. The `::error` annotation names the class.
+  Classification is separate from diagnostics. All extracted failure text still appears in the error, the `::error` annotations and `summary.json` `xcuitestFailures`. `xcuitestFailureEvidence` records whether that text was `assertion`, `mixed`, `non-assertion` or `none`. Classification never adds retries or changes pass or fail. An infrastructure retry entry keeps the first attempt's class, error and evidence directory. The `::error` annotation names the class.
 
 These are unchanged:
 

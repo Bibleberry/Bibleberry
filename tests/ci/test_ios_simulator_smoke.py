@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import hashlib
 import json
+from typing import Any
 import os
 from pathlib import Path
 import plistlib
@@ -1831,15 +1832,28 @@ class TestIosSimulatorSmoke(unittest.TestCase):
     # Granite Lantern Phase 4: prebuilt AppUITests provenance and failure classes
     # ------------------------------------------------------------------
 
-    def _run_full(self, tmpdir: Path, env: "FakeSimulatorEnv", *, crashes: list[str] | None = None) -> tuple[int, dict]:
+    def _run_full(
+        self,
+        tmpdir: Path,
+        env: "FakeSimulatorEnv",
+        *,
+        crashes: list[str] | None = None,
+        crashes_after_xcuitest: bool = False,
+    ) -> tuple[int, dict]:
         app_path = tmpdir / "App.app"
         evidence_dir = tmpdir / "evidence"
+        if crashes_after_xcuitest:
+            # The crash report appears only once AppUITests has run, as for a crash during the UI test.
+            ran_xcuitest = lambda *_a, **_k: crashes if any("test-without-building" in c for c in env.calls) else []
+            crash_mock: dict[str, Any] = {"side_effect": ran_xcuitest}
+        else:
+            crash_mock = {"return_value": crashes or []}
         with (
             mock.patch.object(sys, "argv", self._full_run_argv(app_path, evidence_dir, tmpdir / "dd", max_device_resets=1)),
             mock.patch.object(smoke.subprocess, "run", side_effect=env),
             mock.patch.object(smoke, "capture_console_pty_launch", side_effect=self._healthy_pty_capture()),
             mock.patch.object(smoke.time, "sleep"),
-            mock.patch.object(smoke, "find_new_app_crashes", return_value=crashes or []),
+            mock.patch.object(smoke, "find_new_app_crashes", **crash_mock),
         ):
             rc = smoke.main()
         return rc, json.loads((evidence_dir / "summary.json").read_text(encoding="utf-8"))
@@ -1971,10 +1985,39 @@ class TestIosSimulatorSmoke(unittest.TestCase):
             returncode=65,
         )
         bare = _completed(["xcodebuild", "test-without-building"], stdout="** TEST FAILED **\n", returncode=65)
-        for label, outcome, crashes, expected in [
-            ("assertion text", assertion, [], "application"),
-            ("exit 65 without assertion text", bare, [], "unknown"),
-            ("crash report", None, ["App-2026-11-29.ips"], "application"),
+        # Real text from #418 job 141420294040: a screenshot transport symptom, not an assertion.
+        screenshot_timeout = _completed(
+            ["xcodebuild", "test-without-building"],
+            stdout=(
+                "/x/AppUITests.swift:41: error: -[AppUITests.AppUITests testBundledReaderLaunchLifecycleAndRestart] : "
+                "testBundledReaderLaunchLifecycleAndRestart(): Failed to get screenshot: Timed out while requesting screenshot.\n"
+            ),
+            returncode=65,
+        )
+        runner_lost = _completed(
+            ["xcodebuild", "test-without-building"],
+            stdout=(
+                "/x/AppUITests.swift:88: error: -[AppUITests.AppUITests t] : "
+                "Lost connection to the test runner while it was running the test.\n"
+            ),
+            returncode=65,
+        )
+        mixed = _completed(
+            ["xcodebuild", "test-without-building"],
+            stdout=(
+                "/x/AppUITests.swift:90: error: -[AppUITests.AppUITests t] : XCTAssertTrue failed - Today tab missing\n"
+                "/x/AppUITests.swift:41: error: -[AppUITests.AppUITests t] : Failed to get screenshot: Timed out while requesting screenshot.\n"
+            ),
+            returncode=65,
+        )
+        for label, outcome, crashes, expected, evidence in [
+            ("assertion text", assertion, [], "application", "assertion"),
+            ("exit 65 without failure text", bare, [], "unknown", "none"),
+            ("screenshot timeout text", screenshot_timeout, [], "unknown", "non-assertion"),
+            ("runner transport text", runner_lost, [], "unknown", "non-assertion"),
+            ("assertion mixed with transport text", mixed, [], "unknown", "mixed"),
+            ("crash report wins over non-assertion text", screenshot_timeout, ["App-2026-11-29.ips"], "application", "non-assertion"),
+            ("crash report before AppUITests", None, ["App-2026-11-29.ips"], "application", None),
         ]:
             with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
                 tmpdir = Path(tmp)
@@ -1982,10 +2025,46 @@ class TestIosSimulatorSmoke(unittest.TestCase):
                 env = FakeSimulatorEnv(root_dir=tmpdir / "sim")
                 if outcome is not None:
                     env.xcuitest_outcomes.append(outcome)
-                rc, summary = self._run_full(tmpdir, env, crashes=crashes)
+                rc, summary = self._run_full(
+                    tmpdir, env, crashes=crashes, crashes_after_xcuitest=outcome is not None and bool(crashes)
+                )
                 self.assertEqual(rc, 1)
                 self.assertEqual(summary["failureClass"], expected)
-                self.assertEqual(summary["infrastructureRetries"], [])
+                self.assertEqual(summary["infrastructureRetries"], [], "classification never adds retries")
+                self.assertEqual(summary.get("xcuitestFailureEvidence"), evidence)
+                if outcome is not None and evidence != "none":
+                    # Failure text stays in the error and annotations whatever the class.
+                    self.assertIn("Failures:", summary["error"])
+
+    def test_classify_xcuitest_failures_requires_every_failure_to_be_an_assertion(self) -> None:
+        cases = {
+            "none": [],
+            "assertion": [
+                "AppUITests.swift:90: XCTAssertTrue failed - Onboarding Continue button not rendered",
+                "t(): XCTAssertEqual failed: (\"1\") is not equal to (\"2\")",
+                "t(): XCTUnwrap failed: expected non-nil value of type \"String\"",
+            ],
+            "non-assertion": [
+                "testBundledReaderLaunchLifecycleAndRestart(): Failed to get screenshot: Timed out while requesting screenshot.",
+                "Lost connection to the test runner while it was running the test.",
+                "Application com.example.bibleberry.r20poc failed to launch or exited before finishing launch.",
+                "Test runner never began executing tests after launching.",
+            ],
+        }
+        for expected, failures in cases.items():
+            if expected == "assertion":
+                for failure in failures:
+                    self.assertEqual(smoke.classify_xcuitest_failures([failure]), "assertion", failure)
+            elif expected == "non-assertion":
+                for failure in failures:
+                    self.assertEqual(smoke.classify_xcuitest_failures([failure]), "non-assertion", failure)
+            else:
+                self.assertEqual(smoke.classify_xcuitest_failures(failures), "none")
+        self.assertEqual(
+            smoke.classify_xcuitest_failures([cases["assertion"][0], cases["non-assertion"][0]]), "mixed"
+        )
+        # An assertion message that merely mentions XCTAssert without failing is not an assertion.
+        self.assertEqual(smoke.classify_xcuitest_failures(["note: XCTAssertTrue passed"]), "non-assertion")
 
     def test_infrastructure_exhaustion_is_classified_and_first_attempt_evidence_is_kept(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
