@@ -34,6 +34,37 @@ class SimulatorInfrastructureError(RuntimeError):
     """Raised when CoreSimulator / simctl fails due to infrastructure or transport issues."""
 
 
+# Host `ps` is normally instant, but overloaded hosted macOS VMs have been observed taking >15s
+# for `ps -axo` (Echo Forge run 46272641079). A timeout says nothing about the app, so allow one
+# bounded retry with a longer timeout. Any other failure (nonzero exit, malformed output) and a
+# second timeout still fail closed as "unavailable" in the callers below.
+HOST_PS_TIMEOUT_SECONDS = 30
+HOST_PS_ATTEMPTS = 2
+
+# Upper bound for the whole `xcodebuild test` (AppUITests build + run). Hosted runs have taken
+# 412s with the old 420s cap; AppUITests waits are sized for loaded VMs, so allow more headroom.
+XCUITEST_TIMEOUT_SECONDS = 1200
+
+
+def run_host_ps(args: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run a host `ps` command, retrying once only if it times out. Re-raises the last timeout."""
+    last_exc: subprocess.TimeoutExpired | None = None
+    for attempt in range(1, HOST_PS_ATTEMPTS + 1):
+        try:
+            return run_cmd(args, timeout=HOST_PS_TIMEOUT_SECONDS, check=False)
+        except subprocess.TimeoutExpired as exc:
+            last_exc = exc
+            if attempt < HOST_PS_ATTEMPTS:
+                print(
+                    f"::warning::Host `{' '.join(args[:2])}` timed out after {HOST_PS_TIMEOUT_SECONDS}s "
+                    f"(attempt {attempt}/{HOST_PS_ATTEMPTS}); retrying once.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+    assert last_exc is not None
+    raise last_exc
+
+
 def run_cmd(
     args: list[str],
     *,
@@ -535,11 +566,7 @@ def parse_ps_line(line: str) -> dict[str, Any] | None:
 def inspect_host_process(pid: int) -> dict[str, Any]:
     """Inspect a host PID via `ps`, distinguishing absent, alive, zombie, and unavailable."""
     try:
-        proc = run_cmd(
-            ["ps", "-p", str(pid), "-o", "pid=,ppid=,stat=,etime=,comm="],
-            timeout=15,
-            check=False,
-        )
+        proc = run_host_ps(["ps", "-p", str(pid), "-o", "pid=,ppid=,stat=,etime=,comm="])
     except (subprocess.TimeoutExpired, OSError) as exc:
         return {
             "status": "unavailable",
@@ -697,11 +724,7 @@ def find_matching_simulator_app_processes(
 ) -> dict[str, Any]:
     """Scan host process table for any process running this simulator's installed app binary."""
     try:
-        proc = run_cmd(
-            ["ps", "-axo", "pid=,ppid=,stat=,etime=,comm="],
-            timeout=15,
-            check=False,
-        )
+        proc = run_host_ps(["ps", "-axo", "pid=,ppid=,stat=,etime=,comm="])
     except (subprocess.TimeoutExpired, OSError) as exc:
         return {
             "status": "unavailable",
@@ -1605,6 +1628,35 @@ def find_new_app_crashes(since_epoch: float) -> list[str]:
     return crashes
 
 
+_XCODEBUILD_FAILURE_LINE = re.compile(r"^(?P<loc>\S+\.swift:\d+): error: (?P<msg>.+)$")
+
+
+def extract_xcuitest_failures(xcresult_summary: Any, xcodebuild_output: str, limit: int = 10) -> list[str]:
+    """Return human-readable XCUITest failure lines, so CI logs show *why* a run failed.
+
+    Prefers the structured `xcresulttool get test-results summary` `testFailures` list and falls
+    back to `<file>.swift:<line>: error: ...` lines in xcodebuild output. Diagnostic only: it never
+    changes the pass/fail outcome.
+    """
+    failures: list[str] = []
+    if isinstance(xcresult_summary, dict):
+        for item in xcresult_summary.get("testFailures") or []:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("failureText") or "").strip()
+            name = str(item.get("testName") or item.get("testIdentifierString") or "").strip()
+            if text:
+                failures.append(f"{name}: {text}" if name else text)
+    if not failures:
+        for line in xcodebuild_output.splitlines():
+            match = _XCODEBUILD_FAILURE_LINE.match(line.strip())
+            if match:
+                entry = f"{Path(match['loc']).name}: {match['msg'].strip()}"
+                if entry not in failures:
+                    failures.append(entry)
+    return failures[:limit]
+
+
 def _run_smoke_attempt(
     *,
     args: argparse.Namespace,
@@ -2019,7 +2071,7 @@ def _run_smoke_attempt(
     ]
     test_proc = run_cmd(
         xcode_test_cmd,
-        timeout=420,
+        timeout=XCUITEST_TIMEOUT_SECONDS,
         check=False,
         step_timings=step_timings,
         step_name="xcodebuild_xcuitest",
@@ -2028,19 +2080,28 @@ def _run_smoke_attempt(
     (evidence_dir / "03-xcuitest-stderr.log").write_text(test_proc.stderr, encoding="utf-8")
     capture_scoped_logs(udid, t2, evidence_dir / "03-xcuitest-sim-logs.txt")
 
+    xc_data: Any = None
     if xcresult_path.exists():
-        xc_summary = run_cmd(
-            ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(xcresult_path)],
-            timeout=30,
-            check=False,
-        )
-        if xc_summary.returncode == 0 and xc_summary.stdout.strip():
+        try:
+            xc_summary: subprocess.CompletedProcess[str] | None = run_cmd(
+                ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(xcresult_path)],
+                timeout=60,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            # Diagnostics only: a stalled xcresulttool must not mask the real XCUITest outcome.
+            print(f"::warning::xcresulttool summary unavailable: {exc}", file=sys.stderr, flush=True)
+            xc_summary = None
+        if xc_summary is not None and xc_summary.returncode == 0 and xc_summary.stdout.strip():
             (evidence_dir / "03-xcuitest-summary.json").write_text(
                 xc_summary.stdout, encoding="utf-8"
             )
             try:
                 xc_data = json.loads(xc_summary.stdout)
-                devices = xc_data.get("devicesAndConfigurations") or []
+            except json.JSONDecodeError:
+                xc_data = None
+            try:
+                devices = (xc_data or {}).get("devicesAndConfigurations") or []
                 if devices and isinstance(devices[0], dict):
                     dev_info = devices[0].get("device") or {}
                     if isinstance(dev_info, dict) and dev_info.get("architecture"):
@@ -2064,8 +2125,19 @@ def _run_smoke_attempt(
         )
 
     if test_proc.returncode != 0:
+        failures = extract_xcuitest_failures(
+            xc_data, (test_proc.stdout or "") + "\n" + (test_proc.stderr or "")
+        )
+        summary["xcuitestFailures"] = failures
+        for failure in failures:
+            print(f"::error title=AppUITests failure::{failure}", file=sys.stderr, flush=True)
+        detail = (
+            " Failures: " + " | ".join(failures)
+            if failures
+            else " No assertion text found in xcresult or xcodebuild output."
+        )
         raise RuntimeError(
-            f"xcodebuild AppUITests failed with exit code {test_proc.returncode}. "
+            f"xcodebuild AppUITests failed with exit code {test_proc.returncode}.{detail} "
             f"See {evidence_dir / '03-xcuitest-stdout.log'} and stderr."
         )
 
