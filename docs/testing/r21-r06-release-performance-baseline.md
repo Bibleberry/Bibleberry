@@ -226,9 +226,9 @@ An independent second 3-sample × 3-profile batch (fresh build, fresh server, fr
 
 ---
 
-## 6. Prioritized Optimization Recommendations (For Dev & Planning)
+## 6. Prioritized Optimization Recommendations (For Dev)
 
-> **Scope boundary:** No application code changes were made in this initial baseline phase. Route each recommendation below as a bounded engineering Issue through Planning and Dev after owner review. **All projected savings below are engineering estimates until measured after implementation.** All recommendations preserve 100% of Alexis's teaching substance and all 9 instructional block types.
+> **Scope boundary:** No application code changes were made in this initial baseline phase. Record worthwhile recommendations as bounded candidate Issues for Dev to evaluate; implementation requires owner authorization. **All projected savings below are engineering estimates until measured after implementation.** All recommendations preserve 100% of Alexis's teaching substance and all 9 instructional block types.
 
 | Priority | Bounded Engineering Opportunity | Target Subsystem | Estimated Impact *(Unmeasured Estimate)* | Editorial / Product Risk |
 | --- | --- | --- | --- | --- |
