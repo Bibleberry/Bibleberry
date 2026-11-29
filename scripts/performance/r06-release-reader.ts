@@ -178,7 +178,7 @@ const CDP_BLOCKED_URLS = [
   'https://*.supabase.co/*',
 ];
 
-async function installObservers(page: Page): Promise<void> {
+export async function installObservers(page: Page): Promise<void> {
   await page.addInitScript(fixedTime => {
     const NativeDate = Date;
     const timestamp = NativeDate.parse(fixedTime);

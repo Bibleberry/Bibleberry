@@ -4,11 +4,10 @@ import { chromium, type Browser, type Page } from 'playwright'
 import {
   R06_CHALLENGE_SLUG,
   R06_CHALLENGE_TITLE,
-  R06_FIXTURE_TIME,
   R06_FIXTURE_TIME_ZONE,
   r06GuestStorageSeed,
 } from './r06-release-fixtures.ts'
-import { configureCdp, R06_EMULATION_PROFILES } from './r06-release-reader.ts'
+import { configureCdp, installObservers, R06_EMULATION_PROFILES } from './r06-release-reader.ts'
 import { startR06ReleaseServer } from './r06-release-server.ts'
 
 const artifacts = process.argv.slice(2)
@@ -43,7 +42,7 @@ async function withPage<T>(
   try {
     const page = await context.newPage()
     page.setDefaultTimeout(30_000)
-    await page.clock.setFixedTime(new Date(R06_FIXTURE_TIME))
+    await installObservers(page)
     await configureCdp(await context.newCDPSession(page), profile)
     return await measure(page)
   } finally {
@@ -56,7 +55,7 @@ const primary = (page: Page) => page.getByTestId('today-primary-cta')
 const navigation = (page: Page) => page.getByRole('navigation', { name: 'Primary navigation' })
 
 async function waterfall(page: Page) {
-  return page.evaluate(() => performance.getEntriesByType('resource').flatMap(entry => {
+  const resources = await page.evaluate(() => performance.getEntriesByType('resource').flatMap(entry => {
     const resource = entry as PerformanceResourceTiming
     const url = new URL(resource.name)
     if (url.origin !== location.origin || !/^\/(?:assets|api)\//.test(url.pathname)) return []
@@ -69,6 +68,9 @@ async function waterfall(page: Page) {
       transferBytes: resource.transferSize,
     }]
   }))
+  assert.ok(resources.some(resource => resource.path.startsWith('/assets/') && resource.endMs > resource.startMs),
+    'Expected browser resource timings for the release assets.')
+  return resources
 }
 
 async function measureArtifact(browser: Browser, artifact: string) {
