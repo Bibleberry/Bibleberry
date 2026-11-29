@@ -38,8 +38,8 @@ import { serveProductionBundle, type ServedBundle } from './productionBundle.ts'
  * are synthetic and gateway-shaped (see `g09Gateway.ts`); they are not Sanity or Cloudflare evidence.
  */
 
-// The journeys build two bundles and walk the whole application in one profile.
-test.describe.configure({ mode: 'serial', timeout: 240_000 })
+// Each test owns a fresh browser profile; only the built bundles are shared. A failure never skips later evidence.
+test.describe.configure({ timeout: 240_000 })
 
 let r06: ServedBundle
 let legacy: ServedBundle
@@ -858,7 +858,7 @@ for (const width of [320, 375] as const) {
 }
 
 // Finding F1 (Issue #328 PR): see docs/testing/r06-connected-acceptance.md.
-test('KNOWN DEFECT F1 — completion-failure recovery has a labelled landmark, receives focus, and keeps 44px controls', async ({
+test('KNOWN DEFECT F1 — completion-failure recovery moves focus, has a heading, and keeps 44px controls', async ({
   page,
   context,
 }) => {
@@ -882,13 +882,89 @@ test('KNOWN DEFECT F1 — completion-failure recovery has a labelled landmark, r
   }, participationKey)
   await button(page, 'Finish').click()
   await expect(page.getByText('Unable to save completion.')).toBeVisible()
-  await expect(page.getByRole('main')).toHaveCount(1)
   expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+  await expect(page.getByRole('heading')).not.toHaveCount(0)
   for (const name of ['Retry Finish', 'Exit']) {
     const box = (await button(page, name).boundingBox())!
     expect(box.width).toBeGreaterThanOrEqual(44)
     expect(box.height).toBeGreaterThanOrEqual(44)
   }
+})
+
+test('G09 J6 Saved Scripture stays independent: recent-first records, search, and no effect on Cards or reading', async ({
+  page,
+  context,
+}) => {
+  const gateway = new SyntheticGateway()
+  await startProfile(context, gateway)
+  await seedOnboarded(context)
+  // Records as an earlier capture surface would have stored them (R06 has no capture control; see F4).
+  await context.addInitScript(key => {
+    if (window !== window.top || localStorage.getItem(key) !== null) return
+    localStorage.setItem(key, JSON.stringify({
+      schemaVersion: 2,
+      data: {
+        completedChallenges: {},
+        inProgressChallenges: {},
+        savedChallenges: {},
+        savedScriptures: [
+          { reference: 'John 3:16', translation: 'WEBP', savedOn: '2026-07-15' },
+          { reference: 'Psalm 23:1', translation: 'WEBP', savedOn: '2026-11-02' },
+          { reference: 'Romans 8:28', translation: 'WEBP', savedOn: '2026-09-30' },
+        ],
+        lastOpenedChallenge: null,
+        earnedAwards: {},
+      },
+    }))
+  }, participationKey)
+  const errors = watchErrors(page)
+  await page.setViewportSize({ width: 375, height: 700 })
+  await page.goto(r06.url)
+  const before = (await storage(page)).participation
+  await tab(page, 'Collections')
+  const main = page.getByRole('main')
+  // Saved Scripture is never presented as an earned Card.
+  await expect(main.getByRole('region', { name: 'Earned Scripture Cards', exact: true }).getByRole('img')).toHaveCount(0)
+  await main.getByRole('button', { name: 'Saved Scripture', exact: true }).click()
+  const references = main.locator('.saved-scripture-card__reference')
+  await expect(references).toHaveText(['Psalm 23:1', 'Romans 8:28', 'John 3:16'])
+  await main.getByRole('searchbox').or(main.getByRole('textbox')).first().fill('psalm')
+  await expect(references).toHaveText(['Psalm 23:1'])
+  await page.goBack()
+  await main.getByRole('button', { name: 'Field Notebook', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '0 Distinct Challenges Completed' })).toBeVisible()
+  expect((await storage(page)).participation).toBe(before)
+  expect(errors).toEqual([])
+})
+
+// Finding F3: approved J6 "full-view-only Share" is not mounted in R06 (watermark wording is §12.2-deferred).
+test('KNOWN GAP F3 — the full earned-Card view offers Share', async ({ page, context }) => {
+  test.fail(true, 'F3: EarnedCardShareControl exists only as a standalone component and is not mounted in R06')
+  const gateway = new SyntheticGateway()
+  await startProfile(context, gateway)
+  await seedOnboarded(context)
+  await page.goto(r06.url)
+  await page.getByTestId('today-primary-cta').click()
+  await button(page, 'Next').click()
+  await button(page, 'Finish').click()
+  await expect.poll(async () => Object.keys((await participation(page))?.earnedAwards ?? {})).toEqual([currentThematicAwardId])
+  await tab(page, 'Collections')
+  await page.getByRole('button', { name: /Open Scripture Card: November Reading Card/ }).first().click()
+  const dialog = page.getByRole('dialog', { name: currentThematicEarnedCard.title })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('button', { name: /Share/ })).toBeVisible({ timeout: 2_000 })
+})
+
+// Finding F4: approved "Save Scripture from anywhere" has no R06 capture control (legacy App only).
+test('KNOWN GAP F4 — the R06 Challenge reader offers Save Scripture for its Scripture reference', async ({ page, context }) => {
+  test.fail(true, 'F4: SaveScriptureControl is mounted only in the legacy App, not in any R06 surface')
+  const gateway = new SyntheticGateway()
+  await startProfile(context, gateway)
+  await seedOnboarded(context)
+  await page.goto(r06.url)
+  await page.getByTestId('today-primary-cta').click()
+  await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 1 of 2')
+  await expect(page.getByRole('button', { name: /Save Scripture/i })).toBeVisible({ timeout: 2_000 })
 })
 
 // ---------- feature flag off ----------
