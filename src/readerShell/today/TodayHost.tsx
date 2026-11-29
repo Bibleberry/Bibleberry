@@ -35,6 +35,7 @@ import { useReaderProfile } from '../../readerProfile/useReaderProfile.ts'
 import { defaultGuestShelfStore } from '../../shelfPersistence/defaultGuestShelfStore.ts'
 import type { GuestShelfStore } from '../../shelfPersistence/store.ts'
 import { useGuestShelfStore } from '../../shelfPersistence/useGuestShelfStore.ts'
+import { isHistoricalPublicationYearMonth } from '../../shelf/validation.ts'
 import {
   deriveGuestInviteEligibility,
   hasPendingEnabledCardAnnouncement,
@@ -49,7 +50,7 @@ import {
 } from './primaryActionModel.ts'
 import { TodayCardAnnouncementView } from './TodayCardAnnouncement.tsx'
 import { TodayGuestInvite } from './TodayGuestInvite.tsx'
-import { loadAuthorizedTodayMonth } from './todayMonthLoader.ts'
+import { loadAuthorizedTodayMonth, type LoadAuthorizedTodayMonthOptions } from './todayMonthLoader.ts'
 import type { TodayRolloverContext } from './todayShelfRollover.ts'
 import { usePriorMonthContinue } from './usePriorMonthContinue.ts'
 import { useTodayShelfRollover } from './useTodayShelfRollover.ts'
@@ -74,16 +75,26 @@ export interface TodayHostProps {
 
 const LOADING_TODAY_MONTH: TodayMonthSource = { status: 'loading' }
 
+type TodayMonthLoad = {
+  readonly options: LoadAuthorizedTodayMonthOptions
+  readonly reloadNonce: number
+}
+
 interface FetchedTodayMonthData {
-  readonly key: string
+  readonly load: TodayMonthLoad
   readonly result: MonthDetailResult
   readonly unpublishedMonthDate?: TodayRolloverContext
 }
 
-interface FetchedHubContinueGatewayData {
-  readonly key: string
+interface HubContinueLoad {
   readonly focusMonth: PublicationYearMonth
+  readonly monthProvider: MonthGatewayProvider
+  readonly catalogProvider: ReleasedCatalogProvider
   readonly timeZone: string
+}
+
+interface FetchedHubContinueGatewayData {
+  readonly load: HubContinueLoad
   readonly monthDetailsByYearMonth: ReadonlyMap<string, MonthDetailResult>
   readonly releasedCatalog: ReleasedCatalogResult
 }
@@ -163,43 +174,39 @@ export function TodayHost({
   )
 
   const [reloadNonce, setReloadNonce] = useState(0)
-  const monthLoadKey = `${effectiveTimeZone}:${bootstrapYearMonth ?? ''}:${reloadNonce}`
+  const monthLoad = useMemo<TodayMonthLoad>(() => ({
+    options: { monthProvider, timeZone: effectiveTimeZone, bootstrapYearMonth, getNow },
+    reloadNonce,
+  }), [monthProvider, effectiveTimeZone, bootstrapYearMonth, getNow, reloadNonce])
   const [fetchedMonth, setFetchedMonth] = useState<FetchedTodayMonthData | null>(null)
-  const requestIdRef = useRef(0)
 
   const retryCurrentMonth = useCallback(() => {
-    setFetchedMonth(null)
     setReloadNonce(prev => prev + 1)
   }, [])
 
   useEffect(() => {
     const controller = new AbortController()
-    const requestId = ++requestIdRef.current
     let unpublishedMonthDate: TodayRolloverContext | undefined
 
     void loadAuthorizedTodayMonth({
-      monthProvider,
+      ...monthLoad.options,
       signal: controller.signal,
-      timeZone: effectiveTimeZone,
-      bootstrapYearMonth,
-      getNow,
       onUnpublishedMonthDate: date => { unpublishedMonthDate = date },
     })
       .then(result => {
-        if (controller.signal.aborted || requestId !== requestIdRef.current) return
-        setFetchedMonth({ key: monthLoadKey, result, unpublishedMonthDate })
+        if (controller.signal.aborted) return
+        setFetchedMonth({ load: monthLoad, result, unpublishedMonthDate })
       })
       .catch((err: unknown) => {
         if (
           controller.signal.aborted ||
-          requestId !== requestIdRef.current ||
           (err instanceof DOMException && err.name === 'AbortError') ||
           (err instanceof Error && err.name === 'AbortError')
         ) {
           return
         }
         setFetchedMonth({
-          key: monthLoadKey,
+          load: monthLoad,
           result: {
             status: 'requestError',
             message: err instanceof Error ? err.message : 'Unable to load current month',
@@ -211,44 +218,50 @@ export function TodayHost({
     return () => {
       controller.abort()
     }
-  }, [monthProvider, effectiveTimeZone, bootstrapYearMonth, getNow, monthLoadKey])
+  }, [monthLoad])
 
-  const authorizedLoad = fetchedMonth?.key === monthLoadKey ? fetchedMonth : null
+  const authorizedLoad = fetchedMonth?.load === monthLoad ? fetchedMonth : null
   const currentMonth = authorizedLoad?.result ?? LOADING_TODAY_MONTH
+  const authorizedContext = useMemo(() => deriveTodayPrimaryAction({ currentMonth }).context
+    ?? authorizedLoad?.unpublishedMonthDate ?? null, [currentMonth, authorizedLoad])
 
   const focusMonth = resolveHubContinueFocusMonth(participationSnapshot, shelfSnapshot)
-  const continueLoadKey = focusMonth ? `${focusMonth}:${effectiveTimeZone}:${reloadNonce}` : ''
+  const continueLoad = useMemo<HubContinueLoad | null>(() => {
+    if (!focusMonth || !authorizedLoad) return null
+    // Hub Continue only accepts historical focus. Today already establishes the
+    // current month, including after a corrected bootstrap or a confirmed 404.
+    if (authorizedContext && !isHistoricalPublicationYearMonth(focusMonth, authorizedContext.yearMonth)) {
+      return null
+    }
+    // With no confirmed date, let fresh focus detail establish its own authority.
+    return { focusMonth, monthProvider, catalogProvider, timeZone: effectiveTimeZone }
+  }, [focusMonth, authorizedLoad, authorizedContext, monthProvider, catalogProvider, effectiveTimeZone])
   const [continueGatewayData, setContinueGatewayData] = useState<FetchedHubContinueGatewayData | null>(null)
-  const continueRequestIdRef = useRef(0)
 
   useEffect(() => {
-    if (!focusMonth) {
-      return
-    }
+    if (!continueLoad) return
 
     const controller = new AbortController()
     const { signal } = controller
-    const requestId = ++continueRequestIdRef.current
+    const { focusMonth, monthProvider, catalogProvider, timeZone } = continueLoad
 
     const loadFocus = async () => {
       const [releasedCatalog, monthDetail] = await Promise.all([
         catalogProvider.loadReleasedCatalog({ signal }),
-        monthProvider.loadMonth(focusMonth, { signal, timeZone: effectiveTimeZone }),
+        monthProvider.loadMonth(focusMonth, { signal, timeZone }),
       ])
 
-      if (signal.aborted || requestId !== continueRequestIdRef.current) return
+      if (signal.aborted) return
 
       setContinueGatewayData({
-        key: continueLoadKey,
-        focusMonth,
-        timeZone: effectiveTimeZone,
+        load: continueLoad,
         monthDetailsByYearMonth: new Map([[focusMonth, monthDetail]]),
         releasedCatalog,
       })
     }
 
     void loadFocus().catch(() => {
-      if (!signal.aborted && requestId === continueRequestIdRef.current) {
+      if (!signal.aborted) {
         setContinueGatewayData(null)
       }
     })
@@ -256,18 +269,10 @@ export function TodayHost({
     return () => {
       controller.abort()
     }
-  }, [focusMonth, continueLoadKey, effectiveTimeZone, monthProvider, catalogProvider])
+  }, [continueLoad])
 
   const hubContinueResult = useMemo(() => {
-    if (
-      !focusMonth ||
-      !continueGatewayData ||
-      continueGatewayData.key !== continueLoadKey ||
-      continueGatewayData.focusMonth !== focusMonth ||
-      continueGatewayData.timeZone !== effectiveTimeZone
-    ) {
-      return null
-    }
+    if (!continueGatewayData || continueGatewayData.load !== continueLoad) return null
     const input = createHubContinueAppInput({
       participation: participationSnapshot,
       shelf: shelfSnapshot,
@@ -275,15 +280,13 @@ export function TodayHost({
       releasedCatalog: continueGatewayData.releasedCatalog,
     })
     return input ? deriveHubContinueSuggestion(input) : null
-  }, [focusMonth, continueLoadKey, continueGatewayData, effectiveTimeZone, participationSnapshot, shelfSnapshot])
+  }, [continueLoad, continueGatewayData, participationSnapshot, shelfSnapshot])
 
   const participationData =
     participationSnapshot.status === 'ready' && participationSnapshot.health === 'ok'
       ? participationSnapshot.data
       : null
 
-  const authorizedContext = deriveTodayPrimaryAction({ currentMonth }).context
-    ?? authorizedLoad?.unpublishedMonthDate ?? null
   const priorMonthSuggestion = usePriorMonthContinue(
     authorizedContext,
     participationSnapshot,
