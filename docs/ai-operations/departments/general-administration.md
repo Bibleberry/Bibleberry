@@ -104,10 +104,9 @@ General Administration may independently:
 
 ### 3.2 Actions Requiring Authorization
 
-Admin may create candidates under the shared [candidate authority and identity rules](../department-responsibilities.md#departments-and-assignment-flow). A candidate Issue is recorded work; under [AI Development Protocol §1A](../../ai-development-protocol.md#1a-owner-authority-and-standing-delegation) a recorded Issue authorizes implementation through the normal Issue/PR/Review path, and Admin may change repository files for its own recorded Issues like any department. Engineering dispatch and priorities belong to Dev, and merging to Review. General Administration needs Aaron's recorded decision before:
+Admin may create candidates under the shared [candidate authority and identity rules](../department-responsibilities.md#departments-and-assignment-flow). A candidate Issue is not implementation authorization. Under [AI Development Protocol §1A](../../ai-development-protocol.md#1a-owner-authority-and-standing-delegation), a dispatched Issue authorizes implementation through the normal Issue/PR/Review path, and Admin may change repository files for its own dispatched Issues like any department. Engineering dispatch and priorities belong to Dev, and merging to Review. General Administration needs Aaron's recorded decision before:
 
-- Establishing or changing permanent organizational policy, or reassigning departmental responsibilities.
-- Any §1A reserved decision: spending, production deployment or data, secrets, repository or Project settings, or new product direction.
+- Any §1A reserved decision, including organizational structure (departments, permanent responsibilities, appointments), spending, production deployment or data, secrets, repository or Project settings, and new product direction.
 
 A recommendation is not an authorization.
 

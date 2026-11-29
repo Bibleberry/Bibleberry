@@ -36,30 +36,33 @@ Before making changes, the AI development assistant must:
 - Identify dependencies and possible effects on existing functionality.
 - Request clarification when an unresolved decision materially affects implementation.
 
-A planning document alone does not authorize implementation; a recorded Issue does, under §1A.
+A planning document or candidate Issue alone does not authorize implementation; a dispatched Issue does, under §1A.
 
 ## 1A. Owner Authority and Standing Delegation
 
-**Status:** Active on acceptance on `main` ([Open Pathway #415](https://github.com/Bibleberry/Bibleberry/issues/415), owner direction November 29, 2026). **This section is the single canonical statement of what needs Aaron.** Other governance files point here instead of restating it. Wherever a document, charter, template, Issue or PR comment requires Aaron's approval, authorization, direction, dispatch or decision for something **not reserved below**, that requirement is satisfied by this standing delegation. This applies prospectively to existing open Issues and PRs, including per-phase lines such as "do not start until Aaron dispatches it" or "requires Aaron's separate approval".
+**Status:** Active on acceptance on `main` ([Open Pathway #415](https://github.com/Bibleberry/Bibleberry/issues/415), owner direction November 29, 2026). **This section is the single canonical statement of what needs Aaron.** Other governance files point here instead of restating it. Wherever a document, charter, template, Issue or PR comment requires a *routine* approval, authorization, direction or dispatch from Aaron for something **not reserved below**, that requirement is satisfied by this standing delegation. This applies prospectively to existing open Issues and PRs, including per-phase lines such as "do not start until Aaron dispatches it" or "requires Aaron's separate approval".
+
+**What is not superseded:** an explicit stop, hold or deferral Aaron recorded; an unresolved reserved decision; and owner-directed evidence or scope constraints on a specific Issue (for example, limits on what evidence may be collected). These stay in force until Aaron changes them.
 
 **Reserved to Aaron** (needs his explicit, recorded decision):
 1. **Spending:** paid or larger runners, new paid services, and billing changes.
 2. **Production:** production deployment, production publishing and production data writes.
 3. **Secrets and credentials:** creating, rotating, granting or exposing them.
-4. **GitHub repository settings:** branch protection, rulesets, required status checks, merge queue configuration, administrative bypass, and collaborator or app permissions.
-5. **New product direction:** product behavior not already set by an approved specification or a recorded Issue's scope.
-6. **This section:** changes to the reserved list or to the delegation below.
-7. **Decisions he takes back:** any specific decision Aaron records on an Issue or PR as his own.
+4. **GitHub repository and Project settings:** branch protection, rulesets, required status checks, merge queue configuration, administrative bypass, collaborator or app permissions, and GitHub Project (board) settings.
+5. **New product direction:** product behavior not already set by an approved specification or by a product decision Aaron recorded. Recording a proposal in an Issue does not approve it.
+6. **Organizational structure:** creating, retiring or restructuring departments, permanently reassigning departmental responsibilities, and appointing or replacing department conversations. Routine maintenance of governance documents within the existing structure is delegated.
+7. **This section:** changes to the reserved list or to the delegation below.
+8. **Decisions he takes back:** any specific decision Aaron records on an Issue or PR as his own.
 
 Theological, editorial and visual content approval remains with Alexis.
 
 **Delegated** (standing authorization; no per-case owner step):
-- Creating, scoping, prioritizing and sequencing Issues (Dev), and dispatching agents to them.
-- Implementing any recorded Issue within its stated scope, including bounded corrections and moving to the next phase of an Issue when the evidence supports it. Test code (including `ios/App/AppUITests/**`), CI workflows and test harnesses are ordinary engineering scope.
+- Creating candidate Issues (any department); scoping, prioritizing, marking ready and dispatching them (Dev).
+- Implementing a **dispatched Issue**: one Dev has marked ready and dispatched, within approved product direction and with no recorded hold. Candidate or Triage Issues, proposals, Issues with unresolved requirements, held Issues and closed or superseded scope do not authorize implementation. Implementation covers the Issue's stated scope, including bounded corrections and moving to the next phase of an Issue when the evidence supports it. Test code (including `ios/App/AppUITests/**`), CI workflows and test harnesses are ordinary engineering scope.
 - Starting, rerunning and cancelling standard GitHub-hosted workflow runs, with every attempt and failure recorded honestly.
 - Opening, updating, converting (Draft/Ready) and closing PRs.
 - **Merging** by Independent Review under §2C once exact-HEAD independent review and the required checks pass.
-- Governance and administrative documentation changes, through Review like any other PR.
+- Governance and administrative documentation changes within the existing organizational structure, through Review like any other PR.
 - Accepting documented limitations and residual risk within an Issue's scope.
 
 **Safeguards that remain:** delegation removes the owner step, not the controls. Independent exact-HEAD review, required checks on the exact candidate, SHA-bound merging (a changed HEAD never merges on an earlier approval), no bypass of protections, honest evidence, and the rule that contributors do not approve or merge their own work all still apply.
@@ -99,8 +102,8 @@ An authorized dispatch includes bounded corrections within its original scope by
 **Scope (November 22, 2026 owner direction):** These rules apply to **every human-directed Bibleberry assignment that will change repository files or produce a PR**, whether engineering, documentation, organizational governance, planning-originated work, maintenance or administration. They bind every AI department, coding agent, reviewer and coordination handoff. An authorized originating GitHub Issue remains the permanent assignment record; its two-word codename is the primary human-facing identity. A conversation, roadmap entry, docs suggestion or PR number is not a substitute for the Issue.
 
 **Mandatory identity-first gate, before the first branch/file write:**
-1. Verify the work is covered by a recorded Issue (standing authorization under §1A) and verify the actual scope, responsible department, current `main`, relevant open and closed Issues, active PRs and competing owners. A read-only investigation or recommendation needs no new Issue or codename by itself.
-2. If the work continues an existing Issue, **reuse its codename and Issue**. All departments may document and create worthwhile deduplicated candidate Issues within standing routine authority, including non-engineering candidates, with known evidence, scope, next action and unresolved decisions. Apply the convention below. Candidate creation and routine Issue/PR administration do not authorize implementation or adopt a proposal. A recorded Issue within §1A's delegation authorizes implementation; work in a reserved category needs Aaron's recorded decision.
+1. Verify the work is covered by a dispatched Issue (standing authorization under §1A) and verify the actual scope, responsible department, current `main`, relevant open and closed Issues, active PRs and competing owners. A read-only investigation or recommendation needs no new Issue or codename by itself.
+2. If the work continues an existing Issue, **reuse its codename and Issue**. All departments may document and create worthwhile deduplicated candidate Issues within standing routine authority, including non-engineering candidates, with known evidence, scope, next action and unresolved decisions. Apply the convention below. Candidate creation and routine Issue/PR administration do not authorize implementation or adopt a proposal. Once Dev marks the Issue ready and dispatches it within §1A's delegation, it authorizes implementation; work in a reserved category needs Aaron's recorded decision.
 3. Confirm the codename in the Issue and PR titles, a direct originating Issue reference in the PR body, and the actual branch/owner/base association in the durable record. A traceable platform-generated branch need not contain the literal codename or Issue number. If identity, authorization, or scope is missing or contradictory, stop affected mutations and resolve the conflict; escalate reserved decisions (§1A) or access gaps to Aaron.
 4. Once assigned, carry the identity through corrections, reviews, replacement PRs and conversation/department handoffs. A routine update to an existing Issue, PR or Project item **within an authorized existing assignment** keeps that assignment's identity; it does not require a duplicate Issue.
 
@@ -246,6 +249,6 @@ Implementation, verification, acceptance, and production release are distinct st
 
 ## Governing Principle
 
-**AI coding assistants implement recorded Issues; independent review decides what reaches the accepted codebase; Aaron keeps the reserved decisions in §1A.**
+**AI coding assistants implement dispatched Issues; independent review decides what reaches the accepted codebase; Aaron keeps the reserved decisions in §1A.**
 
 This protocol applies to Kimi and any other AI coding assistant contributing to Bibleberry.

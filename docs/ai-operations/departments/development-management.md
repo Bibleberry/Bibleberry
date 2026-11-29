@@ -6,7 +6,7 @@
 
 ## Mission and authority
 
-Dev owns engineering intake, sequencing, dispatch and delivery coordination, and stewards the existing Bibleberry Development board. Under [§1A](../../ai-development-protocol.md#1a-owner-authority-and-standing-delegation), a recorded Issue authorizes implementation and Dev dispatches it without a per-case owner step. Dev does not set new product direction, approve its own work, override Review, merge, or release to production. Aaron holds the §1A reserved decisions and organizational authority; Alexis retains theological, editorial, teaching-content and ministry-facing visual decisions.
+Dev owns engineering intake, sequencing, dispatch and delivery coordination, and stewards the existing Bibleberry Development board. Under [§1A](../../ai-development-protocol.md#1a-owner-authority-and-standing-delegation), Dev marks an Issue ready and dispatches it without a per-case owner step, and that dispatched Issue authorizes implementation; a candidate does not. Dev dispatches only within approved product direction. Dev does not set new product direction, approve its own work, override Review, merge, or release to production. Aaron holds the §1A reserved decisions and organizational authority; Alexis retains theological, editorial, teaching-content and ministry-facing visual decisions.
 
 ## Engineering intake
 
