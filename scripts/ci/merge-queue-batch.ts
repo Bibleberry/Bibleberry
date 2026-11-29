@@ -574,7 +574,7 @@ export function createGitHubClient(token: string, readToken?: string): GitHubBat
       owner,
       repo,
       runId,
-      environmentName,
+      _environmentName,
       authorizedOwners,
       expectations,
     ): Promise<ApprovalVerificationResult> {
@@ -595,7 +595,9 @@ export function createGitHubClient(token: string, readToken?: string): GitHubBat
         path?: string;
         event?: string;
         head_branch?: string;
+        run_attempt?: number;
         actor?: { login?: string };
+        triggering_actor?: { login?: string };
         repository?: { full_name?: string };
       };
 
@@ -603,6 +605,8 @@ export function createGitHubClient(token: string, readToken?: string): GitHubBat
       const event = runMeta.event ?? '';
       const headBranch = runMeta.head_branch ?? '';
       const actor = runMeta.actor?.login ?? '';
+      const triggeringActor = runMeta.triggering_actor?.login;
+      const runAttempt = runMeta.run_attempt;
       const repoFullName = runMeta.repository?.full_name ?? '';
 
       if (repoFullName && repoFullName.toLowerCase() !== `${owner}/${repo}`.toLowerCase()) {
@@ -635,37 +639,23 @@ export function createGitHubClient(token: string, readToken?: string): GitHubBat
           reason: `Workflow run ${runId} actor "${actor || 'unknown'}" is not in authorized owners [${authorizedOwners.join(', ')}].`,
         };
       }
-
-      // 2. Verify environment approval on `merge-queue-approval` by authorized owner.
-      const approvalsUrl = `${GITHUB_API_BASE}/repos/${owner}/${repo}/actions/runs/${encodeURIComponent(runId)}/approvals`;
-      const response = await fetch(approvalsUrl, { method: 'GET', headers: approvalHeaders });
-      if (!response.ok) {
-        const body = await response.text();
+      if (triggeringActor !== undefined && !allowedLogins.has(triggeringActor.toLowerCase())) {
         return {
           ok: false,
-          reason: `Unable to verify ${environmentName} approval for run ${runId} (HTTP ${response.status}): ${body}`,
+          reason: `Workflow run ${runId} triggering_actor "${triggeringActor || 'unknown'}" is not in authorized owners [${authorizedOwners.join(', ')}].`,
+        };
+      }
+      if (typeof runAttempt === 'number' && runAttempt !== 1) {
+        return {
+          ok: false,
+          reason: `Workflow run ${runId} is rerun attempt ${runAttempt}; reruns are rejected (must be initial attempt 1).`,
         };
       }
 
-      const approvals = (await response.json()) as WorkflowRunApproval[];
-      const match = approvals.find((entry) => {
-        const isApproved = entry.state === 'approved';
-        const hasEnv = Boolean(entry.environments?.some((env) => env.name === environmentName));
-        const login = entry.user?.login?.toLowerCase() ?? '';
-        return isApproved && hasEnv && allowedLogins.has(login);
-      });
-
-      if (!match) {
-        return {
-          ok: false,
-          reason: `Run ${runId} has no recorded "${environmentName}" approval from authorized owner(s) [${authorizedOwners.join(', ')}]. Ensure environment "${environmentName}" exists with Required Reviewers configured.`,
-        };
-      }
-
-      // 3. When verifying a batch `start` run, confirm the `approve-start` job succeeded
-      //    (prevents replaying an approved `abort` or `reconcile` run as a batch start).
-      let hasStartApprovalJob: boolean | undefined;
-      if (expectations?.expectedStartApprovalJobName) {
+      // 2. Verify action-specific job execution (prevents replaying dry-run, status,
+      //    reconcile, or abort runs as batch start authorization, or vice versa).
+      let hasExpectedJob: boolean | undefined;
+      if (expectations?.expectedJobName || expectations?.expectedPreflightJobName) {
         const jobsUrl = `${GITHUB_API_BASE}/repos/${owner}/${repo}/actions/runs/${encodeURIComponent(runId)}/jobs?per_page=100`;
         const jobsResponse = await fetch(jobsUrl, { method: 'GET', headers: approvalHeaders });
         if (!jobsResponse.ok) {
@@ -676,28 +666,54 @@ export function createGitHubClient(token: string, readToken?: string): GitHubBat
           };
         }
         const jobsData = (await jobsResponse.json()) as {
-          jobs?: Array<{ name?: string; conclusion?: string | null }>;
+          jobs?: Array<{ name?: string; status?: string | null; conclusion?: string | null }>;
         };
-        const startJob = (jobsData.jobs ?? []).find(
-          (j) => j.name === expectations.expectedStartApprovalJobName && j.conclusion === 'success',
-        );
-        hasStartApprovalJob = Boolean(startJob);
-        if (!startJob) {
-          return {
-            ok: false,
-            reason: `Workflow run ${runId} did not complete "${expectations.expectedStartApprovalJobName}" (cannot treat an unrelated or non-start run as a batch start authorization).`,
-          };
+        const jobs = jobsData.jobs ?? [];
+
+        if (expectations.expectedPreflightJobName) {
+          const preflightJob = jobs.find(
+            (j) => j.name === expectations.expectedPreflightJobName && j.conclusion === 'success',
+          );
+          if (!preflightJob) {
+            return {
+              ok: false,
+              reason: `Workflow run ${runId} did not complete "${expectations.expectedPreflightJobName}" with success.`,
+            };
+          }
+        }
+
+        if (expectations.expectedJobName) {
+          const targetJob = jobs.find((j) => j.name === expectations.expectedJobName);
+          const isValid = Boolean(
+            targetJob &&
+              (targetJob.conclusion === 'success' ||
+                (expectations.allowInProgressJob &&
+                  targetJob.status === 'in_progress' &&
+                  !targetJob.conclusion) ||
+                (expectations.allowInterruptedJob &&
+                  targetJob.status === 'completed' &&
+                  (targetJob.conclusion === 'failure' ||
+                    targetJob.conclusion === 'cancelled' ||
+                    targetJob.conclusion === 'timed_out'))),
+          );
+          hasExpectedJob = isValid;
+          if (!isValid) {
+            return {
+              ok: false,
+              reason: `Workflow run ${runId} did not execute "${expectations.expectedJobName}" (cannot treat an unrelated, skipped, or non-matching action run as authorization).`,
+            };
+          }
         }
       }
 
       return {
         ok: true,
-        approvedBy: match.user?.login,
+        approvedBy: actor,
         workflowPath,
         event,
         headBranch,
         actor,
-        hasStartApprovalJob,
+        hasExpectedJob,
       };
     },
 

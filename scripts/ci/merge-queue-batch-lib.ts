@@ -21,10 +21,12 @@ export const DEFAULT_AUTHORIZED_NATIVE_REVIEWERS: string[] = [];
  * top-level structure + digest immutability checks.
  */
 export const DEFAULT_TRUSTED_COMMENT_POSTERS = ['ContraPhilosophy'];
-export const APPROVAL_ENVIRONMENT_NAME = 'merge-queue-approval';
 export const RUNTIME_ENVIRONMENT_NAME = 'copper-turnstile-runtime';
 export const COORDINATOR_WORKFLOW_PATH = '.github/workflows/merge-queue-batch.yml';
-export const START_APPROVAL_JOB_NAME = 'Owner approval gate for batch start';
+export const PREFLIGHT_JOB_NAME = 'Preflight batch entries (read-only)';
+export const START_JOB_NAME = 'Authorize and start direct-merge batch';
+export const RECONCILE_JOB_NAME = 'Reconcile interrupted batch state';
+export const ABORT_JOB_NAME = 'Cancel active or held batch';
 export const AUTH_MANIFEST_ARTIFACT_PREFIX = 'copper-turnstile-auth-manifest';
 export const DEFAULT_MERGE_METHOD: MergeMethod = 'squash';
 export const DEFAULT_INTEGRATION_POLICY: IntegrationPolicy = 'integration-only';
@@ -339,7 +341,10 @@ export interface WorkflowApprovalExpectations {
   expectedWorkflowPath?: string;
   expectedEvent?: string;
   expectedHeadBranch?: string;
-  expectedStartApprovalJobName?: string;
+  expectedJobName?: string;
+  expectedPreflightJobName?: string;
+  allowInProgressJob?: boolean;
+  allowInterruptedJob?: boolean;
 }
 
 export interface ApprovalVerificationResult {
@@ -350,7 +355,7 @@ export interface ApprovalVerificationResult {
   event?: string;
   headBranch?: string;
   actor?: string;
-  hasStartApprovalJob?: boolean;
+  hasExpectedJob?: boolean;
 }
 
 export interface GitHubBatchClient {
@@ -2027,7 +2032,7 @@ async function verifyOwnerAuthorization(
       options.owner,
       options.repo,
       options.workflowRunId,
-      APPROVAL_ENVIRONMENT_NAME,
+      RUNTIME_ENVIRONMENT_NAME,
       authorizedOwners,
       {
         expectedWorkflowPath: COORDINATOR_WORKFLOW_PATH,
@@ -2039,10 +2044,10 @@ async function verifyOwnerAuthorization(
     if (!approval.ok) {
       return {
         ok: false,
-        reason: approval.reason ?? `Missing verified ${APPROVAL_ENVIRONMENT_NAME} owner approval.`,
+        reason: approval.reason ?? `Missing verified owner-authenticated workflow_dispatch authorization.`,
       };
     }
-    return { ok: true, approvedBy: approval.approvedBy };
+    return { ok: true, approvedBy: approval.approvedBy ?? options.actor };
   }
 
   return { ok: true, approvedBy: options.actor };
@@ -2210,7 +2215,9 @@ export async function prepareAuthorizedManifest(
       workflowRunId,
       authorizedOwners,
       expectations: {
-        expectedStartApprovalJobName: START_APPROVAL_JOB_NAME,
+        expectedJobName: START_JOB_NAME,
+        expectedPreflightJobName: PREFLIGHT_JOB_NAME,
+        allowInProgressJob: true,
       },
     });
     if (!auth.ok) {
@@ -2459,6 +2466,7 @@ async function verifyPersistedBatchAuthority(
     authorizedOwners: string[];
     requireWorkflowApprovalRecord?: boolean;
     isOriginatingStartRun?: boolean;
+    allowInterruptedJob?: boolean;
     authorizedManifest?: AuthorizedBatchManifest;
   },
 ): Promise<{ ok: boolean; reason?: string; manifest?: AuthorizedBatchManifest }> {
@@ -2468,6 +2476,7 @@ async function verifyPersistedBatchAuthority(
     authorizedOwners,
     requireWorkflowApprovalRecord = false,
     isOriginatingStartRun = false,
+    allowInterruptedJob = false,
     authorizedManifest,
   } = options;
   const allowed = new Set(authorizedOwners.map((u) => u.toLowerCase()));
@@ -2545,13 +2554,16 @@ async function verifyPersistedBatchAuthority(
       owner,
       repo,
       state.workflowRunId,
-      APPROVAL_ENVIRONMENT_NAME,
+      RUNTIME_ENVIRONMENT_NAME,
       authorizedOwners,
       {
         expectedWorkflowPath: COORDINATOR_WORKFLOW_PATH,
         expectedEvent: 'workflow_dispatch',
         expectedHeadBranch: 'main',
-        expectedStartApprovalJobName: START_APPROVAL_JOB_NAME,
+        expectedJobName: START_JOB_NAME,
+        expectedPreflightJobName: PREFLIGHT_JOB_NAME,
+        allowInProgressJob: isOriginatingStartRun,
+        allowInterruptedJob,
       },
     );
     if (!approval.ok) {
@@ -2702,6 +2714,7 @@ async function driveBatchProgress(
   const {
     owner,
     repo,
+    fromReconcile = false,
     isOriginatingStartRun = false,
     authorizedManifest,
     requiredChecks = DEFAULT_REQUIRED_CHECKS,
@@ -2724,6 +2737,7 @@ async function driveBatchProgress(
     authorizedOwners,
     requireWorkflowApprovalRecord,
     isOriginatingStartRun,
+    allowInterruptedJob: fromReconcile,
     authorizedManifest,
   });
   if (!authority.ok) {
@@ -3697,7 +3711,9 @@ export async function startBatch(
       workflowRunId,
       authorizedOwners,
       expectations: {
-        expectedStartApprovalJobName: START_APPROVAL_JOB_NAME,
+        expectedJobName: START_JOB_NAME,
+        expectedPreflightJobName: PREFLIGHT_JOB_NAME,
+        allowInProgressJob: true,
       },
     });
     if (!auth.ok) {
@@ -4174,6 +4190,10 @@ export async function reconcileBatch(
       actor: requireApproval.actor,
       workflowRunId: requireApproval.workflowRunId,
       authorizedOwners,
+      expectations: {
+        expectedJobName: RECONCILE_JOB_NAME,
+        allowInProgressJob: true,
+      },
     });
     if (!auth.ok) {
       return {
@@ -4252,6 +4272,10 @@ export async function abortBatch(
     actor,
     workflowRunId,
     authorizedOwners,
+    expectations: {
+      expectedJobName: ABORT_JOB_NAME,
+      allowInProgressJob: true,
+    },
   });
   if (!auth.ok) {
     const current = await client.getBatchState(owner, repo);

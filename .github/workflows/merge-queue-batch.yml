@@ -86,21 +86,10 @@ jobs:
           MERGE_METHOD: ${{ inputs.merge_method || 'squash' }}
         run: node --experimental-strip-types scripts/ci/merge-queue-batch.ts preflight
 
-  approve-start:
-    name: Owner approval gate for batch start
-    needs: [preflight]
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'start' && github.ref == 'refs/heads/main' && github.actor == 'ContraPhilosophy' }}
-    runs-on: ubuntu-24.04
-    environment: merge-queue-approval
-    permissions: {}
-    steps:
-      - name: Record owner approval checkpoint
-        run: echo "Owner approval gate satisfied for workflow run ${GITHUB_RUN_ID}."
-
   authorize-and-start:
     name: Authorize and start direct-merge batch
-    needs: [preflight, approve-start]
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'start' && github.ref == 'refs/heads/main' && github.actor == 'ContraPhilosophy' }}
+    needs: [preflight]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'start' && github.ref == 'refs/heads/main' && github.actor == 'ContraPhilosophy' && github.triggering_actor == 'ContraPhilosophy' && github.run_attempt == 1 }}
     concurrency:
       group: merge-queue-batch-writer
       cancel-in-progress: false
@@ -335,20 +324,9 @@ jobs:
           BATCH_STATE_JSON: ${{ vars.MERGE_QUEUE_BATCH_STATE }}
         run: node --experimental-strip-types scripts/ci/merge-queue-batch.ts status
 
-  approve-reconcile:
-    name: Owner approval gate for manual reconcile
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'reconcile' && github.ref == 'refs/heads/main' && github.actor == 'ContraPhilosophy' }}
-    runs-on: ubuntu-24.04
-    environment: merge-queue-approval
-    permissions: {}
-    steps:
-      - name: Record owner approval checkpoint
-        run: echo "Owner approval gate satisfied for manual reconcile run ${GITHUB_RUN_ID}."
-
   reconcile:
     name: Reconcile interrupted batch state
-    needs: [approve-reconcile]
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'reconcile' && github.ref == 'refs/heads/main' && github.actor == 'ContraPhilosophy' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'reconcile' && github.ref == 'refs/heads/main' && github.actor == 'ContraPhilosophy' && github.triggering_actor == 'ContraPhilosophy' && github.run_attempt == 1 }}
     concurrency:
       group: merge-queue-batch-writer
       cancel-in-progress: false
@@ -396,20 +374,9 @@ jobs:
           MERGE_QUEUE_TOKEN: ${{ secrets.MERGE_QUEUE_TOKEN }}
         run: node --experimental-strip-types scripts/ci/merge-queue-batch.ts reconcile --require-approval
 
-  approve-abort:
-    name: Owner approval gate for batch cancellation
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'abort' && github.ref == 'refs/heads/main' && github.actor == 'ContraPhilosophy' }}
-    runs-on: ubuntu-24.04
-    environment: merge-queue-approval
-    permissions: {}
-    steps:
-      - name: Record owner approval checkpoint
-        run: echo "Owner approval gate satisfied for abort run ${GITHUB_RUN_ID}."
-
   abort:
     name: Cancel active or held batch
-    needs: [approve-abort]
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'abort' && github.ref == 'refs/heads/main' && github.actor == 'ContraPhilosophy' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'abort' && github.ref == 'refs/heads/main' && github.actor == 'ContraPhilosophy' && github.triggering_actor == 'ContraPhilosophy' && github.run_attempt == 1 }}
     concurrency:
       group: merge-queue-batch-writer
       cancel-in-progress: false
