@@ -27,6 +27,7 @@ import {
   RUNTIME_ENVIRONMENT_NAME,
   START_JOB_NAME,
   startBatch,
+  WATCHDOG_RECONCILE_JOB_NAME,
   verifyIntegrationChainFromAuthorizedHead,
   verifyIntegrationUpdateProvenance,
   type ApprovalVerificationResult,
@@ -1028,7 +1029,9 @@ test('extractSingleFileFromZip and createGitHubClient verify owner-dispatched ru
           path: mockRunPath,
           event: mockRunEvent,
           head_branch: mockRunBranch,
+          run_attempt: 1,
           actor: { login: mockRunActor },
+          triggering_actor: { login: mockRunActor },
           repository: { full_name: 'Bibleberry/Bibleberry' },
         }),
         { status: 200 },
@@ -2258,7 +2261,7 @@ test('verifies interrupted start reconciliation, rerun/triggering_actor rejectio
       },
     );
     assert.equal(rerunAttemptFail.ok, false);
-    assert.match(rerunAttemptFail.reason ?? '', /rerun attempt 2/);
+    assert.match(rerunAttemptFail.reason ?? '', /run_attempt was 2/);
 
     mockRunAttempt = 1;
     mockTriggeringActor = 'rogue-maintainer';
@@ -2356,8 +2359,481 @@ test('verifies interrupted start reconciliation, rerun/triggering_actor rejectio
   const recovered = await reconcileBatch(client, {
     owner: 'Bibleberry',
     repo: 'Bibleberry',
+    reconcileRunId: '9003',
     requireWorkflowApprovalRecord: true,
   });
   assert.equal(recovered.action, 'completed');
   assert.equal(client.merges.length, 1);
+});
+
+test('verifyWorkflowApproval rejects omitted/null/malformed required metadata (repository, triggering_actor, run_attempt, actor)', async () => {
+  const originalFetch = globalThis.fetch;
+  let runPayload: Record<string, unknown> = {};
+
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.endsWith('/actions/runs/9100')) {
+      return new Response(JSON.stringify(runPayload), { status: 200 });
+    }
+    if (url.includes('/actions/runs/9100/jobs')) {
+      return new Response(
+        JSON.stringify({
+          jobs: [
+            { name: PREFLIGHT_JOB_NAME, status: 'completed', conclusion: 'success' },
+            { name: START_JOB_NAME, status: 'completed', conclusion: 'success' },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify({ message: 'Not found' }), { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    const gh = createGitHubClient('test-token', 'read-token');
+    const expectations = {
+      expectedWorkflowPath: COORDINATOR_WORKFLOW_PATH,
+      expectedEvent: 'workflow_dispatch',
+      expectedHeadBranch: 'main',
+      expectedJobName: START_JOB_NAME,
+      expectedPreflightJobName: PREFLIGHT_JOB_NAME,
+    };
+
+    const invalidPayloads: Array<{ label: string; payload: Record<string, unknown>; pattern: RegExp }> = [
+      {
+        label: 'omitted repository',
+        payload: {
+          path: COORDINATOR_WORKFLOW_PATH,
+          event: 'workflow_dispatch',
+          head_branch: 'main',
+          run_attempt: 1,
+          actor: { login: 'ContraPhilosophy' },
+          triggering_actor: { login: 'ContraPhilosophy' },
+        },
+        pattern: /repository "missing"/,
+      },
+      {
+        label: 'omitted triggering_actor',
+        payload: {
+          path: COORDINATOR_WORKFLOW_PATH,
+          event: 'workflow_dispatch',
+          head_branch: 'main',
+          run_attempt: 1,
+          actor: { login: 'ContraPhilosophy' },
+          repository: { full_name: 'Bibleberry/Bibleberry' },
+        },
+        pattern: /triggering_actor "missing"/,
+      },
+      {
+        label: 'null triggering_actor',
+        payload: {
+          path: COORDINATOR_WORKFLOW_PATH,
+          event: 'workflow_dispatch',
+          head_branch: 'main',
+          run_attempt: 1,
+          actor: { login: 'ContraPhilosophy' },
+          triggering_actor: null,
+          repository: { full_name: 'Bibleberry/Bibleberry' },
+        },
+        pattern: /triggering_actor "missing"/,
+      },
+      {
+        label: 'omitted run_attempt',
+        payload: {
+          path: COORDINATOR_WORKFLOW_PATH,
+          event: 'workflow_dispatch',
+          head_branch: 'main',
+          actor: { login: 'ContraPhilosophy' },
+          triggering_actor: { login: 'ContraPhilosophy' },
+          repository: { full_name: 'Bibleberry/Bibleberry' },
+        },
+        pattern: /run_attempt was missing/,
+      },
+      {
+        label: 'string run_attempt',
+        payload: {
+          path: COORDINATOR_WORKFLOW_PATH,
+          event: 'workflow_dispatch',
+          head_branch: 'main',
+          run_attempt: '1',
+          actor: { login: 'ContraPhilosophy' },
+          triggering_actor: { login: 'ContraPhilosophy' },
+          repository: { full_name: 'Bibleberry/Bibleberry' },
+        },
+        pattern: /run_attempt was 1/,
+      },
+      {
+        label: 'non-integer run_attempt',
+        payload: {
+          path: COORDINATOR_WORKFLOW_PATH,
+          event: 'workflow_dispatch',
+          head_branch: 'main',
+          run_attempt: 1.5,
+          actor: { login: 'ContraPhilosophy' },
+          triggering_actor: { login: 'ContraPhilosophy' },
+          repository: { full_name: 'Bibleberry/Bibleberry' },
+        },
+        pattern: /run_attempt was 1\.5/,
+      },
+      {
+        label: 'omitted actor',
+        payload: {
+          path: COORDINATOR_WORKFLOW_PATH,
+          event: 'workflow_dispatch',
+          head_branch: 'main',
+          run_attempt: 1,
+          triggering_actor: { login: 'ContraPhilosophy' },
+          repository: { full_name: 'Bibleberry/Bibleberry' },
+        },
+        pattern: /actor "missing"/,
+      },
+    ];
+
+    for (const testCase of invalidPayloads) {
+      runPayload = testCase.payload;
+      const res = await gh.verifyWorkflowApproval!(
+        'Bibleberry',
+        'Bibleberry',
+        '9100',
+        RUNTIME_ENVIRONMENT_NAME,
+        ['ContraPhilosophy'],
+        expectations,
+      );
+      assert.equal(res.ok, false, `Expected ${testCase.label} to fail closed`);
+      assert.match(res.reason ?? '', testCase.pattern, `Unexpected reason for ${testCase.label}`);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('interrupted start -> reconcile -> awaiting_checks -> ordinary checks/advance continuation completes multi-PR batch with live run verification', async () => {
+  const ENTRY_1_MERGED_HEAD = '1212121212121212121212121212121212121212';
+  const ENTRY_2_MERGED_HEAD = '3434343434343434343434343434343434343434';
+  const manifest = buildAuthorizedManifest({
+    owner: 'Bibleberry',
+    repo: 'Bibleberry',
+    workflowRunId: '9201',
+    authorizedBy: 'ContraPhilosophy',
+    mergeMethod: 'squash',
+    integrationPolicy: 'integration-only',
+    entries: [
+      {
+        prNumber: 401,
+        expectedHeadSha: SHA_1,
+        reviewCommentId: COMMENT_ID_1,
+        reviewCommentDigest: computeCommentBodyDigest(makeApprovedReviewComment(401, SHA_1, COMMENT_ID_1).body),
+      },
+      {
+        prNumber: 402,
+        expectedHeadSha: SHA_2,
+        reviewCommentId: COMMENT_ID_2,
+        reviewCommentDigest: computeCommentBodyDigest(makeApprovedReviewComment(402, SHA_2, COMMENT_ID_2).body),
+      },
+    ],
+  });
+  const manifestZip = buildTestZip('copper-turnstile-auth-manifest.json', JSON.stringify(manifest), true);
+
+  const originalFetch = globalThis.fetch;
+  let recoveryRunEvent: 'schedule' | 'workflow_dispatch' = 'schedule';
+  let recoveryRunJobName = WATCHDOG_RECONCILE_JOB_NAME;
+
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.endsWith('/actions/runs/9201')) {
+      return new Response(
+        JSON.stringify({
+          path: COORDINATOR_WORKFLOW_PATH,
+          event: 'workflow_dispatch',
+          head_branch: 'main',
+          run_attempt: 1,
+          actor: { login: 'ContraPhilosophy' },
+          triggering_actor: { login: 'ContraPhilosophy' },
+          repository: { full_name: 'Bibleberry/Bibleberry' },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/actions/runs/9201/jobs')) {
+      return new Response(
+        JSON.stringify({
+          jobs: [
+            { name: PREFLIGHT_JOB_NAME, status: 'completed', conclusion: 'success' },
+            { name: START_JOB_NAME, status: 'completed', conclusion: 'cancelled' },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/actions/runs/9201/artifacts')) {
+      return new Response(
+        JSON.stringify({
+          artifacts: [
+            {
+              id: 9201,
+              name: 'copper-turnstile-auth-manifest-9201',
+              expired: false,
+              archive_download_url: 'https://api.github.com/repos/Bibleberry/Bibleberry/actions/artifacts/9201/zip',
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.endsWith('/actions/artifacts/9201/zip')) {
+      return new Response(Buffer.from(manifestZip), { status: 200 });
+    }
+    if (url.endsWith('/actions/runs/9202')) {
+      return new Response(
+        JSON.stringify({
+          path: COORDINATOR_WORKFLOW_PATH,
+          event: recoveryRunEvent,
+          head_branch: 'main',
+          run_attempt: 1,
+          actor: { login: 'ContraPhilosophy' },
+          triggering_actor: { login: 'ContraPhilosophy' },
+          repository: { full_name: 'Bibleberry/Bibleberry' },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/actions/runs/9202/jobs')) {
+      return new Response(
+        JSON.stringify({
+          jobs: [{ name: recoveryRunJobName, status: 'in_progress', conclusion: null }],
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify({ message: 'Not found' }), { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    const gh = createGitHubClient('test-token', 'read-token');
+    const client = new MockGitHubClient();
+    // Wire actual GitHub API verification semantics into MockGitHubClient!
+    client.verifyWorkflowApproval = gh.verifyWorkflowApproval!;
+    client.getAuthorizedManifest = gh.getAuthorizedManifest!;
+
+    client.mainSha = MAIN_1;
+    setupCleanIntegrationProvenance(client, {
+      prevHeadSha: SHA_1,
+      baseSha: MAIN_1,
+      newHeadSha: ENTRY_1_MERGED_HEAD,
+      mergeBaseSha: MAIN_0,
+      prFiles: [{ filename: 'src/pr401.ts', status: 'modified', sha: 'pr401-blob' }],
+      mainFiles: [{ filename: 'docs/main-only.md', status: 'modified', sha: 'main-blob-1' }],
+    });
+
+    // PR 401 is awaiting CI on ENTRY_1_MERGED_HEAD after originating start run 9201 crashed!
+    const pr401 = makePr(
+      {
+        number: 401,
+        headRefOid: ENTRY_1_MERGED_HEAD,
+        mergeStateStatus: 'BLOCKED',
+        statusCheckRollup: {
+          state: 'PENDING',
+          contexts: {
+            pageInfo: { hasNextPage: false },
+            nodes: [
+              {
+                __typename: 'CheckRun',
+                name: 'Build reader application',
+                status: 'IN_PROGRESS',
+                conclusion: null,
+                headSha: ENTRY_1_MERGED_HEAD,
+              },
+              {
+                __typename: 'CheckRun',
+                name: 'Verify Sanity Studio',
+                status: 'COMPLETED',
+                conclusion: 'SUCCESS',
+                headSha: ENTRY_1_MERGED_HEAD,
+              },
+            ],
+          },
+        },
+      },
+      COMMENT_ID_1,
+    );
+    pr401.issueComments.nodes = [makeApprovedReviewComment(401, SHA_1, COMMENT_ID_1)];
+    client.prs.set(401, pr401);
+
+    const pr402 = makePr({ number: 402, headRefOid: SHA_2, mergeStateStatus: 'BEHIND' }, COMMENT_ID_2);
+    pr402.issueComments.nodes = [makeApprovedReviewComment(402, SHA_2, COMMENT_ID_2)];
+    client.prs.set(402, pr402);
+
+    const checksum = computeStateChecksum({
+      owner: 'Bibleberry',
+      repo: 'Bibleberry',
+      entries: manifest.entries,
+      integrationPolicy: 'integration-only',
+      mergeMethod: 'squash',
+    });
+
+    await client.saveBatchState('Bibleberry', 'Bibleberry', {
+      version: 2,
+      batchId: 'batch-interrupted-9201',
+      revision: 1,
+      status: 'awaiting_checks',
+      owner: 'Bibleberry',
+      repo: 'Bibleberry',
+      authorizedBy: 'ContraPhilosophy',
+      approvedBy: 'ContraPhilosophy',
+      workflowRunId: '9201',
+      mergeMethod: 'squash',
+      integrationPolicy: 'integration-only',
+      maxIntegrationUpdatesPerPr: 2,
+      createdAt: '2026-11-29T15:00:00.000Z',
+      updatedAt: '2026-11-29T15:00:00.000Z',
+      entries: manifest.entries,
+      stateChecksum: checksum,
+      nextIndex: 0,
+      activePrNumber: 401,
+      activeReviewedHeadSha: SHA_1,
+      activeHeadSha: ENTRY_1_MERGED_HEAD,
+      observedMainSha: MAIN_1,
+      awaitingChecksSince: '2026-11-29T15:00:00.000Z',
+      integrationUpdates: [],
+      pendingOperation: null,
+      completedPrNumbers: [],
+      completedMerges: [],
+      nextAction: 'Awaiting checks after interrupted start',
+    });
+
+    // 1. Ordinary checks wakeup BEFORE reconcile fails closed (not yet recovered)!
+    const fixedNow = () => '2026-11-29T15:05:00.000Z';
+    const preReconcileChecks = await handleChecksCompleted(client, {
+      owner: 'Bibleberry',
+      repo: 'Bibleberry',
+      headSha: ENTRY_1_MERGED_HEAD,
+      requireWorkflowApprovalRecord: true,
+      now: fixedNow,
+    });
+    assert.equal(preReconcileChecks.action, 'stopped');
+    assert.match(preReconcileChecks.message, /did not execute "Authorize and start direct-merge batch"/);
+
+    // Restore awaiting_checks state and run legitimate reconcileBatch (run 9202).
+    const stoppedState = (await client.getBatchState('Bibleberry', 'Bibleberry')) as BatchState;
+    await client.saveBatchState('Bibleberry', 'Bibleberry', {
+      ...stoppedState,
+      status: 'awaiting_checks',
+      activePrNumber: 401,
+      activeReviewedHeadSha: SHA_1,
+      activeHeadSha: ENTRY_1_MERGED_HEAD,
+      awaitingChecksSince: '2026-11-29T15:00:00.000Z',
+      stopReason: undefined,
+    });
+
+    const reconciled = await reconcileBatch(client, {
+      owner: 'Bibleberry',
+      repo: 'Bibleberry',
+      reconcileRunId: '9202',
+      requireWorkflowApprovalRecord: true,
+      now: fixedNow,
+    });
+    assert.equal(reconciled.action, 'awaiting_checks');
+    assert.equal((reconciled.state as BatchState).reconcileRecovery?.startRunId, '9201');
+    assert.equal((reconciled.state as BatchState).reconcileRecovery?.reconcileRunId, '9202');
+
+    // 2. Now PR 401's CI finishes and ordinary handleChecksCompleted (`fromReconcile: false`) wakes up!
+    pr401.mergeStateStatus = 'CLEAN';
+    pr401.statusCheckRollup!.state = 'SUCCESS';
+    pr401.statusCheckRollup!.contexts.nodes[0].status = 'COMPLETED';
+    pr401.statusCheckRollup!.contexts.nodes[0].conclusion = 'SUCCESS';
+
+    const afterPr1Checks = await handleChecksCompleted(client, {
+      owner: 'Bibleberry',
+      repo: 'Bibleberry',
+      headSha: ENTRY_1_MERGED_HEAD,
+      requireWorkflowApprovalRecord: true,
+      now: fixedNow,
+    });
+    assert.equal(afterPr1Checks.action, 'updating');
+    assert.equal(client.merges.length, 1);
+    assert.equal(client.merges[0].prNumber, 401);
+    assert.equal(client.updates.length, 1);
+    assert.equal(client.updates[0].prNumber, 402);
+
+    // 3. If reconcileRecovery.reconcileRunId is forged (e.g. an abort run), continuation fails closed!
+    recoveryRunEvent = 'workflow_dispatch';
+    recoveryRunJobName = ABORT_JOB_NAME;
+    const forgedRecoveryChecks = await handleChecksCompleted(client, {
+      owner: 'Bibleberry',
+      repo: 'Bibleberry',
+      requireWorkflowApprovalRecord: true,
+      now: fixedNow,
+    });
+    assert.equal(forgedRecoveryChecks.action, 'stopped');
+    assert.match(forgedRecoveryChecks.message, /failed live reconcile-recovery verification/);
+    void ENTRY_2_MERGED_HEAD;
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('getPullRequest retries transient UNKNOWN mergeability with bounded backoff and still fails closed if unresolved', async () => {
+  const originalFetch = globalThis.fetch;
+  let graphqlCalls = 0;
+  let mergeableSequence: Array<'UNKNOWN' | 'MERGEABLE' | 'CONFLICTING'> = ['UNKNOWN', 'UNKNOWN', 'MERGEABLE'];
+
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.endsWith('/graphql')) {
+      const idx = Math.min(graphqlCalls, mergeableSequence.length - 1);
+      graphqlCalls += 1;
+      const mergeable = mergeableSequence[idx];
+      return new Response(
+        JSON.stringify({
+          data: {
+            repository: {
+              pullRequest: {
+                id: 'PR_kwDO_410',
+                number: 410,
+                url: 'https://github.com/Bibleberry/Bibleberry/pull/410',
+                title: 'PR 410',
+                state: 'OPEN',
+                isDraft: false,
+                baseRefName: 'main',
+                headRefName: 'feat/pr-410',
+                headRefOid: SHA_1,
+                mergeable,
+                mergeStateStatus: mergeable === 'MERGEABLE' ? 'CLEAN' : 'UNKNOWN',
+                isInMergeQueue: false,
+                author: { login: 'ContraPhilosophy' },
+                reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+                reviews: { pageInfo: { hasNextPage: false }, nodes: [] },
+                statusCheckRollup: { state: 'SUCCESS', contexts: { pageInfo: { hasNextPage: false }, nodes: [] } },
+              },
+            },
+          },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/issues/410/comments')) {
+      return new Response(JSON.stringify([]), { status: 200 });
+    }
+    return new Response(JSON.stringify([]), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const gh = createGitHubClient('test-token', 'read-token', {
+      unknownMergeableRetryDelaysMs: [0, 0, 0],
+    });
+
+    // Transient UNKNOWN -> MERGEABLE resolves within 3 retries.
+    const resolved = await gh.getPullRequest('Bibleberry', 'Bibleberry', 410);
+    assert.equal(resolved?.mergeable, 'MERGEABLE');
+    assert.equal(graphqlCalls, 3);
+
+    // Persistent UNKNOWN remains UNKNOWN after bounded retries (preflight still fails closed).
+    graphqlCalls = 0;
+    mergeableSequence = ['UNKNOWN', 'UNKNOWN', 'UNKNOWN', 'UNKNOWN'];
+    const unresolved = await gh.getPullRequest('Bibleberry', 'Bibleberry', 410);
+    assert.equal(unresolved?.mergeable, 'UNKNOWN');
+    assert.equal(graphqlCalls, 4);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

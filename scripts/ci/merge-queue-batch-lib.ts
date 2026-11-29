@@ -26,6 +26,7 @@ export const COORDINATOR_WORKFLOW_PATH = '.github/workflows/merge-queue-batch.ym
 export const PREFLIGHT_JOB_NAME = 'Preflight batch entries (read-only)';
 export const START_JOB_NAME = 'Authorize and start direct-merge batch';
 export const RECONCILE_JOB_NAME = 'Reconcile interrupted batch state';
+export const WATCHDOG_RECONCILE_JOB_NAME = 'Watchdog recovery reconciliation for active batch';
 export const ABORT_JOB_NAME = 'Cancel active or held batch';
 export const AUTH_MANIFEST_ARTIFACT_PREFIX = 'copper-turnstile-auth-manifest';
 export const DEFAULT_MERGE_METHOD: MergeMethod = 'squash';
@@ -286,12 +287,19 @@ export interface LegacyBatchStateV1 {
   abortRequestedBy?: string;
   workflowRunId?: string;
   workflowRunUrl?: string;
+  reconcileRecovery?: ReconcileRecoveryRecord;
   entries: BatchEntry[];
   nextIndex: number;
   activePrNumber: number | null;
   activeHeadSha: string | null;
   completedPrNumbers: number[];
   stopReason?: string;
+}
+
+export interface ReconcileRecoveryRecord {
+  startRunId: string;
+  reconcileRunId?: string;
+  recoveredAt: string;
 }
 
 export interface BatchState {
@@ -317,6 +325,7 @@ export interface BatchState {
   abortReason?: string;
   workflowRunId?: string;
   workflowRunUrl?: string;
+  reconcileRecovery?: ReconcileRecoveryRecord;
   entries: BatchEntry[];
   nextIndex: number;
   activePrNumber: number | null;
@@ -340,8 +349,10 @@ export type StoredBatchState = BatchState | LegacyBatchStateV1;
 export interface WorkflowApprovalExpectations {
   expectedWorkflowPath?: string;
   expectedEvent?: string;
+  expectedEvents?: string[];
   expectedHeadBranch?: string;
   expectedJobName?: string;
+  expectedJobNames?: string[];
   expectedPreflightJobName?: string;
   allowInProgressJob?: boolean;
   allowInterruptedJob?: boolean;
@@ -356,6 +367,7 @@ export interface ApprovalVerificationResult {
   headBranch?: string;
   actor?: string;
   hasExpectedJob?: boolean;
+  interrupted?: boolean;
 }
 
 export interface GitHubBatchClient {
@@ -2076,6 +2088,7 @@ export interface StartBatchOptions extends RuntimePolicyOptions {
   integrationPolicy?: IntegrationPolicy;
   workflowRunId?: string;
   workflowRunUrl?: string;
+  reconcileRecovery?: ReconcileRecoveryRecord;
   authorizedManifest?: AuthorizedBatchManifest;
 }
 
@@ -2467,9 +2480,16 @@ async function verifyPersistedBatchAuthority(
     requireWorkflowApprovalRecord?: boolean;
     isOriginatingStartRun?: boolean;
     allowInterruptedJob?: boolean;
+    reconcileRunId?: string;
+    now?: () => string;
     authorizedManifest?: AuthorizedBatchManifest;
   },
-): Promise<{ ok: boolean; reason?: string; manifest?: AuthorizedBatchManifest }> {
+): Promise<{
+  ok: boolean;
+  reason?: string;
+  manifest?: AuthorizedBatchManifest;
+  reconcileRecovery?: ReconcileRecoveryRecord;
+}> {
   const {
     owner,
     repo,
@@ -2477,6 +2497,8 @@ async function verifyPersistedBatchAuthority(
     requireWorkflowApprovalRecord = false,
     isOriginatingStartRun = false,
     allowInterruptedJob = false,
+    reconcileRunId,
+    now = () => new Date().toISOString(),
     authorizedManifest,
   } = options;
   const allowed = new Set(authorizedOwners.map((u) => u.toLowerCase()));
@@ -2542,6 +2564,7 @@ async function verifyPersistedBatchAuthority(
   }
 
   let verifiedManifest: AuthorizedBatchManifest | undefined;
+  let recordedRecovery: ReconcileRecoveryRecord | undefined;
 
   if (state.workflowRunId) {
     if (!client.verifyWorkflowApproval) {
@@ -2550,6 +2573,33 @@ async function verifyPersistedBatchAuthority(
         reason: `Persisted batch ${state.batchId} requires live run-approval verification for run ${state.workflowRunId}, but verifyWorkflowApproval is unavailable.`,
       };
     }
+    const hasRecoveredInterruptedStart =
+      !isOriginatingStartRun &&
+      state.reconcileRecovery?.startRunId === state.workflowRunId;
+
+    if (hasRecoveredInterruptedStart && !allowInterruptedJob && state.reconcileRecovery?.reconcileRunId) {
+      const recoveryRunAuth = await client.verifyWorkflowApproval(
+        owner,
+        repo,
+        state.reconcileRecovery.reconcileRunId,
+        RUNTIME_ENVIRONMENT_NAME,
+        authorizedOwners,
+        {
+          expectedWorkflowPath: COORDINATOR_WORKFLOW_PATH,
+          expectedEvents: ['workflow_dispatch', 'schedule'],
+          expectedHeadBranch: 'main',
+          expectedJobNames: [RECONCILE_JOB_NAME, WATCHDOG_RECONCILE_JOB_NAME],
+          allowInProgressJob: true,
+        },
+      );
+      if (!recoveryRunAuth.ok) {
+        return {
+          ok: false,
+          reason: `Persisted batch ${state.batchId} failed live reconcile-recovery verification for run ${state.reconcileRecovery.reconcileRunId}: ${recoveryRunAuth.reason}`,
+        };
+      }
+    }
+
     const approval = await client.verifyWorkflowApproval(
       owner,
       repo,
@@ -2563,13 +2613,20 @@ async function verifyPersistedBatchAuthority(
         expectedJobName: START_JOB_NAME,
         expectedPreflightJobName: PREFLIGHT_JOB_NAME,
         allowInProgressJob: isOriginatingStartRun,
-        allowInterruptedJob,
+        allowInterruptedJob: allowInterruptedJob || hasRecoveredInterruptedStart,
       },
     );
     if (!approval.ok) {
       return {
         ok: false,
         reason: `Persisted batch ${state.batchId} failed live owner-approval verification for workflow run ${state.workflowRunId}: ${approval.reason}`,
+      };
+    }
+    if (allowInterruptedJob && approval.interrupted && !hasRecoveredInterruptedStart) {
+      recordedRecovery = {
+        startRunId: state.workflowRunId,
+        reconcileRunId,
+        recoveredAt: now(),
       };
     }
 
@@ -2604,7 +2661,7 @@ async function verifyPersistedBatchAuthority(
     }
   }
 
-  return { ok: true, manifest: verifiedManifest };
+  return { ok: true, manifest: verifiedManifest, reconcileRecovery: recordedRecovery };
 }
 
 async function stopBatchState(
@@ -2707,6 +2764,7 @@ async function driveBatchProgress(
     owner: string;
     repo: string;
     fromReconcile?: boolean;
+    reconcileRunId?: string;
     isOriginatingStartRun?: boolean;
     authorizedManifest?: AuthorizedBatchManifest;
   } & RuntimePolicyOptions,
@@ -2715,6 +2773,7 @@ async function driveBatchProgress(
     owner,
     repo,
     fromReconcile = false,
+    reconcileRunId,
     isOriginatingStartRun = false,
     authorizedManifest,
     requiredChecks = DEFAULT_REQUIRED_CHECKS,
@@ -2738,11 +2797,22 @@ async function driveBatchProgress(
     requireWorkflowApprovalRecord,
     isOriginatingStartRun,
     allowInterruptedJob: fromReconcile,
+    reconcileRunId,
+    now,
     authorizedManifest,
   });
   if (!authority.ok) {
     const stopped = await stopBatchState(client, owner, repo, state, authority.reason!, now);
     return { action: 'stopped', state: stopped, message: stopped.stopReason! };
+  }
+  if (authority.reconcileRecovery) {
+    state = {
+      ...state,
+      revision: state.revision + 1,
+      updatedAt: now(),
+      reconcileRecovery: authority.reconcileRecovery,
+    };
+    await client.saveBatchState(owner, repo, state);
   }
   const authoritativeEntries: BatchEntry[] = authority.manifest ? authority.manifest.entries : state.entries;
 
@@ -4175,13 +4245,14 @@ export async function reconcileBatch(
   options: {
     owner: string;
     repo: string;
+    reconcileRunId?: string;
     requireApproval?: {
       actor: string;
       workflowRunId?: string;
     };
   } & RuntimePolicyOptions,
 ): Promise<AdvanceOutcome> {
-  const { owner, repo, requireApproval, authorizedOwners = DEFAULT_AUTHORIZED_OWNERS } = options;
+  const { owner, repo, reconcileRunId, requireApproval, authorizedOwners = DEFAULT_AUTHORIZED_OWNERS } = options;
 
   if (requireApproval) {
     const auth = await verifyOwnerAuthorization(client, {
@@ -4230,7 +4301,11 @@ export async function reconcileBatch(
     };
   }
 
-  return driveBatchProgress(client, state, { ...options, fromReconcile: true });
+  return driveBatchProgress(client, state, {
+    ...options,
+    fromReconcile: true,
+    reconcileRunId: reconcileRunId ?? requireApproval?.workflowRunId,
+  });
 }
 
 /**
