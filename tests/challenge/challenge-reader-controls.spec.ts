@@ -324,4 +324,80 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await diagNav.getByRole('button', { name: 'Continue' }).click()
     await expect(diagNav.getByRole('button', { name: 'Complete Challenge' })).toBeVisible()
   })
+
+  test('completion-failure recovery screen is accessible, moves focus to alert heading, styles >=44px controls, and recovers on Retry Finish', async ({
+    page,
+  }) => {
+    await page.goto(`${baseUrl}?onFinish=true`)
+    const nav = page.getByRole('navigation', { name: 'Challenge screen navigation' })
+
+    await nav.getByRole('button', { name: 'Next' }).click()
+    await nav.getByRole('button', { name: 'Next' }).click()
+
+    await page.evaluate(key => {
+      const write = Storage.prototype.setItem
+      Storage.prototype.setItem = function (name, value) {
+        if (name === key && Object.keys(JSON.parse(value).data.completedChallenges).length) {
+          throw new DOMException('Test storage full', 'QuotaExceededError')
+        }
+        write.call(this, name, value)
+      }
+      window.addEventListener('storage-recovered', () => { Storage.prototype.setItem = write }, { once: true })
+    }, STORAGE_KEY)
+
+    await nav.getByRole('button', { name: 'Finish' }).click()
+
+    const alertPanel = page.getByRole('alert')
+    await expect(alertPanel).toBeVisible()
+    await expect(alertPanel).toBeFocused()
+    await expect(alertPanel.getByRole('heading', { level: 1, name: 'Unable to save completion.' })).toBeVisible()
+
+    const retryBtn = alertPanel.getByRole('button', { name: 'Retry Finish' })
+    const returnBtn = alertPanel.getByRole('button', { name: 'Return to Host' })
+    await expect(retryBtn).toBeVisible()
+    await expect(returnBtn).toBeVisible()
+
+    for (const control of [retryBtn, returnBtn]) {
+      const box = await control.boundingBox()
+      expect(box).not.toBeNull()
+      expect(box!.height).toBeGreaterThanOrEqual(44)
+    }
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+    expect(overflow).toBe(false)
+
+    // Keyboard navigation reaches Retry Finish and Return to Host
+    await page.keyboard.press('Tab')
+    await expect(retryBtn).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(returnBtn).toBeFocused()
+
+    // Recover storage and retry via keyboard
+    await page.evaluate(() => window.dispatchEvent(new Event('storage-recovered')))
+    await retryBtn.focus()
+    await page.keyboard.press('Enter')
+
+    await expect(page.getByTestId('host-returned-surface')).toBeVisible()
+    await expect(page.getByTestId('telemetry-counts')).toContainText('Completions dispatched: 1 · Distinct completed: 1 · Status: completed')
+
+    // When onExit is omitted, the recovery screen does not render a dead exit button
+    await page.evaluate(key => localStorage.removeItem(key), STORAGE_KEY)
+    await page.goto(`${baseUrl}?mode=noExit&onFinish=true`)
+    await nav.getByRole('button', { name: 'Next' }).click()
+    await nav.getByRole('button', { name: 'Next' }).click()
+    await page.evaluate(key => {
+      const write = Storage.prototype.setItem
+      Storage.prototype.setItem = function (name, value) {
+        if (name === key && Object.keys(JSON.parse(value).data.completedChallenges).length) {
+          throw new DOMException('Test storage full', 'QuotaExceededError')
+        }
+        write.call(this, name, value)
+      }
+    }, STORAGE_KEY)
+    await nav.getByRole('button', { name: 'Finish' }).click()
+    const noExitAlert = page.getByRole('alert')
+    await expect(noExitAlert).toBeVisible()
+    await expect(noExitAlert.getByRole('button', { name: 'Retry Finish' })).toBeVisible()
+    await expect(noExitAlert.getByRole('button')).toHaveCount(1)
+  })
 })
