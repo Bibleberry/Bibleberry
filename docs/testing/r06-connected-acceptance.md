@@ -1,0 +1,101 @@
+# R06 connected G09 acceptance — Full M1 evidence matrix (Saffron Pavilion, Issue #328)
+
+**Assignment:** Saffron Pavilion, [Issue #328](https://github.com/Bibleberry/Bibleberry/issues/328) (WP-09b in the [R06 audit](../project/r06-production-implementation-audit.md)). The assignment record is on the Issue.
+**Base:** verified `main` `ebb08449323a5a4e679b069729d075851c998ae6`. The exact tested head, commands and hosted CI runs are recorded in the Saffron Pavilion pull request and its evidence comments, because a document cannot name its own commit.
+**Recommendation:** **HOLD.** The reasons and the conditions for PASS are in §7.
+
+## 1. What this proves and what it does not
+
+Proves, on one commit:
+
+- The merged R06 implementations work **together** in one guest browser profile. That profile starts empty and carries its own state through J1 → J7 and a real November → December rollover. Most other R06 specs seed storage for one journey at a time.
+- The journeys pass on a **production build**, not only on the Vite dev server. The new spec builds the R06 bundle with the staging release profile's exact flags (`scripts/release/r06-staging-profile.mjs`), the same fail-closed module substitutions as `scripts/release/r06-client-build.mjs`, and the release module audit. It also builds the ordinary flag-off bundle. Setting `R06_G09_ARTIFACT_DIR` runs the same spec against the `dist/` of a verified `r06-preflight` artifact.
+- The release and integrity negatives, persistence, failure recovery, keyboard use, 320/375px, 200% text and reduced motion hold on that production bundle.
+
+Does not prove:
+
+- **Live services.** All gateway responses are **synthetic, gateway-shaped fixtures** served by Playwright route handlers (`tests/readerShell/g09-connected/g09Gateway.ts`, reusing the WP-09a builders validated by `tests/readerShell/m1aGatewayFixtures.test.ts`). None of this is Sanity, Cloudflare Worker, Access or staging evidence. That remains M2 (A2/A3/A8/A10).
+- **J8 accounts.** Out of the guest-only scope (#260 A6/A7). Not simulated.
+- **Devices and assistive technology.** No physical iOS or Android device, native cold/warm ingress, real screen reader (VoiceOver, TalkBack, NVDA), or tablet 768/1024 composition check was run. Willow Circuit #37 owns performance.
+- **Visual acceptance.** Glass Atlas #265 hands-on disposition stays with Aaron.
+
+## 2. How to run
+
+| Purpose | Command |
+|---|---|
+| All R06 browser acceptance, including the new G09 spec | `npx playwright test --config tests/readerShell/playwright.config.ts` |
+| Only the connected G09 spec (builds both bundles in about 10 s) | `npx playwright test --config tests/readerShell/playwright.config.ts g09-connected` |
+| The same spec against a verified preflight artifact | `node scripts/release/r06-preflight.mjs build "$SHA" "$OUT"` then `verify`, then `R06_G09_ARTIFACT_DIR="$OUT/dist" npx playwright test --config tests/readerShell/playwright.config.ts g09-connected` |
+
+Hosted CI already runs the first command in **Build reader application → Run R06 reader shell Playwright acceptance suite**. The new spec is registered in `tests/readerShell/playwright.config.ts`, so no workflow, job or check name changed. Running it against the packaged artifact inside **Build and verify R06 release artifact** would need a one-step `ci.yml` change. That is proposed to Dev, not made here (§8).
+
+Clock and data: the device clock is fixed at 2026-11-10 12:00 UTC and the synthetic gateway authorizes 2026-11-15 in `America/New_York`. For the rollover step it moves both to 2026-12-02. Every `https://` request is aborted, and an unmocked `/api/*` request gets a neutral 404.
+
+## 3. G09 journey matrix
+
+**New** = `tests/readerShell/g09-connected/journeys.spec.ts`, on the production bundle. **Existing** = the other R06 specs in `tests/readerShell/`, on the Vite dev server at the same commit. Hosted CI runs both in the same step.
+
+| Journey | New production-bundle coverage | Existing same-commit coverage | Result | Limitations and remaining obligations |
+|---|---|---|---|---|
+| **J1** First use | Continuous journey, steps "J1 ordinary first launch" and "J1 Today → Challenge": 3-screen Introduction → 4-step Tutorial with focus and `aria-current` → Today; Exit keeps the position, reload restores it, Start from Beginning, explicit Finish completes once; the Tutorial awards nothing | `first-use/shell.spec.ts` (9 cases including save failure and delayed writes); `guided-tutorial/shell.spec.ts` (6); `shell.spec.ts` Today→Finish and 3-screen persistence | **Pass** | None for the guest web scope |
+| **J2** External Challenge | "G09 J2 first-use external Challenge…": cold hash link with a forged Month origin opens teaching before Introduction, Tutorial and Month Introduction; Finish goes to Today; reload has no onboarding wall; a cold path link via the SPA fallback works; the next ordinary launch re-offers Introduction → Tutorial; reading data is unchanged | `first-use/shell.spec.ts` J2 warm and cold cases, including warm ingress during an active Introduction and cancelled cold authorization | **Pass** | Native (Capacitor) cold and warm ingress needs device evidence |
+| **J3** Month and preview | Continuous journey "J3 first intentional Month entry" and "J3 later Month entry": one-time Introduction and Welcome; current week focused; Finish returns to the same Month, scroll and focus; progress updates silently; a later entry skips the Introduction; `Read Monthly Introduction` replays without a storage change | `shell.spec.ts` "G09 J3 opens 2098-01 / 2098-03 / 2096-03 preview…" uses the real gateway handler and covers the 28th, Feb 27 and leap year, with Welcome and discoveries withheld until month start and `Skip to Welcome`; Month and Introduction retry | **Pass** | The advance-preview cases run on the dev server only |
+| **J4** Continuity and rollover | Continuous journey "J5/J4 start an Active Focus Challenge…" covers Today's single `Continue Your Study` resuming the saved screen. "J4 rollover on gateway time" covers G03 admitting November beside the kept Active Focus October with the watermark recorded; reading, awards and preferences are byte-identical; exactly one Continue; December reads and finishes | `shell.spec.ts` J4 G02 (once, consumed on presentation, concurrent tabs, completed-focus precedence, failed admission) and J4 G03 (protected Shelf, replacement, retry, corrupt Shelf) | **Pass** | `Review This Month` and the no-saved-position Month fallback run on the dev server or in `tests/hubContinue` only |
+| **J5** Library and Shelf | Continuous journey "J5 Library…": empty Shelf with `Browse All Months` and Foundations; Foundations shows its bounded truthful empty state (one action, no resume); Add to Shelf from the Month → `Kept on Shelf`; Set as Active Focus; reading records unchanged | `month-shelf.spec.ts` (8: shared membership, full-Shelf replacement with Cancel and focus choice, Put Away, stale/unwritable/corrupt Shelf); `historical-catalogue/shell.spec.ts` (4: years, search, cursor retry, focus); `foundations-overview.spec.ts` (4) | **Pass** within owner bounds | Foundations `Resume Reading` and resources are owner-deferred (#22, Nov 27) until Alexis supplies approved content |
+| **J6** Collections and Saved Scripture | Continuous journey "J6 one combined Today announcement…" and "J6 Collections…": one combined 2-Card announcement on Today only; View Discoveries; viewer focus restored; acknowledgement saved; Field Notebook "3 Distinct Challenges Completed"; All Earned Cards; only earned art is ever requested. "G09 J6 Saved Scripture stays independent" covers recent-first records, search, and no effect on Cards or reading | `shell.spec.ts` J6 (announcement batching, opt-out, failed ack and write, broken art, large batch at 375/200%, ineligible batch), Collections preview and New markers | **Partial (HOLD)** | **F3:** Share in the full Card view is not mounted. **F4:** there is no Save Scripture capture in R06 and no Bible-book browser. Search Your Cards, year and month galleries, and the Foundations & Learning and Special Experiences entries are tested in `tests/notebook` (isolated), not on the R06 shell |
+| **J7** More, News, appearance, replay, invitation | Continuous journey "J7 guest invitation…" and "J7 More…": invitation after 3 distinct Finishes yields to the Card announcement; Account & Progress shows 3 and the device-local disclosure; dismissal is permanent; featured News article and Back with focus; View All News; Appearance shows the `Follow Bibleberry Seasons` default with Choose My Colors truthfully unavailable; Introduction and Tutorial replays return to More with **zero storage change** | `more-news/shell.spec.ts` (6); `appearance-settings/shell.spec.ts` (4); `shell.spec.ts` J7 invitation (4) | **Pass** within owner bounds | Palette values and the seasonal schedule are owner-deferred (#22, Nov 27; spec §12.2) |
+| **J8** Accounts | Not run | `tests/accountSync` etc. (local only) | **Not in scope** | Hosted auth and sync for beta (A6/A7) |
+
+## 4. Cross-cutting matrix (production bundle)
+
+| Requirement | Coverage | Result |
+|---|---|---|
+| Unauthorized (unreviewed) content | J2 spec: gateway-shaped body with `adaptationReviewed: false` and a sentinel. The sentinel never appears in the DOM or the navigation session; Return to Today; no credit | Pass |
+| Embargoed content | J2 spec: future slug → neutral 404 → unavailable. Coming Soon slots expose no Challenge button | Pass |
+| Withdrawn content | J2 spec: a Challenge read and completed earlier is withdrawn. The teaching is withheld and the stored completion is kept | Pass |
+| Invalid routes | J2 spec: unknown slug with forged origin; `#/month/2026-99` → Page unavailable | Pass |
+| Reading-position persistence and restoration | Persistence test: reload, Back/Forward and a second tab restore Screen 2 of 3. Journey: Exit and reload resume; Month scroll and focus restored after Finish | Pass |
+| Idempotent Finish and no duplicate Cards | Persistence test: Read Again with a double-click Finish and reload keeps one completion date and one award. Journey: an already-earned discovery is not re-awarded; four completions give two awards | Pass |
+| Storage failure, truthful recovery | Persistence test: a failed completion write claims nothing, Retry Finish saves once. Existing dev-server specs cover onboarding, tutorial, Shelf, announcement-ack, invitation and appearance write failures | Pass, but see **F1** |
+| Keyboard navigation and focus restoration | Accessibility tests: tabs, reader, Foundations Back, Field Notebook Back and Appearance Back by keyboard, with a visible focus indicator. Journey: viewer Escape, announcement, More replays | Pass |
+| 320px and 375px | Accessibility tests: 14 surfaces each have no document or viewport overflow, no clipped controls, and every button at least 44×44 | Pass |
+| 200% text | The same audit with `html { font-size: 200% }` | Pass |
+| Reduced motion | The same audit under `prefers-reduced-motion: reduce`: no transition or animation longer than 0.01 s on any element | Pass |
+| Feature flag off | Legacy test: the ordinary production build opens the legacy `Foundations`/`Archive` shell with no R06 session, Shelf or Month-intro writes and no `/api/months` calls | Pass |
+| No silent gateway failure in the ordinary journey | Journey asserts every gateway call returned 200 and there was no page or console error | Pass |
+
+**Mutation check (local, reverted):** making `selectPendingHubAnnouncementAwards` return nothing failed the journey at J1. Disabling `loadTodayShelfRollover` failed it at the rollover step. The assertions discriminate.
+
+## 5. Results recorded during implementation (local container)
+
+Local Chromium is the container's preinstalled build 1243. The pinned Playwright 1.64.1 expects 1248. Hosted CI installs its own browser. Fonts fall back to system fonts in every environment because the webfont request is aborted.
+
+- Baseline at `ebb0844` before any change: R06 suite **100 passed, 1 failed** (see **F5**). Hosted CI run [46174223881](https://github.com/Bibleberry/Bibleberry/actions/runs/46174223881) on `main` `ebb0844` executed the same step and passed.
+- New spec: **10 tests** (7 passing checks, plus 3 executable records of findings F1, F3 and F4 declared with `test.fail`, which pass only while the gap still exists). They passed on the in-process release-profile build. The first 7 (all present at checkpoint `f53c84f`) also passed against a locally built and verified `r06-preflight` artifact for that commit (artifact SHA-256 `3ac2dd44…1b00`, manifest `dbb7ca78…c438`). That artifact was built with Node 22 rather than the pinned 24.22.1, so it is an interim local rehearsal, not a qualification artifact.
+- Each `test.fail` record was checked with the annotation removed. Each fails at its intended assertion and nowhere earlier.
+
+## 6. Findings (AI Development Protocol §5A)
+
+| ID | Finding | Evidence | Origin | Disposition / next owner |
+|---|---|---|---|---|
+| **F1** | **Completion-failure recovery is not accessible enough for an essential control.** When the completion write fails, `PersistedChallengeHost` replaces the reader with an unstyled `<p role="status">` and two bare buttons. Focus falls to `<body>`. `Retry Finish` measures 89.5×24 px and `Exit` 25.6×24 px, below the 44 px used everywhere else. There is no heading. The behavior is truthful and retryable, and Tab reaches Retry. | `src/participation/PersistedChallengeHost.tsx` lines 173–184. Reproduce: make the participation `setItem` throw on a completion, then Finish. Executable record: "KNOWN DEFECT F1". | Pre-existing (R06 reader integration, #330); not introduced here | **Dev:** bounded correction (styling, focus to the status or heading, 44 px targets). G09 §10.3 lists "inaccessible essential controls" as a hard blocker, so Review should decide whether this blocks M1 |
+| **F2** | **Stale harness.** `guided-tutorial/shell.spec.ts` mocked `/api/months` and `/api/progress/evaluate`, which the gateway does not serve, and called the progress builders with the wrong argument shape. Its tests passed only because none reaches the progress call. | `src/gateway/handler.ts` route table | Harness defect (Radiant Eclipse #372) | **Corrected here** to the real routes; the 6 tests still pass |
+| **F3** | **Approved J6 Share is not integrated.** The spec requires a full-view-only Share with export-time attribution. `EarnedCardShareControl` (R14-9) is a standalone component "for future integration" and is mounted nowhere in `src/`. Watermark wording, logo and placement are owner-deferred (§12.2). | `grep EarnedCardShareControl src` finds only its own module. Executable record: "KNOWN GAP F3". | Unimplemented requirement (R06 audit §4 row "Partial / Not verified") | **Planning/Dev:** integration package. **Aaron:** watermark decision or an explicit M1 deferral |
+| **F4** | **Save Scripture from anywhere is absent in R06.** `SaveScriptureControl` is mounted only in the legacy `App.tsx`, so an R06 guest cannot create Saved Scripture. The R06 Saved Scripture screen offers recent-first listing and search, but not the Bible-book browser the spec lists. | Executable record: "KNOWN GAP F4". "G09 J6 Saved Scripture stays independent" proves the display path with seeded records. | Unimplemented in R06 | **Planning/Dev:** capture integration and book browser, or Aaron's explicit M1 deferral |
+| **F5** | **Font-metric-sensitive assertion (environment observation, not a confirmed defect).** Silent Observatory's "R06 navigation and shared buttons reflow at 320px … 200% text" expects a 2×2 tab grid. With this container's fallback sans font, Collections and More wrap onto separate rows, giving 3 rows of navigation (about 200 of 640 px). The same test passes on the hosted Ubuntu runner. Real devices without the webfont could show the same 3-row layout. | Local failure screenshot; hosted run 46174223881 passed | Undetermined; depends on the font | **Dev/Review:** decide whether to assert font-independent properties, or accept the variation |
+| **F6** | **Announcement batching after a Today-origin Finish (observation, by design).** An award reconciled after Finish has already returned to Today joins the combined announcement on the **next** Today arrival, as the R14-6 controller guarantees. The journey checks this explicitly. | `hubCardAnnouncementModel.ts` guarantees | Designed | None unless Review or Aaron want an immediate combined batch |
+
+## 7. M1 recommendation: **HOLD**
+
+The integrated candidate passes every guest-scope G09 journey and cross-cutting check that the current implementation covers, on a production bundle and in one continuous profile. Full M1 still cannot be declared unconditionally:
+
+1. **J6 approved requirements are unimplemented in R06** (F3 Share; F4 Save Scripture capture and Bible-book browser). Each needs implementation or Aaron's explicit deferral out of M1, as was done for Foundations content and palettes.
+2. **F1** concerns an essential failure-recovery control that G09 §10.3 treats as a potential hard blocker. Review should disposition it.
+3. **Open owner and evidence items:** Glass Atlas #265 visual disposition; Independent Review on the exact PR head; manual screen-reader and physical-device checks (not automatable here); tablet 768/1024.
+
+**Conditions for PASS:** F1 corrected, or accepted by Review and Aaron; F3 and F4 implemented, or explicitly deferred by Aaron; hosted CI green on the exact head, executing (not skipping) the R06 step; Independent Review approval. M2 (live private staging) and J8 remain separate gates. Nothing here supports an M2 or production-readiness claim.
+
+## 8. Proposals for Dev (not made in this assignment)
+
+- In **Build and verify R06 release artifact**, after `verify`, add one step: `R06_G09_ARTIFACT_DIR="$output/dist" npx playwright test --config tests/readerShell/playwright.config.ts g09-connected`. The G09 journeys would then run on the exact CI-built artifact bytes. The step name, job and check names stay unchanged otherwise.
+- Disposition F5 so local and hosted results do not diverge on font metrics.

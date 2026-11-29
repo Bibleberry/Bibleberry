@@ -8,6 +8,8 @@ export default defineConfig({
     'responsiveAccessibility.spec.ts',
     'foundations-overview.spec.ts',
     'guided-tutorial/shell.spec.ts',
+    // Saffron Pavilion (#328): connected G09 J1–J7 on production bundles.
+    'g09-connected/journeys.spec.ts',
   ],
   fullyParallel: false,
   timeout: 60_000,
