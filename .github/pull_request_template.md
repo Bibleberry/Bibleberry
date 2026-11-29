@@ -38,11 +38,11 @@ If none were discovered, state: **No material incidental findings discovered.**
 See [AI Development Protocol §5A](../docs/ai-development-protocol.md#5a-incidental-findings-and-engineering-knowledge-preservation).
 
 ## Review Notes
-Explain anything Aaron should inspect before accepting this pull request.
+Explain anything the reviewer should inspect before accepting this pull request. Note any reserved decision ([§1A](../docs/ai-development-protocol.md#1a-owner-authority-and-standing-delegation)) this PR needs from Aaron, or write None.
 
 ## Final Checklist
 - [ ] No unrelated modifications
 - [ ] No credentials, API secrets, or private keys committed
 - [ ] No unapproved product or editorial changes
 - [ ] Material incidental findings have been preserved in accordance with the AI Development Protocol.
-- [ ] Ready for human review
+- [ ] Ready for independent review
