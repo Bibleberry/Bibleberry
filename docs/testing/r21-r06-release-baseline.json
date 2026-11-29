@@ -1,0 +1,2945 @@
+{
+  "schemaVersion": "r21-r06-release-v1",
+  "scenario": "r06-release",
+  "scopeNotice": "Desktop Chromium mobile-viewport emulation with synthetic gateway fixtures only; not physical Android hardware, Android System WebView, or live CDN/Sanity evidence.",
+  "measuredAt": "2026-11-29T03:10:46.012Z",
+  "gitCommitSha": "5493e983a6b748eb152fb6142326775e1a6c2e23",
+  "gitBranch": "test/issue-37-willow-circuit",
+  "gitDirty": false,
+  "runtime": {
+    "nodeVersion": "v24.22.3",
+    "browserName": "chromium",
+    "browserVersion": "156.0.8078.4"
+  },
+  "host": {
+    "platform": "linux",
+    "arch": "x64",
+    "osRelease": "7.2.15-arch1-1",
+    "cpuModel": "Intel(R) Core(TM) i5-6500 CPU @ 3.20GHz",
+    "logicalCpuCount": 4,
+    "totalMemoryMb": 31986
+  },
+  "fixtureDate": "2026-11-19T17:00:00Z",
+  "timeZone": "America/New_York",
+  "httpCacheEnabled": true,
+  "buildFlags": {
+    "VITE_ENABLE_R06_SHELL": "true",
+    "VITE_ENABLE_RELEASE_GATEWAY_SOURCE": "true",
+    "VITE_RELEASE_GATEWAY_ORIGIN": "",
+    "VITE_GATEWAY_ORIGIN": "",
+    "VITE_ENABLE_DEVELOPER_STUDIO": "false",
+    "VITE_ENABLE_CHALLENGE_PILOT": "false",
+    "VITE_ENABLE_PARTICIPATION_PILOT": "false",
+    "VITE_ENABLE_NATIVE_LIFECYCLE_PROBE": "false"
+  },
+  "runCountPerEnvironment": 3,
+  "productionBuild": {
+    "mode": "production-r06-release",
+    "channel": "r06-staging-guest",
+    "totalDistBytes": 956764,
+    "totalDistGzipBytes": 256579,
+    "totalDistBrotliBytes": 213365,
+    "fileCount": 11,
+    "allFiles": [
+      {
+        "file": "_headers",
+        "bytes": 542,
+        "gzipBytes": 357,
+        "brotliBytes": 279,
+        "sha256": "f71479cdefea465b5b3603283e36c3bca974ee494703f43fb7d6def2bc0dc4fb"
+      },
+      {
+        "file": "assets/R06ReaderShell-ClSYApUz.js",
+        "bytes": 556937,
+        "gzipBytes": 151400,
+        "brotliBytes": 123152,
+        "sha256": "b2ecb1fae69b42656730e7313b3c4a464917313937f699ae8c47345e0998ecc7"
+      },
+      {
+        "file": "assets/R06ReaderShell-DLfa2Gqm.css",
+        "bytes": 145173,
+        "gzipBytes": 22092,
+        "brotliBytes": 18372,
+        "sha256": "3bfd5afc7f872909c8f502c712d0ac92cf8f8819bfb56344cc11c13ff5b3b889"
+      },
+      {
+        "file": "assets/index-76gPYUVQ.js",
+        "bytes": 240600,
+        "gzipBytes": 77700,
+        "brotliBytes": 67357,
+        "sha256": "929a069702f3cb93e52ff9645cf81160dc2297e84a7016b210e91aad87ea0258"
+      },
+      {
+        "file": "assets/index-D03tQBLB.css",
+        "bytes": 9679,
+        "gzipBytes": 2880,
+        "brotliBytes": 2468,
+        "sha256": "66d69f7edcc774e8874b07d1cb18af31e3ffcd07a53261d757fd2eedf0f875e2"
+      },
+      {
+        "file": "assets/index-YAder5nK.js",
+        "bytes": 332,
+        "gzipBytes": 238,
+        "brotliBytes": 219,
+        "sha256": "b71cd6979719595302e40fa8ebd51cbf8b1f624409783e1a570a663dffef6cb7"
+      },
+      {
+        "file": "assets/index-nqHVoaJ2.js",
+        "bytes": 356,
+        "gzipBytes": 243,
+        "brotliBytes": 227,
+        "sha256": "0e7c9c516f2349bc31e76c40a803ec19c7d1bbf04308aea71833e941cb4eb717"
+      },
+      {
+        "file": "assets/web-DFdFDNyG.js",
+        "bytes": 842,
+        "gzipBytes": 401,
+        "brotliBytes": 304,
+        "sha256": "6b90c299c921f133c90d6d3a0789ec7c185666e2655c12295725aca9be8d3e70"
+      },
+      {
+        "file": "assets/web-DyiuWQuN.js",
+        "bytes": 1245,
+        "gzipBytes": 586,
+        "brotliBytes": 496,
+        "sha256": "28fe85a0fcc865cf315a4e679ccd9f7deb208903eca772694208e59fd74eca07"
+      },
+      {
+        "file": "favicon.svg",
+        "bytes": 387,
+        "gzipBytes": 275,
+        "brotliBytes": 245,
+        "sha256": "a7fd66413e7f977894a58b7541e47b359676c0b0aa343cad51293bbe6719f1e2"
+      },
+      {
+        "file": "index.html",
+        "bytes": 671,
+        "gzipBytes": 407,
+        "brotliBytes": 246,
+        "sha256": "478a4ac43227f1d443c72cb686731e721e582a4d0394ec0be419533121b4dfc0"
+      }
+    ],
+    "initialEntryAssets": [
+      {
+        "file": "assets/index-76gPYUVQ.js",
+        "bytes": 240600,
+        "gzipBytes": 77700,
+        "brotliBytes": 67357,
+        "sha256": "929a069702f3cb93e52ff9645cf81160dc2297e84a7016b210e91aad87ea0258"
+      },
+      {
+        "file": "assets/index-D03tQBLB.css",
+        "bytes": 9679,
+        "gzipBytes": 2880,
+        "brotliBytes": 2468,
+        "sha256": "66d69f7edcc774e8874b07d1cb18af31e3ffcd07a53261d757fd2eedf0f875e2"
+      }
+    ],
+    "initialEntryTotals": {
+      "rawBytes": 250279,
+      "gzipBytes": 80580,
+      "brotliBytes": 69825,
+      "jsRawBytes": 240600,
+      "jsGzipBytes": 77700,
+      "jsBrotliBytes": 67357,
+      "cssRawBytes": 9679,
+      "cssGzipBytes": 2880,
+      "cssBrotliBytes": 2468
+    },
+    "bundleAnalysis": {
+      "chunks": [
+        {
+          "file": "assets/R06ReaderShell-ClSYApUz.js",
+          "isEntry": false,
+          "isDynamicEntry": true,
+          "bytes": 556937,
+          "gzipBytes": 151400,
+          "brotliBytes": 123152,
+          "imports": [
+            "assets/index-76gPYUVQ.js"
+          ],
+          "dynamicImports": [
+            "assets/index-nqHVoaJ2.js"
+          ],
+          "moduleCount": 202,
+          "topModuleGroups": [
+            {
+              "group": "node_modules/zod",
+              "renderedBytes": 260589
+            },
+            {
+              "group": "src/cms/reader",
+              "renderedBytes": 104078
+            },
+            {
+              "group": "src/components/month",
+              "renderedBytes": 72521
+            },
+            {
+              "group": "src/readerShell/today",
+              "renderedBytes": 62193
+            },
+            {
+              "group": "src/readerShell/chrome",
+              "renderedBytes": 49897
+            },
+            {
+              "group": "src/components/shelf",
+              "renderedBytes": 44341
+            },
+            {
+              "group": "src/components/savedScripture",
+              "renderedBytes": 44184
+            },
+            {
+              "group": "src/components/notebook",
+              "renderedBytes": 37363
+            },
+            {
+              "group": "src/components/challenge",
+              "renderedBytes": 35187
+            },
+            {
+              "group": "src/components/library",
+              "renderedBytes": 30195
+            },
+            {
+              "group": "src/components/announcements",
+              "renderedBytes": 25344
+            },
+            {
+              "group": "src/components/libraryShelf",
+              "renderedBytes": 23795
+            },
+            {
+              "group": "src/components/news",
+              "renderedBytes": 23711
+            },
+            {
+              "group": "src/readerShell/appearance",
+              "renderedBytes": 20940
+            },
+            {
+              "group": "src/readerShell/navigation",
+              "renderedBytes": 20685
+            }
+          ]
+        },
+        {
+          "file": "assets/index-76gPYUVQ.js",
+          "isEntry": true,
+          "isDynamicEntry": false,
+          "bytes": 240600,
+          "gzipBytes": 77700,
+          "brotliBytes": 67357,
+          "imports": [],
+          "dynamicImports": [
+            "assets/R06ReaderShell-ClSYApUz.js",
+            "assets/index-YAder5nK.js"
+          ],
+          "moduleCount": 32,
+          "topModuleGroups": [
+            {
+              "group": "node_modules/react-dom",
+              "renderedBytes": 561127
+            },
+            {
+              "group": "node_modules/react-router",
+              "renderedBytes": 81109
+            },
+            {
+              "group": "node_modules/@capacitor/core",
+              "renderedBytes": 23745
+            },
+            {
+              "group": "node_modules/react",
+              "renderedBytes": 20048
+            },
+            {
+              "group": "node_modules/scheduler",
+              "renderedBytes": 11360
+            },
+            {
+              "group": "src/native/capacitorLifecycleSource.ts",
+              "renderedBytes": 3218
+            },
+            {
+              "group": "vite/preload-helper.js",
+              "renderedBytes": 1877
+            },
+            {
+              "group": "vite/modulepreload-polyfill.js",
+              "renderedBytes": 1168
+            },
+            {
+              "group": "src/native/lifecycleAdapter.ts",
+              "renderedBytes": 939
+            },
+            {
+              "group": "src/main.tsx",
+              "renderedBytes": 693
+            },
+            {
+              "group": "src/native/lifecycleService.ts",
+              "renderedBytes": 468
+            },
+            {
+              "group": "r06-disabled:src/App.tsx",
+              "renderedBytes": 86
+            },
+            {
+              "group": "/home/aaron/.gemini/antigravity/worktrees/Bibleberry/issue37_performance_baseline_tooling/node_modules/react/jsx-runtime.js?commonjs-es-import",
+              "renderedBytes": 44
+            },
+            {
+              "group": "/home/aaron/.gemini/antigravity/worktrees/Bibleberry/issue37_performance_baseline_tooling/node_modules/react/cjs/react-jsx-runtime.production.js?commonjs-exports",
+              "renderedBytes": 36
+            },
+            {
+              "group": "/home/aaron/.gemini/antigravity/worktrees/Bibleberry/issue37_performance_baseline_tooling/node_modules/react-dom/client.js?commonjs-es-import",
+              "renderedBytes": 36
+            }
+          ]
+        },
+        {
+          "file": "assets/web-DyiuWQuN.js",
+          "isEntry": false,
+          "isDynamicEntry": true,
+          "bytes": 1245,
+          "gzipBytes": 586,
+          "brotliBytes": 496,
+          "imports": [
+            "assets/index-76gPYUVQ.js"
+          ],
+          "dynamicImports": [],
+          "moduleCount": 1,
+          "topModuleGroups": [
+            {
+              "group": "node_modules/@capacitor/preferences",
+              "renderedBytes": 2156
+            }
+          ]
+        },
+        {
+          "file": "assets/web-DFdFDNyG.js",
+          "isEntry": false,
+          "isDynamicEntry": true,
+          "bytes": 842,
+          "gzipBytes": 401,
+          "brotliBytes": 304,
+          "imports": [
+            "assets/index-76gPYUVQ.js"
+          ],
+          "dynamicImports": [],
+          "moduleCount": 1,
+          "topModuleGroups": [
+            {
+              "group": "node_modules/@capacitor/app",
+              "renderedBytes": 1211
+            }
+          ]
+        },
+        {
+          "file": "assets/index-nqHVoaJ2.js",
+          "isEntry": false,
+          "isDynamicEntry": true,
+          "bytes": 356,
+          "gzipBytes": 243,
+          "brotliBytes": 227,
+          "imports": [
+            "assets/index-76gPYUVQ.js"
+          ],
+          "dynamicImports": [
+            "assets/web-DyiuWQuN.js"
+          ],
+          "moduleCount": 1,
+          "topModuleGroups": [
+            {
+              "group": "node_modules/@capacitor/preferences",
+              "renderedBytes": 199
+            }
+          ]
+        },
+        {
+          "file": "assets/index-YAder5nK.js",
+          "isEntry": false,
+          "isDynamicEntry": true,
+          "bytes": 332,
+          "gzipBytes": 238,
+          "brotliBytes": 219,
+          "imports": [
+            "assets/index-76gPYUVQ.js"
+          ],
+          "dynamicImports": [
+            "assets/web-DFdFDNyG.js"
+          ],
+          "moduleCount": 1,
+          "topModuleGroups": [
+            {
+              "group": "node_modules/@capacitor/app",
+              "renderedBytes": 175
+            }
+          ]
+        }
+      ],
+      "largeChunksOver500kB": [
+        {
+          "file": "assets/R06ReaderShell-ClSYApUz.js",
+          "bytes": 556937,
+          "gzipBytes": 151400,
+          "brotliBytes": 123152
+        }
+      ],
+      "rollupWarnings": [
+        "node_modules/zod/v4/core/util.js (400:0): A comment\n\n\"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle.\"\n\nin \"node_modules/zod/v4/core/util.js\" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.",
+        "node_modules/zod/v4/core/regexes.js (74:0): A comment\n\n\"/** Anchors a pattern source. The interpolation lives here rather than at the call site because\n * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it\n * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */\"\n\nin \"node_modules/zod/v4/core/regexes.js\" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.",
+        "Circular dependency: node_modules/zod/v4/core/core.js -> node_modules/zod/v4/core/util.js -> node_modules/zod/v4/core/core.js"
+      ],
+      "guestShelfAudit": {
+        "hasMixedStaticDynamicWarning": false,
+        "shelfChunkFiles": [
+          "assets/R06ReaderShell-ClSYApUz.js"
+        ],
+        "shelfModuleCount": 16,
+        "shelfRenderedBytes": 101408,
+        "shelfModules": [
+          {
+            "file": "src/shelfPersistence/store.ts",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 17130
+          },
+          {
+            "file": "src/shelfPersistence/persistence.ts",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 16610
+          },
+          {
+            "file": "src/shelf/policy.ts",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 15141
+          },
+          {
+            "file": "src/components/shelf/ShelfHost.tsx",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 9997
+          },
+          {
+            "file": "src/components/shelf/ShelfView.tsx",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 9239
+          },
+          {
+            "file": "src/components/shelf/ShelfCard.tsx",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 8905
+          },
+          {
+            "file": "src/shelf/validation.ts",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 6899
+          },
+          {
+            "file": "src/components/shelf/shelfModel.ts",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 6752
+          },
+          {
+            "file": "src/components/shelf/ShelfReplaceDialog.tsx",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 4118
+          },
+          {
+            "file": "src/components/shelf/ShelfConfirmationDialog.tsx",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 3179
+          },
+          {
+            "file": "src/components/shelf/ShelfFocusChoices.tsx",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 1163
+          },
+          {
+            "file": "src/shelfPersistence/defaultGuestShelfStore.ts",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 1004
+          },
+          {
+            "file": "src/components/shelf/ShelfPutAwayDialog.tsx",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 988
+          },
+          {
+            "file": "src/shelfPersistence/useGuestShelfStore.ts",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 153
+          },
+          {
+            "file": "src/shelfPersistence/types.ts",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 101
+          },
+          {
+            "file": "src/shelf/types.ts",
+            "chunk": "assets/R06ReaderShell-ClSYApUz.js",
+            "renderedBytes": 29
+          }
+        ]
+      }
+    }
+  },
+  "environments": [
+    {
+      "environment": {
+        "name": "unthrottled",
+        "viewport": "390x844 CSS px, touch enabled, device scale factor 1",
+        "cpuThrottlingRate": 1,
+        "network": "No explicit CPU/network throttling"
+      },
+      "runs": [
+        {
+          "timings": {
+            "coldTodayMs": 923.09,
+            "repeatTodayMs": 370.76,
+            "todayToChallengeErrorMs": 65.4,
+            "challengeRetryToRenderMs": 121.54,
+            "reflectionInteractionMs": 52.3,
+            "optionalStudyExpandMs": 52.19,
+            "advanceScreenMs": 62.97,
+            "exitToTodayMs": 62.6,
+            "reloadTodayInProgressMs": 846.39,
+            "resumeToSavedScreenMs": 67.6,
+            "openCurrentMonthMs": 405.54,
+            "todayFailureMs": 898.29,
+            "todayRetryRecoveryMs": 58.83
+          },
+          "coldToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 50,
+            "loadEventMs": 50.5,
+            "fcpMs": 72,
+            "lcpMs": 452,
+            "cls": 0,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 78000,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 7.7,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 3180,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 8.1,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 151700,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 3.8,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 22392,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 5.1,
+                "fromCache": false
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 2.9,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 5.1,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 4.6,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 5737440,
+              "jsHeapTotalBytes": 8982528,
+              "domNodes": 114,
+              "jsEventListeners": 184,
+              "layoutCount": 7,
+              "recalcStyleCount": 8,
+              "scriptDurationMs": 97.09,
+              "taskDurationMs": 202.54
+            }
+          },
+          "repeatToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 25.4,
+            "loadEventMs": 26.1,
+            "fcpMs": 40,
+            "lcpMs": 368,
+            "cls": 0,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 0,
+                "fromCache": true
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 2.5,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 2.9,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 3.7,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 9531180,
+              "jsHeapTotalBytes": 12722176,
+              "domNodes": 220,
+              "jsEventListeners": 364,
+              "layoutCount": 5,
+              "recalcStyleCount": 6,
+              "scriptDurationMs": 35.06,
+              "taskDurationMs": 109.88
+            }
+          },
+          "challengeScroll": {
+            "durationMs": 1357.61,
+            "scrollHeightPx": 16624,
+            "viewportHeightPx": 844,
+            "scrollDistancePx": 15780,
+            "scrollSteps": 38,
+            "frameCount": 82,
+            "droppedFramesOver33ms": 0,
+            "p95FrameMs": 16.8,
+            "maxFrameMs": 16.8,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0
+          },
+          "challengeMemory": {
+            "jsHeapUsedBytes": 10190828,
+            "jsHeapTotalBytes": 16392192,
+            "domNodes": 607,
+            "jsEventListeners": 395,
+            "layoutCount": 13,
+            "recalcStyleCount": 44,
+            "scriptDurationMs": 74.31,
+            "taskDurationMs": 326.7
+          },
+          "afterResumeMemory": {
+            "jsHeapUsedBytes": 13030924,
+            "jsHeapTotalBytes": 22228992,
+            "domNodes": 912,
+            "jsEventListeners": 635,
+            "layoutCount": 8,
+            "recalcStyleCount": 18,
+            "scriptDurationMs": 41.58,
+            "taskDurationMs": 120.77
+          },
+          "monthScreenMemory": {
+            "jsHeapUsedBytes": 15937452,
+            "jsHeapTotalBytes": 22491136,
+            "domNodes": 1938,
+            "jsEventListeners": 722,
+            "layoutCount": 15,
+            "recalcStyleCount": 59,
+            "scriptDurationMs": 83.81,
+            "taskDurationMs": 236.69
+          },
+          "blockCoverage": {
+            "scriptureBlocks": 2,
+            "richTextBlocks": 1,
+            "statementBlocks": 19,
+            "comparisonBlocks": 1,
+            "visualCardsBlocks": 1,
+            "connectedSequenceBlocks": 1,
+            "reflectionBlocks": 1,
+            "optionalStudyBlocks": 1,
+            "prayerBlocks": 1,
+            "companionLinkSections": 1,
+            "renderedParagraphs": 39
+          },
+          "monthCalendarDays": 30,
+          "persistedScreenId": "deepening",
+          "externalDependencies": {
+            "blockedFontStylesheetRequests": 4,
+            "blockedFontStylesheetUrl": "https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600&family=Poppins:wght@400;500;600&display=swap",
+            "unexpectedExternalRequests": [],
+            "imageRequests": []
+          },
+          "connectivityChecks": {
+            "challengeDropObserved": true,
+            "challengeRetryRecovered": true,
+            "todayOutageObserved": true,
+            "todayRetryRecovered": true
+          },
+          "serverRequestCount": 33,
+          "abortedApiRequests": [
+            "GET /api/months/2026-11"
+          ],
+          "consoleErrors": [],
+          "pageErrors": [],
+          "unexpectedRequestFailures": []
+        },
+        {
+          "timings": {
+            "coldTodayMs": 896.56,
+            "repeatTodayMs": 866.02,
+            "todayToChallengeErrorMs": 58.11,
+            "challengeRetryToRenderMs": 106.83,
+            "reflectionInteractionMs": 50.9,
+            "optionalStudyExpandMs": 53.45,
+            "advanceScreenMs": 49.97,
+            "exitToTodayMs": 60.19,
+            "reloadTodayInProgressMs": 843.39,
+            "resumeToSavedScreenMs": 61.72,
+            "openCurrentMonthMs": 414.76,
+            "todayFailureMs": 894.82,
+            "todayRetryRecoveryMs": 58.06
+          },
+          "coldToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 45.7,
+            "loadEventMs": 45.7,
+            "fcpMs": 64,
+            "lcpMs": 424,
+            "cls": 0,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 78000,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 8,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 3180,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 8.3,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 151700,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 6.2,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 22392,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 7.3,
+                "fromCache": false
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 1.9,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 2.4,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 2.9,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 5706908,
+              "jsHeapTotalBytes": 8720384,
+              "domNodes": 114,
+              "jsEventListeners": 184,
+              "layoutCount": 7,
+              "recalcStyleCount": 8,
+              "scriptDurationMs": 96.45,
+              "taskDurationMs": 178.1
+            }
+          },
+          "repeatToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 26.3,
+            "loadEventMs": 27.3,
+            "fcpMs": 64,
+            "lcpMs": 368,
+            "cls": 0,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 0,
+                "fromCache": true
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 2.4,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 2.1,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 3.1,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 10062704,
+              "jsHeapTotalBytes": 12722176,
+              "domNodes": 220,
+              "jsEventListeners": 366,
+              "layoutCount": 5,
+              "recalcStyleCount": 6,
+              "scriptDurationMs": 32.8,
+              "taskDurationMs": 103.6
+            }
+          },
+          "challengeScroll": {
+            "durationMs": 1360.62,
+            "scrollHeightPx": 16624,
+            "viewportHeightPx": 844,
+            "scrollDistancePx": 15780,
+            "scrollSteps": 38,
+            "frameCount": 82,
+            "droppedFramesOver33ms": 0,
+            "p95FrameMs": 16.7,
+            "maxFrameMs": 16.8,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0
+          },
+          "challengeMemory": {
+            "jsHeapUsedBytes": 11708824,
+            "jsHeapTotalBytes": 16916480,
+            "domNodes": 607,
+            "jsEventListeners": 397,
+            "layoutCount": 13,
+            "recalcStyleCount": 45,
+            "scriptDurationMs": 73.52,
+            "taskDurationMs": 308.19
+          },
+          "afterResumeMemory": {
+            "jsHeapUsedBytes": 15365772,
+            "jsHeapTotalBytes": 20393984,
+            "domNodes": 912,
+            "jsEventListeners": 637,
+            "layoutCount": 8,
+            "recalcStyleCount": 18,
+            "scriptDurationMs": 36.9,
+            "taskDurationMs": 116.38
+          },
+          "monthScreenMemory": {
+            "jsHeapUsedBytes": 18243056,
+            "jsHeapTotalBytes": 23015424,
+            "domNodes": 1938,
+            "jsEventListeners": 724,
+            "layoutCount": 15,
+            "recalcStyleCount": 60,
+            "scriptDurationMs": 85.57,
+            "taskDurationMs": 260.55
+          },
+          "blockCoverage": {
+            "scriptureBlocks": 2,
+            "richTextBlocks": 1,
+            "statementBlocks": 19,
+            "comparisonBlocks": 1,
+            "visualCardsBlocks": 1,
+            "connectedSequenceBlocks": 1,
+            "reflectionBlocks": 1,
+            "optionalStudyBlocks": 1,
+            "prayerBlocks": 1,
+            "companionLinkSections": 1,
+            "renderedParagraphs": 39
+          },
+          "monthCalendarDays": 30,
+          "persistedScreenId": "deepening",
+          "externalDependencies": {
+            "blockedFontStylesheetRequests": 4,
+            "blockedFontStylesheetUrl": "https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600&family=Poppins:wght@400;500;600&display=swap",
+            "unexpectedExternalRequests": [],
+            "imageRequests": []
+          },
+          "connectivityChecks": {
+            "challengeDropObserved": true,
+            "challengeRetryRecovered": true,
+            "todayOutageObserved": true,
+            "todayRetryRecovered": true
+          },
+          "serverRequestCount": 33,
+          "abortedApiRequests": [
+            "GET /api/months/2026-11"
+          ],
+          "consoleErrors": [],
+          "pageErrors": [],
+          "unexpectedRequestFailures": []
+        },
+        {
+          "timings": {
+            "coldTodayMs": 897.89,
+            "repeatTodayMs": 869.19,
+            "todayToChallengeErrorMs": 62.08,
+            "challengeRetryToRenderMs": 107.36,
+            "reflectionInteractionMs": 44.7,
+            "optionalStudyExpandMs": 32.78,
+            "advanceScreenMs": 48.43,
+            "exitToTodayMs": 61.02,
+            "reloadTodayInProgressMs": 844.29,
+            "resumeToSavedScreenMs": 74.42,
+            "openCurrentMonthMs": 406.57,
+            "todayFailureMs": 898.89,
+            "todayRetryRecoveryMs": 47.49
+          },
+          "coldToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 46.1,
+            "loadEventMs": 46.1,
+            "fcpMs": 64,
+            "lcpMs": 436,
+            "cls": 0,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 78000,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 8.5,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 3180,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 8.9,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 151700,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 7.1,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 22392,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 1.7,
+                "fromCache": false
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 2.8,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 3.9,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 3.1,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 5698380,
+              "jsHeapTotalBytes": 8982528,
+              "domNodes": 114,
+              "jsEventListeners": 184,
+              "layoutCount": 7,
+              "recalcStyleCount": 8,
+              "scriptDurationMs": 97.92,
+              "taskDurationMs": 183.82
+            }
+          },
+          "repeatToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 26.6,
+            "loadEventMs": 27.4,
+            "fcpMs": 64,
+            "lcpMs": 372,
+            "cls": 0,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 0,
+                "fromCache": true
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 3.1,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 3.9,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 8.1,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 9576488,
+              "jsHeapTotalBytes": 12722176,
+              "domNodes": 220,
+              "jsEventListeners": 366,
+              "layoutCount": 5,
+              "recalcStyleCount": 6,
+              "scriptDurationMs": 33.9,
+              "taskDurationMs": 106.05
+            }
+          },
+          "challengeScroll": {
+            "durationMs": 1353.12,
+            "scrollHeightPx": 16624,
+            "viewportHeightPx": 844,
+            "scrollDistancePx": 15780,
+            "scrollSteps": 38,
+            "frameCount": 82,
+            "droppedFramesOver33ms": 0,
+            "p95FrameMs": 16.7,
+            "maxFrameMs": 16.8,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0
+          },
+          "challengeMemory": {
+            "jsHeapUsedBytes": 10193328,
+            "jsHeapTotalBytes": 16654336,
+            "domNodes": 607,
+            "jsEventListeners": 397,
+            "layoutCount": 13,
+            "recalcStyleCount": 44,
+            "scriptDurationMs": 74.18,
+            "taskDurationMs": 303.76
+          },
+          "afterResumeMemory": {
+            "jsHeapUsedBytes": 13063108,
+            "jsHeapTotalBytes": 22228992,
+            "domNodes": 912,
+            "jsEventListeners": 637,
+            "layoutCount": 8,
+            "recalcStyleCount": 18,
+            "scriptDurationMs": 38.75,
+            "taskDurationMs": 117.53
+          },
+          "monthScreenMemory": {
+            "jsHeapUsedBytes": 15958784,
+            "jsHeapTotalBytes": 22753280,
+            "domNodes": 1938,
+            "jsEventListeners": 724,
+            "layoutCount": 15,
+            "recalcStyleCount": 59,
+            "scriptDurationMs": 84.33,
+            "taskDurationMs": 243.93
+          },
+          "blockCoverage": {
+            "scriptureBlocks": 2,
+            "richTextBlocks": 1,
+            "statementBlocks": 19,
+            "comparisonBlocks": 1,
+            "visualCardsBlocks": 1,
+            "connectedSequenceBlocks": 1,
+            "reflectionBlocks": 1,
+            "optionalStudyBlocks": 1,
+            "prayerBlocks": 1,
+            "companionLinkSections": 1,
+            "renderedParagraphs": 39
+          },
+          "monthCalendarDays": 30,
+          "persistedScreenId": "deepening",
+          "externalDependencies": {
+            "blockedFontStylesheetRequests": 4,
+            "blockedFontStylesheetUrl": "https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600&family=Poppins:wght@400;500;600&display=swap",
+            "unexpectedExternalRequests": [],
+            "imageRequests": []
+          },
+          "connectivityChecks": {
+            "challengeDropObserved": true,
+            "challengeRetryRecovered": true,
+            "todayOutageObserved": true,
+            "todayRetryRecovered": true
+          },
+          "serverRequestCount": 33,
+          "abortedApiRequests": [
+            "GET /api/months/2026-11"
+          ],
+          "consoleErrors": [],
+          "pageErrors": [],
+          "unexpectedRequestFailures": []
+        }
+      ]
+    },
+    {
+      "environment": {
+        "name": "constrained-3g",
+        "viewport": "390x844 CSS px, touch enabled, device scale factor 1",
+        "cpuThrottlingRate": 4,
+        "network": {
+          "latencyMs": 150,
+          "downloadKbps": 1638,
+          "uploadKbps": 786
+        }
+      },
+      "runs": [
+        {
+          "timings": {
+            "coldTodayMs": 2737.8,
+            "repeatTodayMs": 1129.78,
+            "todayToChallengeErrorMs": 86.43,
+            "challengeRetryToRenderMs": 385.52,
+            "reflectionInteractionMs": 71.5,
+            "optionalStudyExpandMs": 49.4,
+            "advanceScreenMs": 86.99,
+            "exitToTodayMs": 264.38,
+            "reloadTodayInProgressMs": 1088.63,
+            "resumeToSavedScreenMs": 258.94,
+            "openCurrentMonthMs": 690.82,
+            "todayFailureMs": 1327.36,
+            "todayRetryRecoveryMs": 248.68
+          },
+          "coldToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 824.9,
+            "loadEventMs": 825,
+            "fcpMs": 924,
+            "lcpMs": 2308,
+            "cls": 0.0701,
+            "longTaskCount": 2,
+            "longTaskDurationMs": 208,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 78000,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 562.8,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 3180,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 195.6,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 151700,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 1010.1,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 22392,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 378.8,
+                "fromCache": false
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 153.4,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 156.8,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 301.1,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 5841860,
+              "jsHeapTotalBytes": 9244672,
+              "domNodes": 114,
+              "jsEventListeners": 184,
+              "layoutCount": 7,
+              "recalcStyleCount": 8,
+              "scriptDurationMs": 352.81,
+              "taskDurationMs": 615.11
+            }
+          },
+          "repeatToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 206.2,
+            "loadEventMs": 206.2,
+            "fcpMs": 284,
+            "lcpMs": 736,
+            "cls": 0.0701,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 0,
+                "fromCache": true
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 158.1,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 164.5,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 307.3,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 8220016,
+              "jsHeapTotalBytes": 14819328,
+              "domNodes": 220,
+              "jsEventListeners": 366,
+              "layoutCount": 5,
+              "recalcStyleCount": 6,
+              "scriptDurationMs": 92.86,
+              "taskDurationMs": 283.02
+            }
+          },
+          "challengeScroll": {
+            "durationMs": 1333.7,
+            "scrollHeightPx": 16624,
+            "viewportHeightPx": 844,
+            "scrollDistancePx": 15780,
+            "scrollSteps": 38,
+            "frameCount": 81,
+            "droppedFramesOver33ms": 0,
+            "p95FrameMs": 16.8,
+            "maxFrameMs": 16.8,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0
+          },
+          "challengeMemory": {
+            "jsHeapUsedBytes": 11743812,
+            "jsHeapTotalBytes": 16392192,
+            "domNodes": 607,
+            "jsEventListeners": 397,
+            "layoutCount": 13,
+            "recalcStyleCount": 44,
+            "scriptDurationMs": 193.4,
+            "taskDurationMs": 772.04
+          },
+          "afterResumeMemory": {
+            "jsHeapUsedBytes": 15419504,
+            "jsHeapTotalBytes": 20656128,
+            "domNodes": 912,
+            "jsEventListeners": 637,
+            "layoutCount": 8,
+            "recalcStyleCount": 18,
+            "scriptDurationMs": 109.84,
+            "taskDurationMs": 324.97
+          },
+          "monthScreenMemory": {
+            "jsHeapUsedBytes": 18024108,
+            "jsHeapTotalBytes": 22753280,
+            "domNodes": 1938,
+            "jsEventListeners": 722,
+            "layoutCount": 15,
+            "recalcStyleCount": 61,
+            "scriptDurationMs": 221.84,
+            "taskDurationMs": 651.8
+          },
+          "blockCoverage": {
+            "scriptureBlocks": 2,
+            "richTextBlocks": 1,
+            "statementBlocks": 19,
+            "comparisonBlocks": 1,
+            "visualCardsBlocks": 1,
+            "connectedSequenceBlocks": 1,
+            "reflectionBlocks": 1,
+            "optionalStudyBlocks": 1,
+            "prayerBlocks": 1,
+            "companionLinkSections": 1,
+            "renderedParagraphs": 39
+          },
+          "monthCalendarDays": 30,
+          "persistedScreenId": "deepening",
+          "externalDependencies": {
+            "blockedFontStylesheetRequests": 4,
+            "blockedFontStylesheetUrl": "https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600&family=Poppins:wght@400;500;600&display=swap",
+            "unexpectedExternalRequests": [],
+            "imageRequests": []
+          },
+          "connectivityChecks": {
+            "challengeDropObserved": true,
+            "challengeRetryRecovered": true,
+            "todayOutageObserved": true,
+            "todayRetryRecovered": true
+          },
+          "serverRequestCount": 33,
+          "abortedApiRequests": [
+            "GET /api/months/2026-11",
+            "GET /api/months/2026-11"
+          ],
+          "consoleErrors": [],
+          "pageErrors": [],
+          "unexpectedRequestFailures": []
+        },
+        {
+          "timings": {
+            "coldTodayMs": 2736.41,
+            "repeatTodayMs": 1129.33,
+            "todayToChallengeErrorMs": 89.6,
+            "challengeRetryToRenderMs": 380.94,
+            "reflectionInteractionMs": 72.45,
+            "optionalStudyExpandMs": 48.81,
+            "advanceScreenMs": 65.1,
+            "exitToTodayMs": 253.76,
+            "reloadTodayInProgressMs": 1082.11,
+            "resumeToSavedScreenMs": 351.39,
+            "openCurrentMonthMs": 694.19,
+            "todayFailureMs": 1342.22,
+            "todayRetryRecoveryMs": 243.01
+          },
+          "coldToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 822.1,
+            "loadEventMs": 822.2,
+            "fcpMs": 920,
+            "lcpMs": 2296,
+            "cls": 0.0701,
+            "longTaskCount": 2,
+            "longTaskDurationMs": 199,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 78000,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 560.6,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 3180,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 193.4,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 151700,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 1009.7,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 22392,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 378.9,
+                "fromCache": false
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 153.3,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 155.5,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 299.6,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 5842444,
+              "jsHeapTotalBytes": 8982528,
+              "domNodes": 114,
+              "jsEventListeners": 184,
+              "layoutCount": 7,
+              "recalcStyleCount": 8,
+              "scriptDurationMs": 336.13,
+              "taskDurationMs": 604.92
+            }
+          },
+          "repeatToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 199,
+            "loadEventMs": 200.9,
+            "fcpMs": 280,
+            "lcpMs": 728,
+            "cls": 0.0701,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 0,
+                "fromCache": true
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 153.1,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 157.9,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 301.8,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 8288764,
+              "jsHeapTotalBytes": 15081472,
+              "domNodes": 220,
+              "jsEventListeners": 366,
+              "layoutCount": 5,
+              "recalcStyleCount": 6,
+              "scriptDurationMs": 92.6,
+              "taskDurationMs": 288.03
+            }
+          },
+          "challengeScroll": {
+            "durationMs": 1334.17,
+            "scrollHeightPx": 16624,
+            "viewportHeightPx": 844,
+            "scrollDistancePx": 15780,
+            "scrollSteps": 38,
+            "frameCount": 81,
+            "droppedFramesOver33ms": 0,
+            "p95FrameMs": 16.7,
+            "maxFrameMs": 16.8,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0
+          },
+          "challengeMemory": {
+            "jsHeapUsedBytes": 9533752,
+            "jsHeapTotalBytes": 17440768,
+            "domNodes": 607,
+            "jsEventListeners": 397,
+            "layoutCount": 13,
+            "recalcStyleCount": 44,
+            "scriptDurationMs": 195.93,
+            "taskDurationMs": 778.52
+          },
+          "afterResumeMemory": {
+            "jsHeapUsedBytes": 15412816,
+            "jsHeapTotalBytes": 20918272,
+            "domNodes": 912,
+            "jsEventListeners": 637,
+            "layoutCount": 8,
+            "recalcStyleCount": 18,
+            "scriptDurationMs": 103.71,
+            "taskDurationMs": 313.69
+          },
+          "monthScreenMemory": {
+            "jsHeapUsedBytes": 18019828,
+            "jsHeapTotalBytes": 23277568,
+            "domNodes": 1938,
+            "jsEventListeners": 722,
+            "layoutCount": 15,
+            "recalcStyleCount": 61,
+            "scriptDurationMs": 221.15,
+            "taskDurationMs": 648.47
+          },
+          "blockCoverage": {
+            "scriptureBlocks": 2,
+            "richTextBlocks": 1,
+            "statementBlocks": 19,
+            "comparisonBlocks": 1,
+            "visualCardsBlocks": 1,
+            "connectedSequenceBlocks": 1,
+            "reflectionBlocks": 1,
+            "optionalStudyBlocks": 1,
+            "prayerBlocks": 1,
+            "companionLinkSections": 1,
+            "renderedParagraphs": 39
+          },
+          "monthCalendarDays": 30,
+          "persistedScreenId": "deepening",
+          "externalDependencies": {
+            "blockedFontStylesheetRequests": 4,
+            "blockedFontStylesheetUrl": "https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600&family=Poppins:wght@400;500;600&display=swap",
+            "unexpectedExternalRequests": [],
+            "imageRequests": []
+          },
+          "connectivityChecks": {
+            "challengeDropObserved": true,
+            "challengeRetryRecovered": true,
+            "todayOutageObserved": true,
+            "todayRetryRecovered": true
+          },
+          "serverRequestCount": 33,
+          "abortedApiRequests": [
+            "GET /api/months/2026-11",
+            "GET /api/months/2026-11"
+          ],
+          "consoleErrors": [],
+          "pageErrors": [],
+          "unexpectedRequestFailures": []
+        },
+        {
+          "timings": {
+            "coldTodayMs": 2745.71,
+            "repeatTodayMs": 1139.02,
+            "todayToChallengeErrorMs": 88.75,
+            "challengeRetryToRenderMs": 381.5,
+            "reflectionInteractionMs": 35.71,
+            "optionalStudyExpandMs": 54.57,
+            "advanceScreenMs": 69.14,
+            "exitToTodayMs": 247.47,
+            "reloadTodayInProgressMs": 1093.07,
+            "resumeToSavedScreenMs": 357.03,
+            "openCurrentMonthMs": 657.82,
+            "todayFailureMs": 1327.17,
+            "todayRetryRecoveryMs": 266.98
+          },
+          "coldToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 830.3,
+            "loadEventMs": 830.4,
+            "fcpMs": 932,
+            "lcpMs": 2308,
+            "cls": 0.0701,
+            "longTaskCount": 2,
+            "longTaskDurationMs": 204,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 78000,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 562.8,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 3180,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 195.5,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 151700,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 1011,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 22392,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 380,
+                "fromCache": false
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 155.5,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 157.6,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 301.5,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 5828136,
+              "jsHeapTotalBytes": 9244672,
+              "domNodes": 114,
+              "jsEventListeners": 184,
+              "layoutCount": 7,
+              "recalcStyleCount": 8,
+              "scriptDurationMs": 346.67,
+              "taskDurationMs": 609.68
+            }
+          },
+          "repeatToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 197.1,
+            "loadEventMs": 199.2,
+            "fcpMs": 280,
+            "lcpMs": 732,
+            "cls": 0.0701,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 0,
+                "fromCache": true
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 158.5,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 164.9,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 308.2,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 8294408,
+              "jsHeapTotalBytes": 14819328,
+              "domNodes": 220,
+              "jsEventListeners": 366,
+              "layoutCount": 5,
+              "recalcStyleCount": 6,
+              "scriptDurationMs": 104.27,
+              "taskDurationMs": 296.43
+            }
+          },
+          "challengeScroll": {
+            "durationMs": 1325.84,
+            "scrollHeightPx": 16624,
+            "viewportHeightPx": 844,
+            "scrollDistancePx": 15780,
+            "scrollSteps": 38,
+            "frameCount": 80,
+            "droppedFramesOver33ms": 0,
+            "p95FrameMs": 16.7,
+            "maxFrameMs": 16.8,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0
+          },
+          "challengeMemory": {
+            "jsHeapUsedBytes": 9547396,
+            "jsHeapTotalBytes": 17440768,
+            "domNodes": 607,
+            "jsEventListeners": 397,
+            "layoutCount": 13,
+            "recalcStyleCount": 45,
+            "scriptDurationMs": 214.96,
+            "taskDurationMs": 786.47
+          },
+          "afterResumeMemory": {
+            "jsHeapUsedBytes": 15468160,
+            "jsHeapTotalBytes": 20656128,
+            "domNodes": 912,
+            "jsEventListeners": 637,
+            "layoutCount": 8,
+            "recalcStyleCount": 18,
+            "scriptDurationMs": 102.83,
+            "taskDurationMs": 321.98
+          },
+          "monthScreenMemory": {
+            "jsHeapUsedBytes": 18065200,
+            "jsHeapTotalBytes": 23539712,
+            "domNodes": 1938,
+            "jsEventListeners": 722,
+            "layoutCount": 15,
+            "recalcStyleCount": 60,
+            "scriptDurationMs": 224.95,
+            "taskDurationMs": 666.12
+          },
+          "blockCoverage": {
+            "scriptureBlocks": 2,
+            "richTextBlocks": 1,
+            "statementBlocks": 19,
+            "comparisonBlocks": 1,
+            "visualCardsBlocks": 1,
+            "connectedSequenceBlocks": 1,
+            "reflectionBlocks": 1,
+            "optionalStudyBlocks": 1,
+            "prayerBlocks": 1,
+            "companionLinkSections": 1,
+            "renderedParagraphs": 39
+          },
+          "monthCalendarDays": 30,
+          "persistedScreenId": "deepening",
+          "externalDependencies": {
+            "blockedFontStylesheetRequests": 4,
+            "blockedFontStylesheetUrl": "https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600&family=Poppins:wght@400;500;600&display=swap",
+            "unexpectedExternalRequests": [],
+            "imageRequests": []
+          },
+          "connectivityChecks": {
+            "challengeDropObserved": true,
+            "challengeRetryRecovered": true,
+            "todayOutageObserved": true,
+            "todayRetryRecovered": true
+          },
+          "serverRequestCount": 33,
+          "abortedApiRequests": [
+            "GET /api/months/2026-11",
+            "GET /api/months/2026-11"
+          ],
+          "consoleErrors": [],
+          "pageErrors": [],
+          "unexpectedRequestFailures": []
+        }
+      ]
+    },
+    {
+      "environment": {
+        "name": "budget-android-slow-3g",
+        "viewport": "390x844 CSS px, touch enabled, device scale factor 1",
+        "cpuThrottlingRate": 6,
+        "network": {
+          "latencyMs": 300,
+          "downloadKbps": 410,
+          "uploadKbps": 410
+        }
+      },
+      "runs": [
+        {
+          "timings": {
+            "coldTodayMs": 6972.88,
+            "repeatTodayMs": 1399.09,
+            "todayToChallengeErrorMs": 115.1,
+            "challengeRetryToRenderMs": 877.46,
+            "reflectionInteractionMs": 71.95,
+            "optionalStudyExpandMs": 82.74,
+            "advanceScreenMs": 101.8,
+            "exitToTodayMs": 894.16,
+            "reloadTodayInProgressMs": 1341.48,
+            "resumeToSavedScreenMs": 879.39,
+            "openCurrentMonthMs": 1342.62,
+            "todayFailureMs": 1736.22,
+            "todayRetryRecoveryMs": 893.65
+          },
+          "coldToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 2398.2,
+            "loadEventMs": 2398.5,
+            "fcpMs": 2548,
+            "lcpMs": 6920,
+            "cls": 0.0701,
+            "longTaskCount": 4,
+            "longTaskDurationMs": 418,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 78000,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 1928.8,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 3180,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 462.7,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 151700,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 3743.8,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 22392,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 1222.6,
+                "fromCache": false
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 306.4,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 329.7,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 618.5,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 5840648,
+              "jsHeapTotalBytes": 9244672,
+              "domNodes": 114,
+              "jsEventListeners": 184,
+              "layoutCount": 7,
+              "recalcStyleCount": 8,
+              "scriptDurationMs": 516.49,
+              "taskDurationMs": 919.78
+            }
+          },
+          "repeatToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 383.3,
+            "loadEventMs": 383.3,
+            "fcpMs": 500,
+            "lcpMs": 1088,
+            "cls": 0.0701,
+            "longTaskCount": 1,
+            "longTaskDurationMs": 50,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 0,
+                "fromCache": true
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 302,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 328.3,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 616.9,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 8251160,
+              "jsHeapTotalBytes": 15081472,
+              "domNodes": 220,
+              "jsEventListeners": 366,
+              "layoutCount": 5,
+              "recalcStyleCount": 6,
+              "scriptDurationMs": 136.49,
+              "taskDurationMs": 425.45
+            }
+          },
+          "challengeScroll": {
+            "durationMs": 1355.23,
+            "scrollHeightPx": 16624,
+            "viewportHeightPx": 844,
+            "scrollDistancePx": 15780,
+            "scrollSteps": 38,
+            "frameCount": 82,
+            "droppedFramesOver33ms": 0,
+            "p95FrameMs": 16.7,
+            "maxFrameMs": 16.8,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0
+          },
+          "challengeMemory": {
+            "jsHeapUsedBytes": 11786408,
+            "jsHeapTotalBytes": 16654336,
+            "domNodes": 607,
+            "jsEventListeners": 397,
+            "layoutCount": 13,
+            "recalcStyleCount": 45,
+            "scriptDurationMs": 292.25,
+            "taskDurationMs": 1148.42
+          },
+          "afterResumeMemory": {
+            "jsHeapUsedBytes": 15491324,
+            "jsHeapTotalBytes": 20656128,
+            "domNodes": 912,
+            "jsEventListeners": 637,
+            "layoutCount": 8,
+            "recalcStyleCount": 18,
+            "scriptDurationMs": 155.83,
+            "taskDurationMs": 455.83
+          },
+          "monthScreenMemory": {
+            "jsHeapUsedBytes": 13758820,
+            "jsHeapTotalBytes": 24850432,
+            "domNodes": 1938,
+            "jsEventListeners": 724,
+            "layoutCount": 15,
+            "recalcStyleCount": 60,
+            "scriptDurationMs": 331.62,
+            "taskDurationMs": 978.68
+          },
+          "blockCoverage": {
+            "scriptureBlocks": 2,
+            "richTextBlocks": 1,
+            "statementBlocks": 19,
+            "comparisonBlocks": 1,
+            "visualCardsBlocks": 1,
+            "connectedSequenceBlocks": 1,
+            "reflectionBlocks": 1,
+            "optionalStudyBlocks": 1,
+            "prayerBlocks": 1,
+            "companionLinkSections": 1,
+            "renderedParagraphs": 39
+          },
+          "monthCalendarDays": 30,
+          "persistedScreenId": "deepening",
+          "externalDependencies": {
+            "blockedFontStylesheetRequests": 4,
+            "blockedFontStylesheetUrl": "https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600&family=Poppins:wght@400;500;600&display=swap",
+            "unexpectedExternalRequests": [],
+            "imageRequests": []
+          },
+          "connectivityChecks": {
+            "challengeDropObserved": true,
+            "challengeRetryRecovered": true,
+            "todayOutageObserved": true,
+            "todayRetryRecovered": true
+          },
+          "serverRequestCount": 33,
+          "abortedApiRequests": [
+            "GET /api/months/2026-11"
+          ],
+          "consoleErrors": [],
+          "pageErrors": [],
+          "unexpectedRequestFailures": []
+        },
+        {
+          "timings": {
+            "coldTodayMs": 6966.12,
+            "repeatTodayMs": 1392.51,
+            "todayToChallengeErrorMs": 143.52,
+            "challengeRetryToRenderMs": 875.08,
+            "reflectionInteractionMs": 61.51,
+            "optionalStudyExpandMs": 62.89,
+            "advanceScreenMs": 100.82,
+            "exitToTodayMs": 896.19,
+            "reloadTodayInProgressMs": 1348.52,
+            "resumeToSavedScreenMs": 878.62,
+            "openCurrentMonthMs": 1354.81,
+            "todayFailureMs": 1715.71,
+            "todayRetryRecoveryMs": 917.9
+          },
+          "coldToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 2400.5,
+            "loadEventMs": 2400.5,
+            "fcpMs": 2548,
+            "lcpMs": 6912,
+            "cls": 0.0701,
+            "longTaskCount": 4,
+            "longTaskDurationMs": 417,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 78000,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 1929.5,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 3180,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 464.8,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 151700,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 3741.6,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 22392,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 1219.1,
+                "fromCache": false
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 310.8,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 333.7,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 622.3,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 5819296,
+              "jsHeapTotalBytes": 9506816,
+              "domNodes": 114,
+              "jsEventListeners": 184,
+              "layoutCount": 7,
+              "recalcStyleCount": 8,
+              "scriptDurationMs": 511.57,
+              "taskDurationMs": 901.02
+            }
+          },
+          "repeatToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 388.6,
+            "loadEventMs": 391.6,
+            "fcpMs": 512,
+            "lcpMs": 1128,
+            "cls": 0.0701,
+            "longTaskCount": 1,
+            "longTaskDurationMs": 53,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 0,
+                "fromCache": true
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 328.1,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 354.4,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 642.1,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 8243020,
+              "jsHeapTotalBytes": 14557184,
+              "domNodes": 220,
+              "jsEventListeners": 366,
+              "layoutCount": 5,
+              "recalcStyleCount": 6,
+              "scriptDurationMs": 137.78,
+              "taskDurationMs": 438.63
+            }
+          },
+          "challengeScroll": {
+            "durationMs": 1354.15,
+            "scrollHeightPx": 16624,
+            "viewportHeightPx": 844,
+            "scrollDistancePx": 15780,
+            "scrollSteps": 38,
+            "frameCount": 82,
+            "droppedFramesOver33ms": 0,
+            "p95FrameMs": 16.8,
+            "maxFrameMs": 16.8,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0
+          },
+          "challengeMemory": {
+            "jsHeapUsedBytes": 11780144,
+            "jsHeapTotalBytes": 16392192,
+            "domNodes": 607,
+            "jsEventListeners": 397,
+            "layoutCount": 13,
+            "recalcStyleCount": 44,
+            "scriptDurationMs": 286.72,
+            "taskDurationMs": 1148.1
+          },
+          "afterResumeMemory": {
+            "jsHeapUsedBytes": 15508828,
+            "jsHeapTotalBytes": 21180416,
+            "domNodes": 912,
+            "jsEventListeners": 637,
+            "layoutCount": 8,
+            "recalcStyleCount": 18,
+            "scriptDurationMs": 154.84,
+            "taskDurationMs": 472.07
+          },
+          "monthScreenMemory": {
+            "jsHeapUsedBytes": 13771316,
+            "jsHeapTotalBytes": 24850432,
+            "domNodes": 1938,
+            "jsEventListeners": 724,
+            "layoutCount": 15,
+            "recalcStyleCount": 61,
+            "scriptDurationMs": 334.55,
+            "taskDurationMs": 990.19
+          },
+          "blockCoverage": {
+            "scriptureBlocks": 2,
+            "richTextBlocks": 1,
+            "statementBlocks": 19,
+            "comparisonBlocks": 1,
+            "visualCardsBlocks": 1,
+            "connectedSequenceBlocks": 1,
+            "reflectionBlocks": 1,
+            "optionalStudyBlocks": 1,
+            "prayerBlocks": 1,
+            "companionLinkSections": 1,
+            "renderedParagraphs": 39
+          },
+          "monthCalendarDays": 30,
+          "persistedScreenId": "deepening",
+          "externalDependencies": {
+            "blockedFontStylesheetRequests": 4,
+            "blockedFontStylesheetUrl": "https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600&family=Poppins:wght@400;500;600&display=swap",
+            "unexpectedExternalRequests": [],
+            "imageRequests": []
+          },
+          "connectivityChecks": {
+            "challengeDropObserved": true,
+            "challengeRetryRecovered": true,
+            "todayOutageObserved": true,
+            "todayRetryRecovered": true
+          },
+          "serverRequestCount": 33,
+          "abortedApiRequests": [
+            "GET /api/months/2026-11"
+          ],
+          "consoleErrors": [],
+          "pageErrors": [],
+          "unexpectedRequestFailures": []
+        },
+        {
+          "timings": {
+            "coldTodayMs": 6968.62,
+            "repeatTodayMs": 1392.77,
+            "todayToChallengeErrorMs": 119.23,
+            "challengeRetryToRenderMs": 880.94,
+            "reflectionInteractionMs": 64.42,
+            "optionalStudyExpandMs": 54.38,
+            "advanceScreenMs": 101.32,
+            "exitToTodayMs": 900.66,
+            "reloadTodayInProgressMs": 1369.66,
+            "resumeToSavedScreenMs": 876.81,
+            "openCurrentMonthMs": 1339.43,
+            "todayFailureMs": 1751.01,
+            "todayRetryRecoveryMs": 871.61
+          },
+          "coldToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 2403.8,
+            "loadEventMs": 2403.8,
+            "fcpMs": 2552,
+            "lcpMs": 6916,
+            "cls": 0.0701,
+            "longTaskCount": 4,
+            "longTaskDurationMs": 424,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 78000,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 1926.2,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 3180,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 459.8,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 151700,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 3738.8,
+                "fromCache": false
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 22392,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 1217.9,
+                "fromCache": false
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 308.3,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 331,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 619.5,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 5805552,
+              "jsHeapTotalBytes": 8720384,
+              "domNodes": 114,
+              "jsEventListeners": 184,
+              "layoutCount": 7,
+              "recalcStyleCount": 8,
+              "scriptDurationMs": 522.59,
+              "taskDurationMs": 915.44
+            }
+          },
+          "repeatToday": {
+            "documentTransferBytes": 707,
+            "domContentLoadedMs": 379.4,
+            "loadEventMs": 382.2,
+            "fcpMs": 500,
+            "lcpMs": 1116,
+            "cls": 0.0701,
+            "longTaskCount": 1,
+            "longTaskDurationMs": 51,
+            "staticAssets": [
+              {
+                "path": "/assets/index-76gPYUVQ.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 77700,
+                "decodedBodyBytes": 240600,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/index-D03tQBLB.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 2880,
+                "decodedBodyBytes": 9679,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-ClSYApUz.js",
+                "initiatorType": "script",
+                "transferBytes": 0,
+                "encodedBodyBytes": 151400,
+                "decodedBodyBytes": 556937,
+                "durationMs": 0,
+                "fromCache": true
+              },
+              {
+                "path": "/assets/R06ReaderShell-DLfa2Gqm.css",
+                "initiatorType": "link",
+                "transferBytes": 0,
+                "encodedBodyBytes": 22092,
+                "decodedBodyBytes": 145173,
+                "durationMs": 0,
+                "fromCache": true
+              }
+            ],
+            "apiRequests": [
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 323.2,
+                "fromCache": false
+              },
+              {
+                "path": "/api/challenges",
+                "initiatorType": "fetch",
+                "transferBytes": 822,
+                "encodedBodyBytes": 522,
+                "decodedBodyBytes": 929,
+                "durationMs": 349.2,
+                "fromCache": false
+              },
+              {
+                "path": "/api/months/2026-11",
+                "initiatorType": "fetch",
+                "transferBytes": 1335,
+                "encodedBodyBytes": 1035,
+                "decodedBodyBytes": 6399,
+                "durationMs": 638.9,
+                "fromCache": false
+              }
+            ],
+            "memory": {
+              "jsHeapUsedBytes": 8310584,
+              "jsHeapTotalBytes": 14819328,
+              "domNodes": 220,
+              "jsEventListeners": 366,
+              "layoutCount": 5,
+              "recalcStyleCount": 6,
+              "scriptDurationMs": 134.03,
+              "taskDurationMs": 441.37
+            }
+          },
+          "challengeScroll": {
+            "durationMs": 1367.14,
+            "scrollHeightPx": 16624,
+            "viewportHeightPx": 844,
+            "scrollDistancePx": 15780,
+            "scrollSteps": 38,
+            "frameCount": 83,
+            "droppedFramesOver33ms": 0,
+            "p95FrameMs": 16.7,
+            "maxFrameMs": 16.8,
+            "longTaskCount": 0,
+            "longTaskDurationMs": 0
+          },
+          "challengeMemory": {
+            "jsHeapUsedBytes": 9576548,
+            "jsHeapTotalBytes": 17440768,
+            "domNodes": 607,
+            "jsEventListeners": 397,
+            "layoutCount": 13,
+            "recalcStyleCount": 44,
+            "scriptDurationMs": 303.17,
+            "taskDurationMs": 1188.25
+          },
+          "afterResumeMemory": {
+            "jsHeapUsedBytes": 15489508,
+            "jsHeapTotalBytes": 20918272,
+            "domNodes": 912,
+            "jsEventListeners": 637,
+            "layoutCount": 8,
+            "recalcStyleCount": 18,
+            "scriptDurationMs": 155.89,
+            "taskDurationMs": 475.73
+          },
+          "monthScreenMemory": {
+            "jsHeapUsedBytes": 13750296,
+            "jsHeapTotalBytes": 25374720,
+            "domNodes": 1938,
+            "jsEventListeners": 724,
+            "layoutCount": 15,
+            "recalcStyleCount": 60,
+            "scriptDurationMs": 335.55,
+            "taskDurationMs": 1001.58
+          },
+          "blockCoverage": {
+            "scriptureBlocks": 2,
+            "richTextBlocks": 1,
+            "statementBlocks": 19,
+            "comparisonBlocks": 1,
+            "visualCardsBlocks": 1,
+            "connectedSequenceBlocks": 1,
+            "reflectionBlocks": 1,
+            "optionalStudyBlocks": 1,
+            "prayerBlocks": 1,
+            "companionLinkSections": 1,
+            "renderedParagraphs": 39
+          },
+          "monthCalendarDays": 30,
+          "persistedScreenId": "deepening",
+          "externalDependencies": {
+            "blockedFontStylesheetRequests": 4,
+            "blockedFontStylesheetUrl": "https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600&family=Poppins:wght@400;500;600&display=swap",
+            "unexpectedExternalRequests": [],
+            "imageRequests": []
+          },
+          "connectivityChecks": {
+            "challengeDropObserved": true,
+            "challengeRetryRecovered": true,
+            "todayOutageObserved": true,
+            "todayRetryRecovered": true
+          },
+          "serverRequestCount": 33,
+          "abortedApiRequests": [
+            "GET /api/months/2026-11"
+          ],
+          "consoleErrors": [],
+          "pageErrors": [],
+          "unexpectedRequestFailures": []
+        }
+      ]
+    }
+  ]
+}
