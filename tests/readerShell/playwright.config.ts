@@ -7,6 +7,7 @@ export default defineConfig({
     'month-shelf.spec.ts',
     'responsiveAccessibility.spec.ts',
     'foundations-overview.spec.ts',
+    'saved-scripture-capture.spec.ts',
     'guided-tutorial/shell.spec.ts',
     // Saffron Pavilion (#328): connected G09 J1–J7 on production bundles.
     'g09-connected/journeys.spec.ts',

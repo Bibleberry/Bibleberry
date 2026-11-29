@@ -898,7 +898,7 @@ test('G09 J6 Saved Scripture stays independent: recent-first records, search, an
   const gateway = new SyntheticGateway()
   await startProfile(context, gateway)
   await seedOnboarded(context)
-  // Records as an earlier capture surface would have stored them (R06 has no capture control; see F4).
+  // Seeded multi-date records verify chronological recent-first ordering, Bible-book browse, and search independence.
   await context.addInitScript(key => {
     if (window !== window.top || localStorage.getItem(key) !== null) return
     localStorage.setItem(key, JSON.stringify({
@@ -955,16 +955,72 @@ test('KNOWN GAP F3 — the full earned-Card view offers Share', async ({ page, c
   await expect(dialog.getByRole('button', { name: /Share/ })).toBeVisible({ timeout: 2_000 })
 })
 
-// Finding F4: approved "Save Scripture from anywhere" has no R06 capture control (legacy App only).
-test('KNOWN GAP F4 — the R06 Challenge reader offers Save Scripture for its Scripture reference', async ({ page, context }) => {
-  test.fail(true, 'F4: SaveScriptureControl is mounted only in the legacy App, not in any R06 surface')
+// Cedar Dovetail (Issue #398): positive G09 regression resolving Saffron Pavilion F4 via genuine in-app R06 capture.
+test('G09 J6 F4 — R06 in-app Save Scripture capture creates durable independent records with Bible-book browsing', async ({
+  page,
+  context,
+}) => {
   const gateway = new SyntheticGateway()
   await startProfile(context, gateway)
   await seedOnboarded(context)
+  const errors = watchErrors(page)
+  await page.setViewportSize({ width: 375, height: 700 })
   await page.goto(r06.url)
+
+  // Capture Psalm 23:1 (WEB) directly inside today's R06 Challenge reader without completing the Challenge.
   await page.getByTestId('today-primary-cta').click()
   await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 1 of 2')
-  await expect(page.getByRole('button', { name: /Save Scripture/i })).toBeVisible({ timeout: 2_000 })
+  const savePsalm = page.getByRole('button', { name: 'Save Psalm 23:1 (WEB) to Saved Scripture' })
+  await expect(savePsalm).toBeVisible()
+  await expect(savePsalm).toHaveAttribute('aria-pressed', 'false')
+  await savePsalm.click()
+  const removePsalm = page.getByRole('button', { name: 'Remove Psalm 23:1 (WEB) from Saved Scripture' })
+  await expect(removePsalm).toHaveAttribute('aria-pressed', 'true')
+  await button(page, 'Exit').click()
+  await expect(todayHeading(page)).toBeVisible()
+
+  // Capture John 1:1 (WEB) from a historical Challenge without completing or modifying Shelf.
+  await tab(page, 'Library')
+  await button(page, 'Browse All Months').click()
+  await page.getByRole('button', { name: /Open October 2026/ }).click()
+  await button(page, 'Continue').click()
+  await button(page, 'Begin the Month').click()
+  await page.getByRole('button', { name: /Test Challenge 25/ }).click()
+  const saveJohn = page.getByRole('button', { name: 'Save John 1:1 (WEB) to Saved Scripture' })
+  await expect(saveJohn).toBeVisible()
+  await saveJohn.click()
+  await expect(page.getByRole('button', { name: 'Remove John 1:1 (WEB) from Saved Scripture' })).toHaveAttribute('aria-pressed', 'true')
+  await button(page, 'Exit').click()
+
+  // Verify Saved Scripture displays genuinely captured records (recent-first default), Bible-book browse, and reload durability.
+  await tab(page, 'Collections')
+  const main = page.getByRole('main')
+  await expect(main.getByRole('region', { name: 'Earned Scripture Cards', exact: true }).getByRole('img')).toHaveCount(0)
+  await main.getByRole('button', { name: 'Saved Scripture', exact: true }).click()
+  const references = main.locator('.saved-scripture-card__reference')
+  await expect(references).toHaveText(['John 1:1', 'Psalm 23:1'])
+
+  // Browse by Bible Book orders canonical books Genesis..Revelation (Psalms before John).
+  await main.getByRole('button', { name: 'Browse by Bible Book', exact: true }).click()
+  await expect(main.locator('.saved-scripture-book-btn__name')).toHaveText(['Psalms', 'John'])
+  await main.getByRole('button', { name: 'Psalms: 1 saved reference' }).click()
+  await expect(main.getByRole('heading', { name: 'Psalms', level: 2 })).toBeVisible()
+  await expect(references).toHaveText(['Psalm 23:1'])
+  await main.getByRole('button', { name: 'Back to Bible books' }).click()
+  await expect(main.getByRole('button', { name: 'Psalms: 1 saved reference' })).toBeFocused()
+
+  // Reload confirms durable persistence and zero completion, award, or Shelf side effects.
+  await page.reload()
+  await expect(main.locator('.saved-scripture-card__reference')).toHaveText(['John 1:1', 'Psalm 23:1'])
+  const storedParticipation = await participation(page)
+  expect(storedParticipation.completedChallenges).toEqual({})
+  expect(storedParticipation.earnedAwards ?? {}).toEqual({})
+  expect(storedParticipation.savedScriptures).toHaveLength(2)
+  expect((await shelf(page))?.state ?? { activeFocusMonth: null, months: [] }).toEqual({
+    activeFocusMonth: null,
+    months: [],
+  })
+  expect(errors).toEqual([])
 })
 
 // ---------- feature flag off ----------
