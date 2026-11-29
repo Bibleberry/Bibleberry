@@ -22,7 +22,7 @@ The reader embeds third-party media: YouTube (`youtube-nocookie.com`) and Simple
 
 **Deferred, with a named next step:**
 
-- **Resource CSP** (`default-src`, `script-src`, `img-src`, `frame-src`, `connect-src`, …). A wrong policy breaks the reader silently. First inventory the origins actually used per environment, at minimum: self, Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`), `cdn.sanity.io`, the YouTube and Simplecast embed hosts, and the Supabase project URL. Then ship it as `Content-Security-Policy-Report-Only` on staging, review the violations during the synthetic-month rehearsal (Distant Horizon #335), and only then enforce. Owner: Engineering Planning, before beta.
+- **Resource CSP** (`default-src`, `script-src`, `img-src`, `frame-src`, `connect-src`, …). A wrong policy breaks the reader silently. First inventory the origins actually used per environment, at minimum: self, Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`), `cdn.sanity.io`, the YouTube and Simplecast embed hosts, and the Supabase project URL. Then ship it as `Content-Security-Policy-Report-Only` on staging, review the violations during the synthetic-month rehearsal (Distant Horizon #335), and only then enforce. Engineering intake owner: Dev, before beta; implementation and service changes require applicable authorization.
 - **HSTS.** It belongs to the production custom domain, not to `workers.dev`, and preloading is hard to reverse. Decide with the domain setup.
 
 The Release Gateway's `/api/*` responses come from the Worker and are not affected by this file. They are JSON with `Cache-Control: no-store` and unchanged CORS. Adding headers there was not part of this decision.

@@ -19,7 +19,7 @@ The procedure exists to reduce single-model blind spots, challenge unsupported a
 
 - **Aaron** alone authorizes a Convocation, sets the decision question and constraints, and decides what conclusions to adopt. An AI consensus has no independent project authority.
 - **General Administration** maintains this procedure, assists with assembling the brief and recording the outcome when asked, and handles authorized governance-documentation changes through the existing Issue → PR → Checks & Merge → owner-merge process.
-- **Engineering Issue Planning** may recommend a Convocation, supply accepted roadmap and Issue evidence, compare findings, and convert approved engineering outcomes into bounded candidate Issues and Project classifications under its charter.
+- **Research** may recommend or conduct commissioned inquiry and supply evidence; all departments may record deduplicated candidate Issues under the shared intake authority. Dev evaluates engineering readiness and Project classification.
 - **Development Management** may recommend a Convocation, supply implementation/dependency evidence, and later determine readiness, sequence, and coding-agent dispatch for owner-authorized work.
 - **Independent Review** retains its established exact-HEAD technical PR review responsibility. A Three Families assessment cannot replace required Independent Review, CI evidence, Checks & Merge, or owner acceptance.
 - **Alexis** retains theological, editorial, and applicable ministry-facing visual authority.
@@ -64,7 +64,7 @@ The goal is independent evidence-informed judgment, not three copies of a favore
 
 ## 6. Synthesis and adjudication
 
-After all three independent reports are complete, a designated synthesizer (a model, Planning, Admin, or a person selected by Aaron) may read them together and verify material conflicts against current authoritative sources.
+After all three independent reports are complete, a designated synthesizer (a model, department, or person selected by Aaron) may read them together and verify material conflicts against current authoritative sources.
 
 The synthesis must:
 
@@ -75,7 +75,7 @@ The synthesis must:
 5. Propose one defensible action sequence, specific acceptance evidence, parallelizable work, decisions required, and items to defer.
 6. State any remaining dissent, testing/access limitations, and the consequence of choosing a different option.
 
-A fourth Planning or expert contribution can inform synthesis, but it must be labeled as a **dependent evaluation**, not counted as a fourth independent family. A later synthesis model is an adjudicator, not another independent vote.
+A fourth departmental or expert contribution can inform synthesis, but it must be labeled as a **dependent evaluation**, not counted as a fourth independent family. A later synthesis model is an adjudicator, not another independent vote.
 
 ## 7. Owner decision and execution handoff
 
@@ -92,7 +92,7 @@ The synthesizer presents an **owner decision brief** containing:
 
 Once approved:
 
-- **Planning** checks for existing Issue coverage, creates or clarifies bounded engineering candidate Issues within its authority, applies the canonical milestone/workstream classification, and places them in Triage.
+- **The discoverer** checks for existing Issue coverage and may create or clarify bounded candidate Issues under shared intake authority. Dev evaluates engineering scope and applies the canonical milestone/workstream classification and Triage placement.
 - **Development Management** evaluates readiness and sequencing and coordinates separately authorized implementation.
 - **Independent Review (including Checks & Merge) and Aaron** retain their normal respective review, check, merge, and release controls.
 - Approved product or roadmap changes go through their established authoritative documents; raw assessment reports do **not** automatically amend the canonical roadmap.
@@ -127,7 +127,7 @@ The next department/conversation must be able to recover the accepted outcome fr
 - [ ] Responses preserve their evidence, limitations, alternatives, and uncertainty.
 - [ ] Synthesis adjudicated discrepancies against authoritative sources.
 - [ ] Aaron recorded explicit decisions or deferrals.
-- [ ] Approved actions were routed to Planning, Dev, Review, and Admin under existing authority.
+- [ ] Approved actions have a responsible owner and durable next action under existing authority.
 - [ ] Resulting Issue/PR links and acceptance gates are traceable in GitHub.
 
 **Governing principle:** *Three independent perspectives inform the decision. Verified evidence tests their claims. Aaron authorizes what Bibleberry does next.*

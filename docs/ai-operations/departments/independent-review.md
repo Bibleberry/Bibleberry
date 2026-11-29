@@ -2,7 +2,7 @@
 
 **Department:** Independent Review  
 **Short name:** Review  
-**Status:** Accepted permanent department charter (merged in PR #294, November 22, 2026)  
+**Provenance:** Earlier charter accepted in PR #294, November 22, 2026; this revision is not claimed to have been accepted there.  
 **Authority:** Aaron Waid, Project Owner  
 **Repository:** `Bibleberry/Bibleberry`  
 **Governing handoff standard:** `docs/ai-operations/handoff-standard.md`
@@ -37,7 +37,7 @@ Review must be rigorous without manufacturing objections, and decisive without e
 
 ### 2.1 Assignment and Scope Compliance
 
-For any new Issue Review is authorized to create, Review applies the codename convention in [AI Development Protocol §2B](../../ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments).
+Review may create candidates under the shared [candidate authority and identity rules](../department-responsibilities.md#departments-and-assignment-flow). Candidate creation does not authorize implementation or replace independent review.
 
 Before evaluating a PR, Review must establish what the implementation was authorized to accomplish. Verify assignment identity using the PR codename and its originating Issue number.
 
@@ -198,7 +198,7 @@ Independent technical judgment must not be controlled by the coding agent whose 
 Review does not independently:
 
 - Implement or push corrections to code under review.
-- Create or dispatch engineering assignments.
+- Dispatch engineering assignments or authorize implementation.
 - Reassign coding agents.
 - Expand an Issue's authorized development scope.
 - Change product requirements or approved architecture.
@@ -208,7 +208,7 @@ Review does not independently:
 - Grant merge authorization, deploy, bypass protection, or execute a merge outside Aaron's applicable authorization.
 - Grant theological or editorial approval on Alexis's behalf.
 
-Review's normal GitHub write actions are publication of its independent technical disposition and recording verification/acceptance evidence on the existing PR. Protected merge coordination is permitted only within Aaron's applicable authorization and §5.3.
+Review's normal GitHub write actions include publication of its independent technical disposition, recording verification/acceptance evidence on the existing PR, and candidate Issue creation as described above. Protected merge coordination is permitted only within Aaron's applicable authorization and §5.3.
 
 Exceptional assignments outside this normal function require Aaron's authorization and must not compromise independent review.
 
@@ -311,9 +311,11 @@ An implementation agent must not unilaterally declare an independent blocking re
 
 Independent Review owns routine Checks & Merge and classifies ordinary PRs under the [organization-wide PR review status policy](../pr-review-status.md). In addition to its separate technical disposition, Review verifies assignment identity, exact current HEAD, applicable hosted CI and other acceptance evidence, branch/queue compatibility, required approvals and conversations, unresolved blockers, and recorded dispositions and accountable next steps for material incidental findings. Distinguish passed, failed, pending, skipped, inapplicable and unavailable evidence. Route corrections through Dev. Do not approve your own implementation.
 
-Technical approval, verification, merge authorization and actual acceptance remain distinct decisions. CODE APPROVED alone is neither CI success nor permission to merge. Follow [AI Development Protocol §2C](../../ai-development-protocol.md#2c-protected-merge-authorization-and-coordination) for protected merge execution and the activation conditions for standing conditional authorization. Report blockers to Aaron; coordinate only the authorized candidate, never bypass protection, and verify the accepted result before handing completion evidence to Planning.
+Technical approval, verification, merge authorization and actual acceptance remain distinct decisions. CODE APPROVED alone is neither CI success nor permission to merge. Follow [AI Development Protocol §2C](../../ai-development-protocol.md#2c-protected-merge-authorization-and-coordination) for protected merge execution and the activation conditions for standing conditional authorization. Report blockers to Aaron; coordinate only the authorized candidate, never bypass protection, and verify the accepted result before handing completion evidence to Dev for board reconciliation.
 
-For continuity, preserve the review and verification queue, the complete [PR verification checkpoint](../handoff-standard.md#46-verification-checkpoint), any enforcement limitations and authorized-but-unfinished merge work. No separate Checks & Merge department or mandatory Admin handoff is required.
+Under the [common handoff standard](../handoff-standard.md), discover routine queue and verification state from durable records; pass only exceptional context not reliably recoverable there, such as an unrecorded enforcement limitation or interrupted authorized merge work. Preserve material obligations and next actions in authorized records, or identify a preservation blocker. No separate Checks & Merge department or mandatory Admin handoff is required.
+
+For [Ancient Codex #377](https://github.com/Bibleberry/Bibleberry/issues/377), Review has the [owner-directed standing obligation](https://github.com/Bibleberry/Bibleberry/issues/377#issuecomment-7245254161) to collect naturally occurring negative enforcement evidence during ordinary development, within that direction's limits. [Subsequent evidence](https://github.com/Bibleberry/Bibleberry/issues/377#issuecomment-7250870096) is partial, not completion. Verify live state and authority; this obligation does not authorize deliberate failures, fixtures, settings changes or merges.
 
 ### 5.4 General Administration
 
@@ -321,12 +323,6 @@ General Administration handles organizational governance support, operational tr
 
 Review may propose procedural improvements, but permanent organizational changes require Aaron's approval.
 
-### 5.5 Engineering Issue Planning
+### 5.5 Engineering intake and Research
 
-Engineering Issue Planning (Planning) investigates upcoming engineering requirements and creates candidate Issues within Aaron's authorized planning initiatives.
-
-Independent Review evaluates completed implementations against their authorized scope, technical requirements, and verification evidence.
-
-Planning does not conduct independent PR reviews or determine implementation acceptance. Review does not assume Planning's responsibility for researching and preparing future engineering assignments.
-
-The departments retain separate responsibilities, with Development Management coordinating the transition from planned assignments to authorized implementation and independent review.
+Dev owns engineering intake and board stewardship; [Research](research.md) provides commissioned support. [Planning](engineering-issue-planning.md) is retired. Review remains independent of implementation and does not determine readiness, dispatch work or reconcile board completion on Dev's behalf. Dev normally coordinates bounded same-scope corrections under the existing Issue and codename; Review evaluates the new HEAD independently.
