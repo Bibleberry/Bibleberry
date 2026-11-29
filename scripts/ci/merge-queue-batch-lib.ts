@@ -349,10 +349,9 @@ export type StoredBatchState = BatchState | LegacyBatchStateV1;
 export interface WorkflowApprovalExpectations {
   expectedWorkflowPath?: string;
   expectedEvent?: string;
-  expectedEvents?: string[];
   expectedHeadBranch?: string;
   expectedJobName?: string;
-  expectedJobNames?: string[];
+  expectedActionByEvent?: Record<string, { jobName: string; stepName: string }>;
   expectedPreflightJobName?: string;
   allowInProgressJob?: boolean;
   allowInterruptedJob?: boolean;
@@ -368,6 +367,9 @@ export interface ApprovalVerificationResult {
   actor?: string;
   hasExpectedJob?: boolean;
   interrupted?: boolean;
+  inProgress?: boolean;
+  jobStartedAt?: string;
+  jobCompletedAt?: string;
 }
 
 export interface GitHubBatchClient {
@@ -2479,7 +2481,6 @@ async function verifyPersistedBatchAuthority(
     authorizedOwners: string[];
     requireWorkflowApprovalRecord?: boolean;
     isOriginatingStartRun?: boolean;
-    allowInterruptedJob?: boolean;
     reconcileRunId?: string;
     now?: () => string;
     authorizedManifest?: AuthorizedBatchManifest;
@@ -2489,6 +2490,7 @@ async function verifyPersistedBatchAuthority(
   reason?: string;
   manifest?: AuthorizedBatchManifest;
   reconcileRecovery?: ReconcileRecoveryRecord;
+  waitingForRecovery?: boolean;
 }> {
   const {
     owner,
@@ -2496,7 +2498,6 @@ async function verifyPersistedBatchAuthority(
     authorizedOwners,
     requireWorkflowApprovalRecord = false,
     isOriginatingStartRun = false,
-    allowInterruptedJob = false,
     reconcileRunId,
     now = () => new Date().toISOString(),
     authorizedManifest,
@@ -2564,7 +2565,6 @@ async function verifyPersistedBatchAuthority(
   }
 
   let verifiedManifest: AuthorizedBatchManifest | undefined;
-  let recordedRecovery: ReconcileRecoveryRecord | undefined;
 
   if (state.workflowRunId) {
     if (!client.verifyWorkflowApproval) {
@@ -2573,39 +2573,6 @@ async function verifyPersistedBatchAuthority(
         reason: `Persisted batch ${state.batchId} requires live run-approval verification for run ${state.workflowRunId}, but verifyWorkflowApproval is unavailable.`,
       };
     }
-    const hasRecoveredInterruptedStart =
-      !isOriginatingStartRun &&
-      state.reconcileRecovery?.startRunId === state.workflowRunId;
-
-    if (hasRecoveredInterruptedStart && !allowInterruptedJob) {
-      if (!state.reconcileRecovery?.reconcileRunId) {
-        return {
-          ok: false,
-          reason: `Persisted batch ${state.batchId} has reconcileRecovery for run ${state.workflowRunId} without a verifiable reconcileRunId; refusing unattended continuation.`,
-        };
-      }
-      const recoveryRunAuth = await client.verifyWorkflowApproval(
-        owner,
-        repo,
-        state.reconcileRecovery.reconcileRunId,
-        RUNTIME_ENVIRONMENT_NAME,
-        authorizedOwners,
-        {
-          expectedWorkflowPath: COORDINATOR_WORKFLOW_PATH,
-          expectedEvents: ['workflow_dispatch', 'schedule'],
-          expectedHeadBranch: 'main',
-          expectedJobNames: [RECONCILE_JOB_NAME, WATCHDOG_RECONCILE_JOB_NAME],
-          allowInProgressJob: true,
-        },
-      );
-      if (!recoveryRunAuth.ok) {
-        return {
-          ok: false,
-          reason: `Persisted batch ${state.batchId} failed live reconcile-recovery verification for run ${state.reconcileRecovery.reconcileRunId}: ${recoveryRunAuth.reason}`,
-        };
-      }
-    }
-
     const approval = await client.verifyWorkflowApproval(
       owner,
       repo,
@@ -2619,7 +2586,7 @@ async function verifyPersistedBatchAuthority(
         expectedJobName: START_JOB_NAME,
         expectedPreflightJobName: PREFLIGHT_JOB_NAME,
         allowInProgressJob: isOriginatingStartRun,
-        allowInterruptedJob: allowInterruptedJob || hasRecoveredInterruptedStart,
+        allowInterruptedJob: !isOriginatingStartRun,
       },
     );
     if (!approval.ok) {
@@ -2628,20 +2595,6 @@ async function verifyPersistedBatchAuthority(
         reason: `Persisted batch ${state.batchId} failed live owner-approval verification for workflow run ${state.workflowRunId}: ${approval.reason}`,
       };
     }
-    if (allowInterruptedJob && approval.interrupted && !hasRecoveredInterruptedStart) {
-      if (!reconcileRunId) {
-        return {
-          ok: false,
-          reason: `Persisted batch ${state.batchId} interrupted start run ${state.workflowRunId} requires a verifiable reconcileRunId to record durable recovery.`,
-        };
-      }
-      recordedRecovery = {
-        startRunId: state.workflowRunId,
-        reconcileRunId,
-        recoveredAt: now(),
-      };
-    }
-
     // Bind persisted state (including reviewCommentDigest) to the immutable manifest artifact
     // uploaded by the approved start run on start (when supplied/available) and on every
     // continuation/reconciliation run (defeating mutable-state substitution and digest stripping).
@@ -2651,7 +2604,7 @@ async function verifyPersistedBatchAuthority(
         return manifestCheck;
       }
       verifiedManifest = authorizedManifest;
-    } else if (!isOriginatingStartRun && (requireWorkflowApprovalRecord || client.getAuthorizedManifest)) {
+    } else if (!isOriginatingStartRun && (approval.interrupted || requireWorkflowApprovalRecord || client.getAuthorizedManifest)) {
       if (!client.getAuthorizedManifest) {
         return {
           ok: false,
@@ -2671,9 +2624,83 @@ async function verifyPersistedBatchAuthority(
       }
       verifiedManifest = manifest;
     }
+    if (approval.interrupted) {
+      const verifyRecovery = async (runId: string, recoveredAt: string, recording: boolean) => {
+        const run = await client.verifyWorkflowApproval!(
+          owner,
+          repo,
+          runId,
+          RUNTIME_ENVIRONMENT_NAME,
+          authorizedOwners,
+          {
+            expectedWorkflowPath: COORDINATOR_WORKFLOW_PATH,
+            expectedHeadBranch: 'main',
+            expectedActionByEvent: {
+              workflow_dispatch: {
+                jobName: RECONCILE_JOB_NAME,
+                stepName: 'Reconcile batch state with live GitHub PRs',
+              },
+              schedule: {
+                jobName: WATCHDOG_RECONCILE_JOB_NAME,
+                stepName: 'Reconcile active batch state',
+              },
+            },
+            allowInProgressJob: true,
+            allowInterruptedJob: !recording,
+          },
+        );
+        const startCompletedAt = Date.parse(approval.jobCompletedAt ?? '');
+        const recordedTime = Date.parse(recoveredAt);
+        const startedTime = Date.parse(run.jobStartedAt ?? '');
+        const completedTime = Date.parse(run.jobCompletedAt ?? '');
+        // GitHub reports job timestamps to the second. The recovery record has millisecond precision.
+        const insideJobWindow = startCompletedAt <= startedTime && startedTime <= recordedTime &&
+          (run.inProgress || recordedTime < completedTime + 1000);
+        if (!run.ok || runId === state.workflowRunId || !insideJobWindow || (recording && !run.inProgress)) {
+          return {
+            ok: false as const,
+            reason: `Batch ${state.batchId} failed live reconcile-recovery verification for run ${runId}: ${run.reason ?? 'recovery evidence does not match the job execution window'}.`,
+          };
+        }
+        return { ok: true as const, completed: !run.inProgress && !run.interrupted };
+      };
+
+      const recovery = state.reconcileRecovery;
+      if (recovery) {
+        if (recovery.startRunId !== state.workflowRunId || !recovery.reconcileRunId) {
+          return {
+            ok: false,
+            reason: `Persisted batch ${state.batchId} has recovery evidence without a verifiable reconcileRunId bound to its start run.`,
+          };
+        }
+        const prior = await verifyRecovery(recovery.reconcileRunId, recovery.recoveredAt, false);
+        if (!prior.ok) {
+          return prior;
+        }
+        if (prior.completed) {
+          return { ok: true, manifest: verifiedManifest };
+        }
+      }
+
+      if (!reconcileRunId) {
+        return { ok: true, waitingForRecovery: true };
+      }
+
+      const recoveredAt = now();
+      const current = await verifyRecovery(reconcileRunId, recoveredAt, true);
+      if (!current.ok) {
+        // Preserve the active state so a subsequent authorized watchdog or manual run can recover it.
+        return { ok: true, waitingForRecovery: true, reason: current.reason };
+      }
+      return {
+        ok: true,
+        manifest: verifiedManifest,
+        reconcileRecovery: { startRunId: state.workflowRunId, reconcileRunId, recoveredAt },
+      };
+    }
   }
 
-  return { ok: true, manifest: verifiedManifest, reconcileRecovery: recordedRecovery };
+  return { ok: true, manifest: verifiedManifest };
 }
 
 async function stopBatchState(
@@ -2775,7 +2802,6 @@ async function driveBatchProgress(
   options: {
     owner: string;
     repo: string;
-    fromReconcile?: boolean;
     reconcileRunId?: string;
     isOriginatingStartRun?: boolean;
     authorizedManifest?: AuthorizedBatchManifest;
@@ -2784,7 +2810,6 @@ async function driveBatchProgress(
   const {
     owner,
     repo,
-    fromReconcile = false,
     reconcileRunId,
     isOriginatingStartRun = false,
     authorizedManifest,
@@ -2808,7 +2833,6 @@ async function driveBatchProgress(
     authorizedOwners,
     requireWorkflowApprovalRecord,
     isOriginatingStartRun,
-    allowInterruptedJob: fromReconcile,
     reconcileRunId,
     now,
     authorizedManifest,
@@ -2816,6 +2840,13 @@ async function driveBatchProgress(
   if (!authority.ok) {
     const stopped = await stopBatchState(client, owner, repo, state, authority.reason!, now);
     return { action: 'stopped', state: stopped, message: stopped.stopReason! };
+  }
+  if (authority.waitingForRecovery) {
+    return {
+      action: 'waiting',
+      state,
+      message: authority.reason ?? `Batch ${state.batchId} is waiting for verified reconciliation of its interrupted start.`,
+    };
   }
   if (authority.reconcileRecovery) {
     state = {
@@ -4056,7 +4087,7 @@ export async function handlePullRequestClosed(
 
   if (state.activePrNumber !== prNumber) {
     if (merged) {
-      return driveBatchProgress(client, state, { ...options, fromReconcile: true });
+      return driveBatchProgress(client, state, options);
     }
     return {
       action: 'ignored',
@@ -4065,7 +4096,7 @@ export async function handlePullRequestClosed(
     };
   }
 
-  return driveBatchProgress(client, state, { ...options, fromReconcile: true });
+  return driveBatchProgress(client, state, options);
 }
 
 /**
@@ -4315,7 +4346,6 @@ export async function reconcileBatch(
 
   return driveBatchProgress(client, state, {
     ...options,
-    fromReconcile: true,
     reconcileRunId: reconcileRunId ?? requireApproval?.workflowRunId,
   });
 }

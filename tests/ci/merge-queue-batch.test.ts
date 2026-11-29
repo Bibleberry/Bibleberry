@@ -2509,7 +2509,6 @@ test('verifyWorkflowApproval rejects omitted/null/malformed required metadata (r
 
 test('interrupted start -> reconcile -> awaiting_checks -> ordinary checks/advance continuation completes multi-PR batch with live run verification', async () => {
   const ENTRY_1_MERGED_HEAD = '1212121212121212121212121212121212121212';
-  const ENTRY_2_MERGED_HEAD = '3434343434343434343434343434343434343434';
   const manifest = buildAuthorizedManifest({
     owner: 'Bibleberry',
     repo: 'Bibleberry',
@@ -2536,7 +2535,13 @@ test('interrupted start -> reconcile -> awaiting_checks -> ordinary checks/advan
 
   const originalFetch = globalThis.fetch;
   let recoveryRunEvent: 'schedule' | 'workflow_dispatch' = 'schedule';
-  let recoveryRunJobName = WATCHDOG_RECONCILE_JOB_NAME;
+  const recoveryPhases = new Map<string, 'in_progress' | 'success' | 'cancelled'>([
+    ['9202', 'in_progress'],
+    ['9203', 'in_progress'],
+  ]);
+  let skippedFirst = true;
+  let wrongJob = false;
+  let staleRecovery = false;
 
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -2559,7 +2564,12 @@ test('interrupted start -> reconcile -> awaiting_checks -> ordinary checks/advan
         JSON.stringify({
           jobs: [
             { name: PREFLIGHT_JOB_NAME, status: 'completed', conclusion: 'success' },
-            { name: START_JOB_NAME, status: 'completed', conclusion: 'cancelled' },
+            {
+              name: START_JOB_NAME,
+              status: 'completed',
+              conclusion: 'cancelled',
+              completed_at: '2026-11-29T15:01:00Z',
+            },
           ],
         }),
         { status: 200 },
@@ -2583,7 +2593,7 @@ test('interrupted start -> reconcile -> awaiting_checks -> ordinary checks/advan
     if (url.endsWith('/actions/artifacts/9201/zip')) {
       return new Response(Buffer.from(manifestZip), { status: 200 });
     }
-    if (url.endsWith('/actions/runs/9202')) {
+    if (/\/actions\/runs\/920[23]$/.test(url)) {
       return new Response(
         JSON.stringify({
           path: COORDINATOR_WORKFLOW_PATH,
@@ -2597,13 +2607,33 @@ test('interrupted start -> reconcile -> awaiting_checks -> ordinary checks/advan
         { status: 200 },
       );
     }
-    if (url.includes('/actions/runs/9202/jobs')) {
-      return new Response(
-        JSON.stringify({
-          jobs: [{ name: recoveryRunJobName, status: 'in_progress', conclusion: null }],
-        }),
-        { status: 200 },
-      );
+    const recoveryRun = /\/actions\/runs\/(920[23])\/jobs/.exec(url);
+    if (recoveryRun) {
+      const recoveryPhase = recoveryPhases.get(recoveryRun[1]);
+      const scheduled = recoveryRunEvent === 'schedule';
+      const inProgress = recoveryPhase === 'in_progress';
+      const status = inProgress ? 'in_progress' : 'completed';
+      const conclusion = inProgress ? null : recoveryPhase;
+      const executedJob = {
+        name: wrongJob ? ABORT_JOB_NAME : scheduled ? WATCHDOG_RECONCILE_JOB_NAME : RECONCILE_JOB_NAME,
+        status,
+        conclusion,
+        started_at: staleRecovery ? '2026-11-29T14:00:00Z' : '2026-11-29T15:04:00Z',
+        completed_at: inProgress ? null : '2026-11-29T15:06:00Z',
+        steps: [{
+          name: scheduled ? 'Reconcile active batch state' : 'Reconcile batch state with live GitHub PRs',
+          status,
+          conclusion,
+        }],
+      };
+      const skippedJob = {
+        name: scheduled ? RECONCILE_JOB_NAME : WATCHDOG_RECONCILE_JOB_NAME,
+        status: 'completed',
+        conclusion: 'skipped',
+      };
+      return new Response(JSON.stringify({
+        jobs: skippedFirst ? [skippedJob, executedJob] : [executedJob, skippedJob],
+      }), { status: 200 });
     }
     return new Response(JSON.stringify({ message: 'Not found' }), { status: 404 });
   }) as typeof fetch;
@@ -2701,42 +2731,55 @@ test('interrupted start -> reconcile -> awaiting_checks -> ordinary checks/advan
       nextAction: 'Awaiting checks after interrupted start',
     });
 
-    // 1. Ordinary checks wakeup BEFORE reconcile fails closed (not yet recovered)!
+    const initialState = await client.getBatchState('Bibleberry', 'Bibleberry');
     const fixedNow = () => '2026-11-29T15:05:00.000Z';
-    const preReconcileChecks = await handleChecksCompleted(client, {
-      owner: 'Bibleberry',
-      repo: 'Bibleberry',
-      headSha: ENTRY_1_MERGED_HEAD,
-      requireWorkflowApprovalRecord: true,
-      now: fixedNow,
-    });
-    assert.equal(preReconcileChecks.action, 'stopped');
-    assert.match(preReconcileChecks.message, /did not execute "Authorize and start direct-merge batch"/);
+    const runtime = { owner: 'Bibleberry', repo: 'Bibleberry', requireWorkflowApprovalRecord: true, now: fixedNow };
+    const checks = () => handleChecksCompleted(client, { ...runtime, headSha: ENTRY_1_MERGED_HEAD });
 
-    // Restore awaiting_checks state and run legitimate reconcileBatch (run 9202).
-    const stoppedState = (await client.getBatchState('Bibleberry', 'Bibleberry')) as BatchState;
-    await client.saveBatchState('Bibleberry', 'Bibleberry', {
-      ...stoppedState,
-      status: 'awaiting_checks',
-      activePrNumber: 401,
-      activeReviewedHeadSha: SHA_1,
-      activeHeadSha: ENTRY_1_MERGED_HEAD,
-      awaitingChecksSince: '2026-11-29T15:00:00.000Z',
-      stopReason: undefined,
-    });
+    // The ordinary wakeups leave the original persisted state eligible for watchdog recovery.
+    const preReconcileChecks = await checks();
+    assert.equal(preReconcileChecks.action, 'waiting');
+    assert.match(preReconcileChecks.message, /waiting for verified reconciliation/);
+    assert.equal((await handlePullRequestClosed(client, { ...runtime, prNumber: 499, merged: true })).action, 'waiting');
+    assert.deepEqual(await client.getBatchState('Bibleberry', 'Bibleberry'), initialState);
+    assert.equal(client.merges.length, 0);
+    assert.equal(client.updates.length, 0);
 
-    const reconciled = await reconcileBatch(client, {
-      owner: 'Bibleberry',
-      repo: 'Bibleberry',
-      reconcileRunId: '9202',
-      requireWorkflowApprovalRecord: true,
-      now: fixedNow,
-    });
+    wrongJob = true;
+    const wrongAction = await reconcileBatch(client, { ...runtime, reconcileRunId: '9202' });
+    assert.match(wrongAction.message, /failed live reconcile-recovery verification/);
+    wrongJob = false;
+    staleRecovery = true;
+    const staleAction = await reconcileBatch(client, { ...runtime, reconcileRunId: '9202' });
+    assert.match(staleAction.message, /recovery evidence does not match the job execution window/);
+    staleRecovery = false;
+    assert.deepEqual(await client.getBatchState('Bibleberry', 'Bibleberry'), initialState);
+
+    const reconciled = await reconcileBatch(client, { ...runtime, reconcileRunId: '9202' });
     assert.equal(reconciled.action, 'awaiting_checks');
     assert.equal((reconciled.state as BatchState).reconcileRecovery?.startRunId, '9201');
     assert.equal((reconciled.state as BatchState).reconcileRecovery?.reconcileRunId, '9202');
 
-    // 2. Now PR 401's CI finishes and ordinary handleChecksCompleted (`fromReconcile: false`) wakes up!
+    // An in-progress or interrupted recovery cannot authorize an ordinary wakeup.
+    assert.equal((await checks()).action, 'waiting');
+    recoveryPhases.set('9202', 'cancelled');
+    assert.equal((await checks()).action, 'waiting');
+    assert.deepEqual(await client.getBatchState('Bibleberry', 'Bibleberry'), reconciled.state);
+    assert.equal(client.merges.length, 0);
+    assert.equal(client.updates.length, 0);
+
+    // A verified retry replaces the interrupted receipt. A completed scheduled job
+    // remains verifiable whichever order GitHub returns the jobs in.
+    const retried = await reconcileBatch(client, { ...runtime, reconcileRunId: '9203' });
+    assert.equal(retried.action, 'awaiting_checks');
+    assert.equal((retried.state as BatchState).reconcileRecovery?.reconcileRunId, '9203');
+    recoveryPhases.set('9203', 'success');
+    for (const order of [true, false]) {
+      skippedFirst = order;
+      assert.equal((await checks()).action, 'awaiting_checks');
+    }
+
+    // Fresh CI for the first PR advances the same batch and starts the next PR.
     pr401.mergeStateStatus = 'CLEAN';
     pr401.statusCheckRollup!.state = 'SUCCESS';
     pr401.statusCheckRollup!.contexts.nodes[0].status = 'COMPLETED';
@@ -2777,7 +2820,7 @@ test('interrupted start -> reconcile -> awaiting_checks -> ordinary checks/advan
     // 4. If reconcileRecovery.reconcileRunId is forged (e.g. an abort run), continuation fails closed!
     await client.saveBatchState('Bibleberry', 'Bibleberry', savedBeforeTamper);
     recoveryRunEvent = 'workflow_dispatch';
-    recoveryRunJobName = ABORT_JOB_NAME;
+    wrongJob = true;
     const forgedRecoveryChecks = await handleChecksCompleted(client, {
       owner: 'Bibleberry',
       repo: 'Bibleberry',
@@ -2786,7 +2829,6 @@ test('interrupted start -> reconcile -> awaiting_checks -> ordinary checks/advan
     });
     assert.equal(forgedRecoveryChecks.action, 'stopped');
     assert.match(forgedRecoveryChecks.message, /failed live reconcile-recovery verification/);
-    void ENTRY_2_MERGED_HEAD;
   } finally {
     globalThis.fetch = originalFetch;
   }

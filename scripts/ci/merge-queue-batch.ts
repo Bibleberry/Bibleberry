@@ -651,14 +651,7 @@ export function createGitHubClient(
           reason: `Workflow run ${runId} executed "${workflowPath}", expected "${expectations.expectedWorkflowPath}".`,
         };
       }
-      if (expectations?.expectedEvents?.length) {
-        if (!expectations.expectedEvents.includes(event)) {
-          return {
-            ok: false,
-            reason: `Workflow run ${runId} event was "${event}", expected one of [${expectations.expectedEvents.join(', ')}].`,
-          };
-        }
-      } else if (expectations?.expectedEvent && event !== expectations.expectedEvent) {
+      if (expectations?.expectedEvent && event !== expectations.expectedEvent) {
         return {
           ok: false,
           reason: `Workflow run ${runId} event was "${event}", expected "${expectations.expectedEvent}".`,
@@ -695,12 +688,15 @@ export function createGitHubClient(
       //    reconcile, or abort runs as batch start authorization, or vice versa).
       let hasExpectedJob: boolean | undefined;
       let wasInterrupted = false;
-      const candidateJobNames = expectations?.expectedJobNames?.length
-        ? expectations.expectedJobNames
-        : expectations?.expectedJobName
-          ? [expectations.expectedJobName]
-          : [];
-      if (candidateJobNames.length > 0 || expectations?.expectedPreflightJobName) {
+      let inProgress = false;
+      let jobStartedAt: string | undefined;
+      let jobCompletedAt: string | undefined;
+      const expectedAction = expectations?.expectedActionByEvent?.[event];
+      if (expectations?.expectedActionByEvent && !expectedAction) {
+        return { ok: false, reason: `Workflow run ${runId} event "${event}" has no authorized action.` };
+      }
+      const jobName = expectedAction?.jobName ?? expectations?.expectedJobName;
+      if (jobName || expectations?.expectedPreflightJobName) {
         const jobsUrl = `${GITHUB_API_BASE}/repos/${owner}/${repo}/actions/runs/${encodeURIComponent(runId)}/jobs?per_page=100`;
         const jobsResponse = await fetch(jobsUrl, { method: 'GET', headers: approvalHeaders });
         if (!jobsResponse.ok) {
@@ -711,7 +707,14 @@ export function createGitHubClient(
           };
         }
         const jobsData = (await jobsResponse.json()) as {
-          jobs?: Array<{ name?: string; status?: string | null; conclusion?: string | null }>;
+          jobs?: Array<{
+            name?: string;
+            status?: string | null;
+            conclusion?: string | null;
+            started_at?: string;
+            completed_at?: string;
+            steps?: Array<{ name?: string; status?: string; conclusion?: string | null }>;
+          }>;
         };
         const jobs = jobsData.jobs ?? [];
 
@@ -727,19 +730,26 @@ export function createGitHubClient(
           }
         }
 
-        if (candidateJobNames.length > 0) {
-          const targetJob = jobs.find((j) => j.name && candidateJobNames.includes(j.name));
-          const isSuccess = Boolean(targetJob && targetJob.conclusion === 'success');
+        if (jobName) {
+          const targetJob = jobs.find((job) => job.name === jobName);
+          const actionStep = targetJob?.steps?.find((step) => step.name === expectedAction?.stepName);
+          const isSuccess = targetJob?.conclusion === 'success' &&
+            (!expectedAction || actionStep?.conclusion === 'success');
           const isInProgress = Boolean(
             targetJob &&
               expectations?.allowInProgressJob &&
               targetJob.status === 'in_progress' &&
-              !targetJob.conclusion,
+              !targetJob.conclusion &&
+              (!expectedAction || actionStep?.status === 'in_progress' ||
+                (expectations.allowInterruptedJob && actionStep?.conclusion === 'success')),
           );
           const isInterrupted = Boolean(
             targetJob &&
               expectations?.allowInterruptedJob &&
               targetJob.status === 'completed' &&
+              (!expectedAction || actionStep?.status === 'in_progress' ||
+                (actionStep?.status === 'completed' &&
+                  ['success', 'failure', 'cancelled', 'timed_out'].includes(actionStep.conclusion ?? ''))) &&
               (targetJob.conclusion === 'failure' ||
                 targetJob.conclusion === 'cancelled' ||
                 targetJob.conclusion === 'timed_out'),
@@ -747,10 +757,13 @@ export function createGitHubClient(
           const isValid = isSuccess || isInProgress || isInterrupted;
           hasExpectedJob = isValid;
           wasInterrupted = isInterrupted;
+          inProgress = isInProgress;
+          jobStartedAt = targetJob?.started_at;
+          jobCompletedAt = targetJob?.completed_at;
           if (!isValid) {
             return {
               ok: false,
-              reason: `Workflow run ${runId} did not execute "${candidateJobNames.join('" or "')}" (cannot treat an unrelated, skipped, or non-matching action run as authorization).`,
+              reason: `Workflow run ${runId} did not execute "${jobName}" (cannot treat an unrelated, skipped, or non-matching action run as authorization).`,
             };
           }
         }
@@ -765,6 +778,9 @@ export function createGitHubClient(
         actor,
         hasExpectedJob,
         interrupted: wasInterrupted,
+        inProgress,
+        jobStartedAt,
+        jobCompletedAt,
       };
     },
 
