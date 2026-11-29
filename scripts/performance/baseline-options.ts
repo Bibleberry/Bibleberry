@@ -1,6 +1,8 @@
+export type BaselineScenario = 'prototype' | 'connected' | 'r06-release';
+
 export function parseBaselineOptions(argv: string[], env: NodeJS.ProcessEnv = process.env) {
   const options = {
-    scenario: 'prototype' as 'prototype' | 'connected',
+    scenario: 'prototype' as BaselineScenario,
     runs: Number(env.PERF_RUNS ?? 3),
     jsonOut: env.PERF_JSON_OUT || undefined,
     mdOut: env.PERF_MD_OUT || undefined,
@@ -22,7 +24,7 @@ export function parseBaselineOptions(argv: string[], env: NodeJS.ProcessEnv = pr
     const value = argv[++index];
     if (!value || value.startsWith('--')) throw new Error(`Missing value for ${option}`);
     if (option === '--scenario') {
-      if (value !== 'prototype' && value !== 'connected') {
+      if (value !== 'prototype' && value !== 'connected' && value !== 'r06-release') {
         throw new Error(`Unknown performance scenario: ${value}`);
       }
       options.scenario = value;
