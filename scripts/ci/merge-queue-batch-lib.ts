@@ -2577,7 +2577,13 @@ async function verifyPersistedBatchAuthority(
       !isOriginatingStartRun &&
       state.reconcileRecovery?.startRunId === state.workflowRunId;
 
-    if (hasRecoveredInterruptedStart && !allowInterruptedJob && state.reconcileRecovery?.reconcileRunId) {
+    if (hasRecoveredInterruptedStart && !allowInterruptedJob) {
+      if (!state.reconcileRecovery?.reconcileRunId) {
+        return {
+          ok: false,
+          reason: `Persisted batch ${state.batchId} has reconcileRecovery for run ${state.workflowRunId} without a verifiable reconcileRunId; refusing unattended continuation.`,
+        };
+      }
       const recoveryRunAuth = await client.verifyWorkflowApproval(
         owner,
         repo,
@@ -2623,6 +2629,12 @@ async function verifyPersistedBatchAuthority(
       };
     }
     if (allowInterruptedJob && approval.interrupted && !hasRecoveredInterruptedStart) {
+      if (!reconcileRunId) {
+        return {
+          ok: false,
+          reason: `Persisted batch ${state.batchId} interrupted start run ${state.workflowRunId} requires a verifiable reconcileRunId to record durable recovery.`,
+        };
+      }
       recordedRecovery = {
         startRunId: state.workflowRunId,
         reconcileRunId,

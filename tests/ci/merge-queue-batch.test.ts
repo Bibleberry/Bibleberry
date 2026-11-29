@@ -2755,7 +2755,27 @@ test('interrupted start -> reconcile -> awaiting_checks -> ordinary checks/advan
     assert.equal(client.updates.length, 1);
     assert.equal(client.updates[0].prNumber, 402);
 
-    // 3. If reconcileRecovery.reconcileRunId is forged (e.g. an abort run), continuation fails closed!
+    // 3. If reconcileRecovery.reconcileRunId is omitted, continuation fails closed instead of skipping verification!
+    const savedBeforeTamper = await client.getBatchState('Bibleberry', 'Bibleberry');
+    assert.ok(savedBeforeTamper);
+    await client.saveBatchState('Bibleberry', 'Bibleberry', {
+      ...savedBeforeTamper,
+      reconcileRecovery: {
+        startRunId: '9201',
+        recoveredAt: fixedNow(),
+      },
+    });
+    const missingRecoveryIdChecks = await handleChecksCompleted(client, {
+      owner: 'Bibleberry',
+      repo: 'Bibleberry',
+      requireWorkflowApprovalRecord: true,
+      now: fixedNow,
+    });
+    assert.equal(missingRecoveryIdChecks.action, 'stopped');
+    assert.match(missingRecoveryIdChecks.message, /without a verifiable reconcileRunId/);
+
+    // 4. If reconcileRecovery.reconcileRunId is forged (e.g. an abort run), continuation fails closed!
+    await client.saveBatchState('Bibleberry', 'Bibleberry', savedBeforeTamper);
     recoveryRunEvent = 'workflow_dispatch';
     recoveryRunJobName = ABORT_JOB_NAME;
     const forgedRecoveryChecks = await handleChecksCompleted(client, {
