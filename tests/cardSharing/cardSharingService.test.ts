@@ -476,10 +476,14 @@ test('createCanvasCardImageExporter composes intact artwork with untruncated exp
     'Paragraph 1: Your word is a lamp to my feet, and a light for my path across every season of discipleship.',
     'Paragraph 2: God’s faithful instruction illuminates the next step without demanding that the believer see the entire distant horizon at once, and this complete theological explanation must remain untruncated in the delivered artifact.',
   ].join('\n\n')
-  const card = makeCardSnapshot({ accessibleTranscription: longExplanation })
+  const longAttribution = 'Test illustration and typography credit. '.repeat(5).trim()
+  const card = makeCardSnapshot({
+    accessibleTranscription: longExplanation,
+    attribution: longAttribution,
+  })
 
   const drawnImages: Array<{ x: number; y: number; width: number; height: number }> = []
-  const drawnTexts: Array<{ text: string; x: number; y: number }> = []
+  const drawnTexts: Array<{ text: string; x: number; y: number; align: string }> = []
   let createdCanvasSize: { width: number; height: number } | null = null
 
   const exporter = createCanvasCardImageExporter({
@@ -503,7 +507,7 @@ test('createCanvasCardImageExporter composes intact artwork with untruncated exp
           drawnImages.push({ x, y, width: w, height: h })
         },
         fillText: (text: string, x: number, y: number) => {
-          drawnTexts.push({ text, x, y })
+          drawnTexts.push({ text, x, y, align: mockContext.textAlign })
         },
       }
       return {
@@ -526,15 +530,14 @@ test('createCanvasCardImageExporter composes intact artwork with untruncated exp
   const renderedTextJoined = drawnTexts.map(entry => entry.text).join(' ')
   assert.ok(renderedTextJoined.includes('Lamp to My Feet'))
   assert.ok(renderedTextJoined.includes('Psalm 119:105 (WEBP · Psalms)'))
-  assert.ok(renderedTextJoined.includes('Attribution: Alexis Waid / Bibleberry'))
-  assert.ok(renderedTextJoined.includes('Bibleberry'))
+  assert.ok(renderedTextJoined.includes(longExplanation.replace(/\s+/g, ' ')))
+  assert.ok(renderedTextJoined.includes(`Attribution: ${longAttribution}`))
 
-  for (const word of longExplanation.split(/\s+/)) {
-    assert.ok(
-      renderedTextJoined.includes(word),
-      `Expected rendered export composition to include word "${word}" without truncation`,
-    )
-  }
+  const watermark = drawnTexts.at(-1)!
+  assert.equal(watermark.text, 'Bibleberry')
+  assert.equal(watermark.align, 'right')
+  assert.equal(watermark.x, exported.width - 32)
+  assert.ok(watermark.y > drawnTexts.at(-2)!.y)
 
   for (const entry of drawnTexts) {
     assert.ok(entry.y >= 600, `Expected footer text y=${entry.y} to sit below original artwork`)

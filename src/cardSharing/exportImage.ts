@@ -28,6 +28,8 @@ async function defaultFetchImageBlob(imageUrl: string): Promise<Blob> {
     response = await fetch(imageUrl, {
       mode: 'cors',
       credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store',
     })
   } catch {
     throw new CardShareError(
@@ -196,8 +198,7 @@ interface ExportFooterLayout {
   readonly bodyLines: readonly string[]
   readonly metaFont: string
   readonly metaLineHeight: number
-  readonly attributionText: string
-  readonly brandText: string
+  readonly attributionLines: readonly string[]
 }
 
 function computeExportFooterLayout(
@@ -236,6 +237,11 @@ function computeExportFooterLayout(
   const metaFontSize = Math.max(12, Math.min(16, Math.round(exportWidth * 0.017)))
   const metaLineHeight = Math.round(metaFontSize * 1.4)
   const metaFont = `500 ${metaFontSize}px system-ui, -apple-system, sans-serif`
+  const attributionLines = wrapTextForWidth(
+    `Attribution: ${card.attribution.trim()}`,
+    maxTextWidth,
+    text => measureText(text, metaFont, metaFontSize),
+  )
 
   const sectionGap = Math.round(bodyLineHeight * 0.5)
   const blankLineHeight = Math.round(bodyLineHeight * 0.6)
@@ -254,7 +260,9 @@ function computeExportFooterLayout(
     + sectionGap
     + 1 // subtle divider above attribution row
     + Math.round(sectionGap * 0.75)
-    + metaLineHeight
+    + attributionLines.length * metaLineHeight
+    + sectionGap
+    + metaLineHeight // dedicated lower-right watermark line
     + paddingY
 
   return {
@@ -274,8 +282,7 @@ function computeExportFooterLayout(
     bodyLines,
     metaFont,
     metaLineHeight,
-    attributionText: `Attribution: ${card.attribution.trim()}`,
-    brandText: 'Bibleberry',
+    attributionLines,
   }
 }
 
@@ -376,16 +383,14 @@ export function createCanvasCardImageExporter(
       cursorY += Math.round(layout.bodyLineHeight * 0.375)
       context.fillStyle = TEXT_MUTED
       context.font = layout.metaFont
-      context.textAlign = 'left'
-      context.fillText(
-        layout.attributionText,
-        layout.paddingX,
-        cursorY,
-        Math.max(80, exportWidth - layout.paddingX * 2 - 100),
-      )
+      for (const line of layout.attributionLines) {
+        context.fillText(line, layout.paddingX, cursorY)
+        cursorY += layout.metaLineHeight
+      }
 
       context.textAlign = 'right'
-      context.fillText(layout.brandText, exportWidth - layout.paddingX, cursorY)
+      cursorY += Math.round(layout.bodyLineHeight * 0.5)
+      context.fillText('Bibleberry', exportWidth - layout.paddingX, cursorY)
 
       const exportedBlob = await new Promise<Blob | null>(resolve => {
         canvas.toBlob(blob => resolve(blob), 'image/png')
