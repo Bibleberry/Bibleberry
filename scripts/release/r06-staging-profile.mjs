@@ -1,4 +1,5 @@
 import { deepStrictEqual } from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 export const flags = Object.freeze({
@@ -16,9 +17,18 @@ export const flags = Object.freeze({
 // graph while leaving the ordinary Vite/native entry behind the existing flag.
 export function eagerReaderShell(root) {
   const loader = resolve(root, 'src/readerShell/loadReaderShell.ts')
+  const hasLoader = existsSync(loader)
   return {
     name: 'r06-staging-eager-shell',
     enforce: 'pre',
+    transformIndexHtml(html) {
+      // Preflight can also build earlier commits, before this entry existed.
+      if (!hasLoader) return
+      const rootNode = '<div id="root"></div>'
+      if (!html.includes(rootNode)) throw new Error('Review the R06 reader entry loading state.')
+      // The React root replaces this status on its first render.
+      return html.replace(rootNode, '<div id="root"><p role="status">Opening Bibleberry…</p></div>')
+    },
     transform(_source, id) {
       if (id !== loader) return
       return `import R06ReaderShell from './R06ReaderShell.tsx'

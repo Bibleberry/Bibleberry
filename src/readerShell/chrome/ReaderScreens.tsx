@@ -1,6 +1,7 @@
 import { Activity, Suspense, useState, type ReactNode } from 'react'
 import { LibraryRouteVisible } from '../../components/library/libraryRouteVisibility.ts'
 import { ReleasedChallengeHost } from '../../cms/reader/ReleasedChallengeHost.tsx'
+import { MonthScreenHost } from '../../components/month/MonthScreenHost.tsx'
 import type { ChallengeDetailProvider } from '../../cms/reader/challengeDetailProvider.ts'
 import type { ReaderProfileStore } from '../../readerProfile/store.ts'
 import type { OnboardingStepStatus, ReaderProfile } from '../../readerProfile/types.ts'
@@ -20,7 +21,6 @@ import { encodeDiscoveriesBatch, VIEW_DISCOVERIES_SCREEN } from '../today/discov
 import { deferReaderRoute, ReaderRouteLoading } from './DeferredReaderRoute.tsx'
 
 const AppLibraryShelfHost = deferReaderRoute(() => import('../../appIntegration/AppLibraryShelfHost.tsx').then(module => module.AppLibraryShelfHost))
-const MonthScreenHost = deferReaderRoute(() => import('../../components/month/MonthScreenHost.tsx').then(module => module.MonthScreenHost))
 const FieldNotebookHost = deferReaderRoute(() => import('../../components/notebook/FieldNotebookHost.tsx').then(module => module.FieldNotebookHost))
 const SavedScriptureHost = deferReaderRoute(() => import('../../components/savedScripture/SavedScriptureHost.tsx').then(module => module.SavedScriptureHost))
 const NewsReaderHost = deferReaderRoute(() => import('../../components/news/NewsReaderHost.tsx').then(module => module.NewsReaderHost))
