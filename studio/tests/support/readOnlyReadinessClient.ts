@@ -7,6 +7,11 @@
  * Shared by monthlyReadiness.test.ts and readinessGatewayParity.test.ts.
  */
 import type {ReadOnlySanityClient} from '../../readiness/types'
+import {
+  ALLOWED_CHALLENGE_BLOCK_TYPES,
+  ALLOWED_INTRO_BLOCK_TYPES,
+  SANITY_IMAGE_ASSET_REF_PATTERN,
+} from '../../schemaTypes/monthlyHelpers'
 
 export const REVIEWED_BLOCK_TYPES = new Set([
   'comparisonBlock',
@@ -15,6 +20,56 @@ export const REVIEWED_BLOCK_TYPES = new Set([
   'reflectionBlock',
   'optionalStudyBlock',
 ])
+
+const ALLOWED_CHALLENGE_BLOCK_SET = new Set<string>(ALLOWED_CHALLENGE_BLOCK_TYPES)
+const ALLOWED_INTRO_BLOCK_SET = new Set<string>(ALLOWED_INTRO_BLOCK_TYPES)
+
+function isInvalidScriptureCore(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true
+  const s = raw as Record<string, unknown>
+  const hasRef = typeof s.reference === 'string' && s.reference.length > 0
+  const hasTrans = typeof s.translation === 'string' && s.translation.length > 0
+  const textStatus = s.textStatus
+  const practiceStatus = s.practiceStatus
+  const hasPassage = typeof s.passage === 'string' && s.passage.length > 0
+  const rightsConfirmed = s.usageRightsConfirmed === true
+  if (!hasRef || !hasTrans) return true
+  if (textStatus !== 'provided' && textStatus !== 'referenceOnly') return true
+  if (practiceStatus !== 'configured' && practiceStatus !== 'notConfigured') return true
+  if (textStatus === 'provided' && !hasPassage) return true
+  if (textStatus === 'referenceOnly' && hasPassage) return true
+  if (hasPassage && !rightsConfirmed) return true
+  if (practiceStatus === 'configured' && (textStatus !== 'provided' || !hasPassage || !rightsConfirmed)) {
+    return true
+  }
+  return false
+}
+
+function isInvalidIntroBlock(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true
+  const b = raw as Record<string, unknown>
+  if (typeof b._key !== 'string' || b._key.length === 0) return true
+  if (typeof b._type !== 'string' || !ALLOWED_INTRO_BLOCK_SET.has(b._type)) return true
+  if (b._type === 'scriptureBlock' && isInvalidScriptureCore(b.scripture)) return true
+  return false
+}
+
+function isInvalidChallengeBlock(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true
+  const b = raw as Record<string, unknown>
+  if (typeof b._key !== 'string' || b._key.length === 0) return true
+  if (typeof b._type !== 'string' || !ALLOWED_CHALLENGE_BLOCK_SET.has(b._type)) return true
+  if (b._type === 'scriptureBlock' && isInvalidScriptureCore(b.scripture)) return true
+  if (b._type === 'optionalStudyBlock' && Array.isArray(b.scriptures)) {
+    for (const s of b.scriptures) {
+      if (!s || typeof s !== 'object' || Array.isArray(s)) return true
+      const item = s as Record<string, unknown>
+      if (typeof item._key !== 'string' || item._key.length === 0) return true
+      if (isInvalidScriptureCore(item)) return true
+    }
+  }
+  return false
+}
 
 export function projectMonthToMetadata(doc: Record<string, unknown>) {
   const intro = (doc.introduction ?? {}) as {
@@ -66,9 +121,17 @@ export function projectMonthToMetadata(doc: Record<string, unknown>) {
       previewScreensMissingBlocksCount: previewScreens.filter(
         s => !Array.isArray(s?.blocks) || s.blocks.length === 0,
       ).length,
+      previewScreensInvalidBlockCount: previewScreens.reduce(
+        (count: number, s) =>
+          count + (Array.isArray(s?.blocks) ? s.blocks.filter(isInvalidIntroBlock).length : 0),
+        0,
+      ),
       hasWelcomeScreen: Boolean(intro.welcomeScreen),
       welcomeBlockCount: Array.isArray(intro.welcomeScreen?.blocks)
         ? intro.welcomeScreen!.blocks.length
+        : 0,
+      welcomeInvalidBlockCount: Array.isArray(intro.welcomeScreen?.blocks)
+        ? intro.welcomeScreen!.blocks.filter(isInvalidIntroBlock).length
         : 0,
     },
     slots: Array.isArray(doc.slots)
@@ -107,9 +170,9 @@ export function projectMonthToMetadata(doc: Record<string, unknown>) {
           discoverySlug: d.discoverySlug as string | undefined,
           title: d.title as string | undefined,
           qualifyingChallengeRefs: Array.isArray(d.qualifyingChallenges)
-            ? (d.qualifyingChallenges as Array<{_ref?: string}>)
-                .map(r => r?._ref)
-                .filter((r): r is string => typeof r === 'string')
+            ? (d.qualifyingChallenges as Array<{_ref?: string} | null | undefined>).map(
+                r => (typeof r?._ref === 'string' ? r._ref : null),
+              )
             : [],
           cardRef: (d.card as {_ref?: string} | undefined)?._ref,
           reservedCardId: d.reservedCardId as string | undefined,
@@ -129,6 +192,17 @@ export function projectChallengeToMetadata(doc: Record<string, unknown>) {
   const ps = (doc.primaryScripture ?? {}) as Record<string, unknown>
   const review = (doc.editorialReview ?? {}) as Record<string, unknown>
   const screens = Array.isArray(doc.screens) ? doc.screens : []
+  const screensMissingKeyCount = screens.filter(
+    (s: {_key?: unknown} | null | undefined) => typeof s?._key !== 'string' || s._key.length === 0,
+  ).length
+  const screensMissingBlocksCount = screens.filter(
+    (s: {blocks?: unknown} | null | undefined) => !Array.isArray(s?.blocks) || s.blocks.length === 0,
+  ).length
+  const invalidBlockCount = screens.reduce(
+    (count: number, screen: {blocks?: unknown[]}) =>
+      count + (Array.isArray(screen?.blocks) ? screen.blocks.filter(isInvalidChallengeBlock).length : 0),
+    0,
+  )
   const unapprovedBlockCount = screens.reduce(
     (count: number, screen: {blocks?: Array<{_type?: string; reviewStatus?: string}>}) =>
       count +
@@ -153,6 +227,9 @@ export function projectChallengeToMetadata(doc: Record<string, unknown>) {
     scriptureRightsConfirmed: ps.usageRightsConfirmed as boolean | undefined,
     practiceStatus: ps.practiceStatus as string | undefined,
     screenCount: screens.length,
+    screensMissingKeyCount,
+    screensMissingBlocksCount,
+    invalidBlockCount,
     adaptationReviewed: review.adaptationReviewed as boolean | undefined,
     reviewedBy: review.reviewedBy as string | undefined,
     reviewedAt: review.reviewedAt as string | undefined,
@@ -160,12 +237,54 @@ export function projectChallengeToMetadata(doc: Record<string, unknown>) {
   }
 }
 
-export function projectCardToMetadata(doc: Record<string, unknown>) {
+export function projectCardToMetadata(
+  doc: Record<string, unknown>,
+  options?: {
+    assets?: readonly Record<string, unknown>[]
+    projectId?: string
+    dataset?: string
+  },
+) {
   const citation = (doc.scriptureCitation ?? {}) as Record<string, unknown>
   const rights = (doc.rightsAndAttribution ?? {}) as Record<string, unknown>
   const review = (doc.editorialReview ?? {}) as Record<string, unknown>
   const alt = typeof doc.illustrationAlt === 'string' ? doc.illustrationAlt : ''
   const trans = typeof doc.accessibleTranscription === 'string' ? doc.accessibleTranscription : ''
+  const artworkRef = (doc.artwork as {asset?: {_ref?: string}} | undefined)?.asset?._ref
+  const hasArtwork = typeof artworkRef === 'string' && artworkRef.length > 0
+  const projectId = options?.projectId || '80016lrq'
+  const dataset = options?.dataset || 'staging'
+  const expectedPrefix = `images/${projectId}/${dataset}/`
+
+  let artworkAssetValid = false
+  if (hasArtwork) {
+    if (options?.assets !== undefined) {
+      const assetDoc = options.assets.find(a => a && String(a._id) === artworkRef)
+      const assetId = typeof assetDoc?._id === 'string' ? assetDoc._id : ''
+      const assetPath = typeof assetDoc?.path === 'string' ? assetDoc.path : ''
+      const assetUrl = typeof assetDoc?.url === 'string' ? assetDoc.url : ''
+      const expectedUrlPrefix = `https://cdn.sanity.io/${expectedPrefix}`
+      const urlSegments = assetUrl.split('/')
+      const filename = urlSegments.length === 7 ? urlSegments[6] : ''
+      const validFilename =
+        filename.length > 0 &&
+        filename !== '.' &&
+        filename !== '..' &&
+        /^[a-zA-Z0-9._-]+$/.test(filename)
+      artworkAssetValid = Boolean(
+        assetDoc &&
+          assetDoc._type === 'sanity.imageAsset' &&
+          !assetId.startsWith('drafts.') &&
+          !assetId.startsWith('versions.') &&
+          assetPath.startsWith(expectedPrefix) &&
+          assetUrl.startsWith(expectedUrlPrefix) &&
+          assetUrl === `https://cdn.sanity.io/${assetPath}` &&
+          validFilename,
+      )
+    } else {
+      artworkAssetValid = SANITY_IMAGE_ASSET_REF_PATTERN.test(artworkRef)
+    }
+  }
 
   return {
     _id: String(doc._id),
@@ -177,7 +296,8 @@ export function projectCardToMetadata(doc: Record<string, unknown>) {
     plannedYearMonth: doc.plannedYearMonth as string | undefined,
     editorialStatus: doc.editorialStatus as string | undefined,
     withdrawn: doc.withdrawn as boolean | undefined,
-    hasArtwork: Boolean((doc.artwork as {asset?: {_ref?: string}} | undefined)?.asset?._ref),
+    hasArtwork,
+    artworkAssetValid,
     assetRevision: doc.assetRevision as string | undefined,
     hasIllustrationAlt: alt.length > 0,
     hasAccessibleTranscription: trans.length > 0,
@@ -228,12 +348,14 @@ export function createReadOnlyTestClient({
   challenges = [],
   cards = [],
   news = [],
+  assets,
   initialPerspective = 'previewDrafts',
 }: {
   months?: readonly Record<string, unknown>[]
   challenges?: readonly Record<string, unknown>[]
   cards?: readonly Record<string, unknown>[]
   news?: readonly Record<string, unknown>[]
+  assets?: readonly Record<string, unknown>[]
   initialPerspective?: 'published' | 'raw' | 'previewDrafts' | 'drafts'
 }) {
   let mutationCount = 0
@@ -299,9 +421,11 @@ export function createReadOnlyTestClient({
           const ids = Array.isArray(params?.ids ?? params?.cardIds)
             ? ((params?.ids ?? params?.cardIds) as string[])
             : []
+          const projectId = typeof params?.projectId === 'string' ? params.projectId : undefined
+          const dataset = typeof params?.dataset === 'string' ? params.dataset : undefined
           return filterByPerspective(cards)
             .filter(c => ids.includes(String(c._id)))
-            .map(projectCardToMetadata)
+            .map(card => projectCardToMetadata(card, {assets, projectId, dataset}))
         }
 
         if (query.includes('_type == "newsArticle"')) {

@@ -728,6 +728,73 @@ test('surfaces diagnostics aligned with @sanity/validation across Challenge, Car
       ),
     )
   }
+
+  // Case J (Issue #369 D-1..D-4): Card metadata/asset binding, discovery slug/duplicate refs,
+  // previewNews slug/draft ref, dot-ID Challenge, and metadata-only Challenge/Intro block checks
+  {
+    const {monthDoc, challenges, cards, previewNews} = makeFullMonthWithCards(2027, 3)
+    const mutatedMonth = structuredClone(monthDoc)
+    mutatedMonth.discoveries[0].discoverySlug = 'Bad Discovery Slug'
+    mutatedMonth.discoveries[0].qualifyingChallenges.push(
+      structuredClone(mutatedMonth.discoveries[0].qualifyingChallenges[0]),
+    )
+    mutatedMonth.introduction.previewScreens[0].blocks.push({
+      _key: 'bad-intro-block',
+      _type: 'reflectionBlock',
+    })
+
+    const mutatedChallenges = structuredClone(challenges)
+    const dotId = 'custom.id.day02'
+    mutatedChallenges[1]._id = dotId
+    mutatedMonth.slots[1].challenge._ref = dotId
+    mutatedMonth.rosterFinalization.finalizedChallengeIds[1] = dotId
+    mutatedChallenges[2].screens = [{_key: 's-empty', _type: 'challengeScreen', blocks: []}]
+
+    const mutatedCards = structuredClone(cards)
+    mutatedCards[0].title = ''
+    mutatedCards[0].slug = {_type: 'slug', current: 'wrong-card-slug'}
+    mutatedCards[0].assetRevision = ''
+    mutatedCards[0].rightsAndAttribution.attribution = ''
+    mutatedCards[0].rightsAndAttribution.rightsStatus = ''
+    mutatedCards[0].scriptureCitation.book = ''
+    mutatedCards[0].scriptureCitation.reference = ''
+    mutatedCards[0].scriptureCitation.translation = ''
+    mutatedCards[1].artwork = {_type: 'image', asset: {_type: 'reference', _ref: 'bad-asset-ref'}}
+
+    const mutatedNews = structuredClone(previewNews)
+    mutatedNews.slug = {_type: 'slug', current: ''}
+    mutatedNews.relatedMonth = {_type: 'reference', _ref: 'drafts.month-2027-03', _weak: true}
+
+    const {client} = createReadOnlyTestClient({
+      months: [mutatedMonth],
+      challenges: mutatedChallenges,
+      cards: mutatedCards,
+      news: [mutatedNews],
+    })
+    const report = await inspectMonthlyReadiness({
+      client,
+      dataset: 'staging',
+      yearMonth: '2027-03',
+    })
+
+    assert.equal(report.overallStatus, 'blocked')
+    assert.ok(report.findings.some(f => f.category === 'cards' && /missing a reader-visible title/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'cards' && /does not match its slug/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'cards' && /assetRevision/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'cards' && /rightsAndAttribution\.attribution/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'cards' && /rightsAndAttribution\.rightsStatus/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'cards' && /scriptureCitation\.book/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'cards' && /scriptureCitation\.reference/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'cards' && /scriptureCitation\.translation/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'cards' && /artwork asset reference/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'discoveries' && /invalid discoverySlug/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'discoveries' && /duplicate qualifying Challenge/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'previewNews' && f.path === 'slug' && /missing a required slug/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'previewNews' && f.path === 'relatedMonth' && /draft or namespaced ID/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'calendar' && /namespace delimiter/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'challenge' && /zero content blocks/i.test(f.message)))
+    assert.ok(report.findings.some(f => f.category === 'introduction' && /unsupported block types/i.test(f.message)))
+  }
 })
 
 // =========================================================================

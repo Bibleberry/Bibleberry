@@ -1,9 +1,14 @@
 import {
   ALLOWED_REVIEWER_ROLES,
+  ASSET_REVISION_PATTERN,
   CARD_PLACEHOLDER_PATTERN,
+  SLUG_TOKEN_PATTERN,
+  YEAR_MONTH_PATTERN,
   computeAdvancePreviewStartDate,
   daysInMonth,
+  deterministicCardIdFromSlug,
   formatCivilDate,
+  hasNamespaceDelimiter,
   isValidCivilDate,
   parseYearMonth,
   stripDraftPrefix,
@@ -127,6 +132,12 @@ function evaluateChallengeMetadata(
   const reviewIssues: string[] = []
   const title = draft?.title ?? published?.title
 
+  if (hasNamespaceDelimiter(baseId)) {
+    blockingIssues.push(
+      `Challenge "${baseId}" uses a non-canonical document ID containing a namespace delimiter ("."). Canonical published Challenge IDs must not contain ".".`,
+    )
+  }
+
   if (!published && !draft) {
     blockingIssues.push(`Referenced Challenge "${baseId}" was not found in Sanity (missing in both published and draft).`)
     return {
@@ -191,6 +202,22 @@ function evaluateChallengeMetadata(
 
   if (typeof target.screenCount !== 'number' || target.screenCount < 1) {
     blockingIssues.push(`Challenge "${baseId}" must have at least one guided screen.`)
+  } else if (target.withdrawn !== true) {
+    if (typeof target.screensMissingKeyCount === 'number' && target.screensMissingKeyCount > 0) {
+      blockingIssues.push(
+        `Challenge "${baseId}" has ${target.screensMissingKeyCount} guided screen(s) missing a required _key.`,
+      )
+    }
+    if (typeof target.screensMissingBlocksCount === 'number' && target.screensMissingBlocksCount > 0) {
+      blockingIssues.push(
+        `Challenge "${baseId}" has ${target.screensMissingBlocksCount} guided screen(s) with zero content blocks.`,
+      )
+    }
+    if (typeof target.invalidBlockCount === 'number' && target.invalidBlockCount > 0) {
+      blockingIssues.push(
+        `Challenge "${baseId}" has ${target.invalidBlockCount} screen block(s) with missing keys, unsupported block types, or invalid/unlicensed Scripture metadata.`,
+      )
+    }
   }
 
   if (!target.hasPrimaryScripture || !isNonEmptyString(target.scriptureReference) || !isNonEmptyString(target.scriptureTranslation)) {
@@ -273,7 +300,7 @@ function evaluateLinkedCardMetadata(
 
   const target = published ?? draft!
 
-  if (target.withdrawn === true) {
+  if (target.withdrawn !== undefined && target.withdrawn !== null && target.withdrawn !== false) {
     blockingIssues.push(`Scripture Card "${cardBaseId}" is marked withdrawn.`)
   }
   if (target.editorialStatus !== 'approved') {
@@ -282,11 +309,41 @@ function evaluateLinkedCardMetadata(
   if (target.cardCategory !== expectedCategory) {
     blockingIssues.push(`Scripture Card "${cardBaseId}" has cardCategory "${String(target.cardCategory ?? 'unset')}" (expected "${expectedCategory}").`)
   }
-  if (isNonEmptyString(target.plannedYearMonth) && target.plannedYearMonth.trim() !== monthYearMonth) {
-    blockingIssues.push(`Scripture Card "${cardBaseId}" plannedYearMonth "${target.plannedYearMonth.trim()}" does not match "${monthYearMonth}".`)
+  if (
+    target.plannedYearMonth !== undefined &&
+    target.plannedYearMonth !== null &&
+    target.plannedYearMonth !== ''
+  ) {
+    const trimmedPlanned = typeof target.plannedYearMonth === 'string' ? target.plannedYearMonth.trim() : ''
+    if (!YEAR_MONTH_PATTERN.test(trimmedPlanned) || trimmedPlanned !== monthYearMonth) {
+      blockingIssues.push(`Scripture Card "${cardBaseId}" plannedYearMonth "${trimmedPlanned || String(target.plannedYearMonth)}" does not match "${monthYearMonth}".`)
+    }
+  }
+  if (!isNonEmptyString(target.title)) {
+    blockingIssues.push(`Scripture Card "${cardBaseId}" is missing a reader-visible title.`)
+  }
+  const slug = typeof target.slug === 'string' ? target.slug.trim() : ''
+  if (!SLUG_TOKEN_PATTERN.test(slug)) {
+    blockingIssues.push(
+      `Scripture Card "${cardBaseId}" has missing or invalid slug "${String(target.slug ?? 'unset')}" (must be a lowercase hyphenated token).`,
+    )
+  } else if (cardBaseId !== deterministicCardIdFromSlug(slug)) {
+    blockingIssues.push(
+      `Scripture Card "${cardBaseId}" does not match its slug "${slug}" (expected "${deterministicCardIdFromSlug(slug)}").`,
+    )
+  }
+  const assetRevision = typeof target.assetRevision === 'string' ? target.assetRevision.trim() : ''
+  if (!ASSET_REVISION_PATTERN.test(assetRevision)) {
+    blockingIssues.push(
+      `Scripture Card "${cardBaseId}" has missing or invalid assetRevision "${String(target.assetRevision ?? 'unset')}".`,
+    )
   }
   if (target.hasArtwork !== true) {
     blockingIssues.push(`Scripture Card "${cardBaseId}" is missing a finished illustrated artwork asset.`)
+  } else if (target.artworkAssetValid !== true) {
+    blockingIssues.push(
+      `Scripture Card "${cardBaseId}" artwork asset reference is missing, invalid, or does not match the authorized Sanity project/dataset CDN path.`,
+    )
   }
   if (target.hasIllustrationAlt !== true || target.hasAccessibleTranscription !== true) {
     blockingIssues.push(`Scripture Card "${cardBaseId}" is missing required illustrationAlt or accessibleTranscription.`)
@@ -296,11 +353,34 @@ function evaluateLinkedCardMetadata(
   if (target.artworkRightsConfirmed !== true) {
     blockingIssues.push(`Scripture Card "${cardBaseId}" is missing confirmed artwork usage rights.`)
   }
+  if (target.hasAttribution !== true) {
+    blockingIssues.push(`Scripture Card "${cardBaseId}" is missing required rightsAndAttribution.attribution.`)
+  }
+  if (target.hasRightsStatus !== true) {
+    blockingIssues.push(`Scripture Card "${cardBaseId}" is missing required rightsAndAttribution.rightsStatus.`)
+  }
 
-  const requiresScriptureRights =
-    isNonEmptyString(target.translation) &&
-    target.translation.trim().toLowerCase() !== 'not configured'
-  if (requiresScriptureRights && target.scriptureRightsConfirmed !== true) {
+  if (!isNonEmptyString(target.book)) {
+    blockingIssues.push(`Scripture Card "${cardBaseId}" is missing required scriptureCitation.book.`)
+  }
+  if (!isNonEmptyString(target.scriptureReference)) {
+    blockingIssues.push(`Scripture Card "${cardBaseId}" is missing required scriptureCitation.reference.`)
+  }
+  if (
+    target.scriptureRightsConfirmed !== undefined &&
+    target.scriptureRightsConfirmed !== null &&
+    typeof target.scriptureRightsConfirmed !== 'boolean'
+  ) {
+    blockingIssues.push(
+      `Scripture Card "${cardBaseId}" has an invalid scriptureCitation.usageRightsConfirmed value (must be boolean).`,
+    )
+  }
+  if (!isNonEmptyString(target.translation)) {
+    blockingIssues.push(`Scripture Card "${cardBaseId}" is missing required scriptureCitation.translation.`)
+  } else if (
+    target.translation.trim().toLowerCase() !== 'not configured' &&
+    target.scriptureRightsConfirmed !== true
+  ) {
     blockingIssues.push(`Scripture Card "${cardBaseId}" is missing confirmed Scripture translation usage rights (${target.translation}).`)
   }
 
@@ -782,8 +862,11 @@ export function evaluateMonthlyReadiness(
   const previewScreenCount = activeMonthDoc.introduction?.previewScreenCount ?? 0
   const previewScreensMissingBlocksCount =
     activeMonthDoc.introduction?.previewScreensMissingBlocksCount ?? 0
+  const previewScreensInvalidBlockCount =
+    activeMonthDoc.introduction?.previewScreensInvalidBlockCount ?? 0
   const hasWelcomeScreen = activeMonthDoc.introduction?.hasWelcomeScreen === true
   const welcomeBlockCount = activeMonthDoc.introduction?.welcomeBlockCount ?? 0
+  const welcomeInvalidBlockCount = activeMonthDoc.introduction?.welcomeInvalidBlockCount ?? 0
 
   if (previewScreenCount === 0) {
     pushFinding({
@@ -794,15 +877,27 @@ export function evaluateMonthlyReadiness(
       message: 'At least one introduction preview screen is required before approving, finalizing, or scheduling.',
       editorTarget: monthEditorTarget,
     })
-  } else if (previewScreensMissingBlocksCount > 0) {
-    pushFinding({
-      severity: 'blocking',
-      category: 'introduction',
-      perspective: activePerspective,
-      path: 'introduction.previewScreens',
-      message: `${previewScreensMissingBlocksCount} introduction preview screen(s) have zero content blocks.`,
-      editorTarget: monthEditorTarget,
-    })
+  } else {
+    if (previewScreensMissingBlocksCount > 0) {
+      pushFinding({
+        severity: 'blocking',
+        category: 'introduction',
+        perspective: activePerspective,
+        path: 'introduction.previewScreens',
+        message: `${previewScreensMissingBlocksCount} introduction preview screen(s) have zero content blocks.`,
+        editorTarget: monthEditorTarget,
+      })
+    }
+    if (previewScreensInvalidBlockCount > 0) {
+      pushFinding({
+        severity: 'blocking',
+        category: 'introduction',
+        perspective: activePerspective,
+        path: 'introduction.previewScreens',
+        message: `${previewScreensInvalidBlockCount} introduction preview screen block(s) have missing keys, unsupported block types, or invalid/unlicensed Scripture metadata.`,
+        editorTarget: monthEditorTarget,
+      })
+    }
   }
 
   if (!hasWelcomeScreen || welcomeBlockCount === 0) {
@@ -812,6 +907,15 @@ export function evaluateMonthlyReadiness(
       perspective: activePerspective,
       path: 'introduction.welcomeScreen',
       message: 'A complete month-start Welcome screen (with at least one block) is required before approving, finalizing, or scheduling.',
+      editorTarget: monthEditorTarget,
+    })
+  } else if (welcomeInvalidBlockCount > 0) {
+    pushFinding({
+      severity: 'blocking',
+      category: 'introduction',
+      perspective: activePerspective,
+      path: 'introduction.welcomeScreen',
+      message: `${welcomeInvalidBlockCount} Welcome screen block(s) have missing keys, unsupported block types, or invalid/unlicensed Scripture metadata.`,
       editorTarget: monthEditorTarget,
     })
   }
@@ -1005,6 +1109,29 @@ export function evaluateMonthlyReadiness(
     if (slotStatus === 'withdrawn') {
       withdrawnSlotsCount += 1
       if (baseRef) withdrawnSlotBaseIds.add(baseRef)
+      if (rawRef && rawRef.startsWith('drafts.')) {
+        const msg = `Withdrawn slot ${expectedDay} (${expectedDate}) references draft ID "${rawRef}". Reference the published base ID "${baseRef}" instead.`
+        slotIssues.push(msg)
+        pushFinding({
+          severity: 'blocking',
+          category: 'calendar',
+          perspective: activePerspective,
+          path: `slots.${i}.challenge`,
+          message: msg,
+          editorTarget: monthEditorTarget,
+        })
+      } else if (baseRef && hasNamespaceDelimiter(baseRef)) {
+        const msg = `Withdrawn slot ${expectedDay} (${expectedDate}) references non-canonical Challenge ID "${rawRef}" containing a namespace delimiter (".").`
+        slotIssues.push(msg)
+        pushFinding({
+          severity: 'blocking',
+          category: 'calendar',
+          perspective: activePerspective,
+          path: `slots.${i}.challenge`,
+          message: msg,
+          editorTarget: monthEditorTarget,
+        })
+      }
       if (!isAmendedRoster) {
         const msg = `Slot ${expectedDay} (${expectedDate}) is withdrawn, which is prohibited on initial rosterVersion 1 (only permitted on amended rosterVersion >= 2).`
         slotIssues.push(msg)
@@ -1072,6 +1199,17 @@ export function evaluateMonthlyReadiness(
         activeScheduledBaseIds.add(baseRef)
         if (rawRef.startsWith('drafts.')) {
           const msg = `Slot ${expectedDay} (${expectedDate}) references draft ID "${rawRef}". Reference the published base ID "${baseRef}" instead.`
+          slotIssues.push(msg)
+          pushFinding({
+            severity: 'blocking',
+            category: 'calendar',
+            perspective: activePerspective,
+            path: `slots.${i}.challenge`,
+            message: msg,
+            editorTarget: monthEditorTarget,
+          })
+        } else if (hasNamespaceDelimiter(baseRef)) {
+          const msg = `Slot ${expectedDay} (${expectedDate}) references non-canonical Challenge ID "${rawRef}" containing a namespace delimiter ("."). Canonical published Challenge IDs must not contain ".".`
           slotIssues.push(msg)
           pushFinding({
             severity: 'blocking',
@@ -1159,7 +1297,7 @@ export function evaluateMonthlyReadiness(
   let hasInvalidFinalizedId = false
 
   for (const item of rawFinalizedIds) {
-    if (typeof item !== 'string' || !item.trim() || item.startsWith('drafts.')) {
+    if (typeof item !== 'string' || !item.trim() || item.startsWith('drafts.') || hasNamespaceDelimiter(item)) {
       hasInvalidFinalizedId = true
       break
     }
@@ -1493,6 +1631,17 @@ export function evaluateMonthlyReadiness(
         message: msg,
         editorTarget: monthEditorTarget,
       })
+    } else if (!SLUG_TOKEN_PATTERN.test(slug)) {
+      const msg = `Discovery #${d + 1} has invalid discoverySlug "${slug}" (must be a lowercase hyphenated slug token).`
+      discIssues.push(msg)
+      pushFinding({
+        severity: 'blocking',
+        category: 'discoveries',
+        perspective: activePerspective,
+        path: `discoveries.${d}.discoverySlug`,
+        message: msg,
+        editorTarget: monthEditorTarget,
+      })
     } else if (seenDiscoverySlugs.has(slug)) {
       const msg = `Duplicate discoverySlug "${slug}" within this month.`
       discIssues.push(msg)
@@ -1521,12 +1670,11 @@ export function evaluateMonthlyReadiness(
       })
     }
 
-    const qRefs = Array.isArray(disc.qualifyingChallengeRefs)
-      ? disc.qualifyingChallengeRefs.filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
-      : []
+    const rawQRefs = Array.isArray(disc.qualifyingChallengeRefs) ? disc.qualifyingChallengeRefs : []
+    const qRefs = rawQRefs.filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
 
     let subsetValid = true
-    if (qRefs.length === 0) {
+    if (rawQRefs.length === 0 || qRefs.length === 0) {
       subsetValid = false
       subsetViolationsCount += 1
       const msg = `${discLabel} must reference at least one qualifying Challenge.`
@@ -1540,6 +1688,21 @@ export function evaluateMonthlyReadiness(
         editorTarget: monthEditorTarget,
       })
     } else {
+      if (rawQRefs.length !== qRefs.length) {
+        subsetValid = false
+        subsetViolationsCount += 1
+        const msg = `${discLabel} contains an empty or unset qualifying Challenge reference.`
+        discIssues.push(msg)
+        pushFinding({
+          severity: 'blocking',
+          category: 'discoveries',
+          perspective: activePerspective,
+          path: `discoveries.${d}.qualifyingChallenges`,
+          message: msg,
+          editorTarget: monthEditorTarget,
+        })
+      }
+      const seenQualifyingRefs = new Set<string>()
       for (const rawQRef of qRefs) {
         const trimmed = rawQRef.trim()
         const baseQRef = stripDraftPrefix(trimmed)
@@ -1547,6 +1710,32 @@ export function evaluateMonthlyReadiness(
           subsetValid = false
           subsetViolationsCount += 1
           const msg = `${discLabel} cannot reference draft Challenge ID "${trimmed}".`
+          discIssues.push(msg)
+          pushFinding({
+            severity: 'blocking',
+            category: 'discoveries',
+            perspective: activePerspective,
+            path: `discoveries.${d}.qualifyingChallenges`,
+            message: msg,
+            editorTarget: monthEditorTarget,
+          })
+        } else if (hasNamespaceDelimiter(baseQRef)) {
+          subsetValid = false
+          subsetViolationsCount += 1
+          const msg = `${discLabel} references non-canonical Challenge ID "${trimmed}" containing a namespace delimiter (".").`
+          discIssues.push(msg)
+          pushFinding({
+            severity: 'blocking',
+            category: 'discoveries',
+            perspective: activePerspective,
+            path: `discoveries.${d}.qualifyingChallenges`,
+            message: msg,
+            editorTarget: monthEditorTarget,
+          })
+        } else if (seenQualifyingRefs.has(baseQRef)) {
+          subsetValid = false
+          subsetViolationsCount += 1
+          const msg = `${discLabel} references duplicate qualifying Challenge "${baseQRef}".`
           discIssues.push(msg)
           pushFinding({
             severity: 'blocking',
@@ -1583,6 +1772,7 @@ export function evaluateMonthlyReadiness(
             editorTarget: monthEditorTarget,
           })
         }
+        seenQualifyingRefs.add(baseQRef)
       }
     }
 
@@ -1725,14 +1915,24 @@ export function evaluateMonthlyReadiness(
         editorTarget: previewNewsEditorTarget,
       })
     }
-    const relatedMonthBase = activeNewsDoc.relatedMonthRef
-      ? stripDraftPrefix(activeNewsDoc.relatedMonthRef)
-      : ''
-    if (relatedMonthBase !== expectedMonthId) {
+    const rawRelatedMonthRef =
+      typeof activeNewsDoc.relatedMonthRef === 'string' ? activeNewsDoc.relatedMonthRef.trim() : ''
+    const relatedMonthBase = rawRelatedMonthRef ? stripDraftPrefix(rawRelatedMonthRef) : ''
+    if (rawRelatedMonthRef.startsWith('drafts.') || hasNamespaceDelimiter(relatedMonthBase)) {
       pushFinding({
         severity: 'blocking',
         category: 'previewNews',
         perspective: newsPerspective,
+        path: 'relatedMonth',
+        message: `Preview News "${expectedPreviewNewsId}" relatedMonth cannot reference draft or namespaced ID "${rawRelatedMonthRef}". Reference "${expectedMonthId}" instead.`,
+        editorTarget: previewNewsEditorTarget,
+      })
+    } else if (relatedMonthBase !== expectedMonthId) {
+      pushFinding({
+        severity: 'blocking',
+        category: 'previewNews',
+        perspective: newsPerspective,
+        path: 'relatedMonth',
         message: `Preview News "${expectedPreviewNewsId}" relatedMonth must reference "${expectedMonthId}".`,
         editorTarget: previewNewsEditorTarget,
       })
@@ -1769,6 +1969,16 @@ export function evaluateMonthlyReadiness(
         category: 'previewNews',
         perspective: newsPerspective,
         message: `Preview News "${expectedPreviewNewsId}" is missing required title or summary.`,
+        editorTarget: previewNewsEditorTarget,
+      })
+    }
+    if (!isNonEmptyString(activeNewsDoc.slug)) {
+      pushFinding({
+        severity: 'blocking',
+        category: 'previewNews',
+        perspective: newsPerspective,
+        path: 'slug',
+        message: `Preview News "${expectedPreviewNewsId}" is missing a required slug.`,
         editorTarget: previewNewsEditorTarget,
       })
     }

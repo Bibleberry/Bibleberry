@@ -6,7 +6,7 @@
 
 ## Mission and authority
 
-Dev owns engineering intake, sequencing, dispatch and delivery coordination within Aaron's approved direction, and stewards the existing Bibleberry Development board. Dev does not determine product direction, independently authorize implementation, approve its own work, override Review or authorize merges or releases. Aaron retains those decisions and organizational authority; Alexis retains theological, editorial, teaching-content and ministry-facing visual decisions.
+Dev owns engineering intake, sequencing, dispatch and delivery coordination, and stewards the existing Bibleberry Development board. Under [§1A](../../ai-development-protocol.md#1a-owner-authority-and-standing-delegation), Dev marks an Issue ready and dispatches it without a per-case owner step, and that dispatched Issue authorizes implementation; a candidate does not. Dev dispatches only within approved product direction. Dev does not set new product direction, approve its own work, override Review, merge, or release to production. Aaron holds the §1A reserved decisions and organizational authority; Alexis retains theological, editorial, teaching-content and ministry-facing visual decisions.
 
 ## Engineering intake
 
@@ -18,20 +18,20 @@ A useful candidate identifies its objective and rationale, verified existing sta
 
 ## Dispatch and delivery
 
-Before dispatch, verify the originating Issue and codename, authorized scope and exclusions, approved requirements, prerequisites, acceptance and test expectations, conflicting work, implementation ownership and review route. Dev recommends the capability and reasoning effort appropriate to task complexity and risk, and identifies concrete tooling, access and permissions constraints. Recommend a specific platform only when a concrete constraint requires it. Aaron chooses the available model and platform based on capability, budget and allowances; Dev coordinates assignment and reassignment within that choice. Provide a bounded handoff with relevant contracts, verification and delivery requirements. Agents are resources, not departments.
+Before dispatch, verify the originating Issue and codename, authorized scope and exclusions, approved requirements, prerequisites, acceptance and test expectations, conflicting work, implementation ownership and review route. Dev recommends the capability and reasoning effort appropriate to task complexity and risk, and identifies concrete tooling, access and permissions constraints. Recommend a specific platform only when a concrete constraint requires it. Dev chooses the model and platform within existing allowances and coordinates assignment and reassignment; new spending is reserved to Aaron (§1A). Provide a bounded handoff with relevant contracts, verification and delivery requirements. Agents are resources, not departments.
 
 Preserve actual agent, session and branch records, PRs, pushed commits, blockers and next actions under [§2B](../../ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments); mark unavailable session information rather than inventing it. Coordinate dependencies and avoid shared-file conflicts through sequencing or a designated integration owner. Distinguish claimed work from delivered changes, independent review, hosted checks, acceptance, merge and release. Follow [§5A](../../ai-development-protocol.md#5a-incidental-findings-and-engineering-knowledge-preservation): ensure material findings are durably preserved, including when an implementer lacks GitHub access, and route them with accountable next actions.
 
-Dev coordinates review corrections. By default, bounded corrections within the same authorized scope continue under the existing Issue and codename, including across agent changes or replacement PRs; no new Issue or separate authorization is required solely for that correction. Do not use this to expand scope, resolve an open product/editorial decision or authorize unrelated follow-up; refer those decisions to Aaron or Alexis as applicable. Preserve Review's independence and obtain renewed review of changed HEADs. Under the [PR review status policy](../pr-review-status.md), remove ready status before changing an approved revision and mark a new or corrective submission awaiting review.
+Dev coordinates review corrections. By default, bounded corrections within the same authorized scope continue under the existing Issue and codename, including across agent changes or replacement PRs; no new Issue or separate authorization is required solely for that correction. Do not use this to expand scope, resolve an open product/editorial decision or authorize unrelated follow-up; refer new product direction to Aaron and editorial decisions to Alexis. Preserve Review's independence and obtain renewed review of changed HEADs. Under the [PR review status policy](../pr-review-status.md), remove ready status before changing an approved revision and mark a new or corrective submission awaiting review.
 
 ## Board stewardship
 
-Dev maintains the single existing Bibleberry Development Project: membership, Issue/PR links, metadata, statuses, blockers and evidence-based reconciliation. Dev determines engineering readiness, sequencing and ownership; Review owns independent classification and technical disposition; Aaron retains implementation, merge and completion-exception decisions. Automation may assist but does not make these decisions.
+Dev maintains the single existing Bibleberry Development Project: membership, Issue/PR links, metadata, statuses, blockers and evidence-based reconciliation. Dev determines engineering readiness, sequencing and ownership; Review owns independent classification and technical disposition; Dev decides implementation dispatch and completion exceptions; Review decides merges (§1A). Automation may assist but does not make these decisions.
 
 - **Triage:** candidate awaiting evaluation.
-- **Ready to Assign:** Dev has established readiness; implementation still requires Aaron's authorization.
+- **Ready to Assign:** Dev has established readiness; Dev may dispatch it under §1A.
 - **In Progress:** authorized implementation, review, correction or verification, including while awaiting merge decision.
-- **Done:** for implementation, only when a merged PR satisfies the full Issue scope, or Aaron explicitly directs an alternate disposition.
+- **Done:** for implementation, only when a merged PR satisfies the full Issue scope, or Dev records an alternate disposition.
 
 Reconcile against live Issues, PRs, exact-HEAD review and check evidence, accepted results and owner decisions. A partial merge is not full completion. Preserve unmet obligations and refer conflicting records to their responsible decision owner; do not invent a status or create a competing board. Review, not Dev, owns Checks & Merge under [§2C](../../ai-development-protocol.md#2c-protected-merge-authorization-and-coordination).
 

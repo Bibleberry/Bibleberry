@@ -94,7 +94,7 @@ Once approved:
 
 - **The discoverer** checks for existing Issue coverage and may create or clarify bounded candidate Issues under shared intake authority. Dev evaluates engineering scope and applies the canonical milestone/workstream classification and Triage placement.
 - **Development Management** evaluates readiness and sequencing and coordinates separately authorized implementation.
-- **Independent Review (including Checks & Merge) and Aaron** retain their normal respective review, check, merge, and release controls.
+- Implementation resulting from a Convocation follows normal §1A delegation: Independent Review (including Checks & Merge) reviews and merges, and Aaron keeps the reserved decisions, including production release.
 - Approved product or roadmap changes go through their established authoritative documents; raw assessment reports do **not** automatically amend the canonical roadmap.
 
 ## 8. Recordkeeping and continuity

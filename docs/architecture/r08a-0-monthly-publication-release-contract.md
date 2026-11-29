@@ -101,7 +101,7 @@ Per [ai-development-protocol.md](../ai-development-protocol.md) §0, live reposi
 | Capability / Detail | Classification | Notes / Source |
 | --- | --- | --- |
 | Private `staging` dataset + Access-protected `bibleberry-staging` Worker + same-origin gateway reader | **Confirmed Fact** | Passed in Issues [#62](https://github.com/Bibleberry/Bibleberry/issues/62) and [#63](https://github.com/Bibleberry/Bibleberry/issues/63) (Worker `e73541b9-c353-404b-8d41-dfdff5ced3bb`). |
-| Two-dataset policy (`production` and `staging` only; `berrymark-development` deleted) | **Confirmed Constraint** | Owner-confirmed in [current-status.md](../project/current-status.md#L24). |
+| Two-dataset policy (`production` and `staging` only; `berrymark-development` deleted) | **Confirmed Constraint** | Owner-confirmed in the [historical status checkpoint](https://github.com/Bibleberry/Bibleberry/blob/4b36187cb3423756724ae191aad8ad58af6a8d1f/docs/project/current-status.md#L93). |
 | `cms:<documentId>` canonical completion identity & alias reconciliation reducer | **Confirmed Fact** | Implemented and unit-tested in [`src/participation/`](../../src/participation/model.ts#L75-L189). |
 | Sanity private dataset protects GROQ/document/asset-list queries, while `cdn.sanity.io` binary URLs remain capability-accessible | **Confirmed Platform Behavior** | Standard Sanity Content Lake architecture; see §5.4 for gateway URL-withholding vs. asset-level privacy boundary. |
 | `monthlyPublication`, `scriptureCard`, `newsArticle`, `Option 1C` local-day gateway release, Month Screen UI | **Proposed Design (R08A-0 v2)** | Not yet implemented; standalone HTML prototype in `docs/prototypes/month-screen/` is visual reference only. |

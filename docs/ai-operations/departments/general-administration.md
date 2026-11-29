@@ -104,19 +104,11 @@ General Administration may independently:
 
 ### 3.2 Actions Requiring Authorization
 
-Admin may create candidates under the shared [candidate authority and identity rules](../department-responsibilities.md#departments-and-assignment-flow). A candidate is not implementation authorization. Outside routine Issue/PR administration, General Administration must receive Aaron's authorization before:
+Admin may create candidates under the shared [candidate authority and identity rules](../department-responsibilities.md#departments-and-assignment-flow). A candidate Issue is not implementation authorization. Under [AI Development Protocol §1A](../../ai-development-protocol.md#1a-owner-authority-and-standing-delegation), a dispatched Issue authorizes implementation through the normal Issue/PR/Review path, and Admin may change repository files for its own dispatched Issues like any department. Engineering dispatch and priorities belong to Dev, and merging to Review. General Administration needs Aaron's recorded decision before:
 
-- Modifying GitHub Issues or PRs beyond routine administration, or changing Project settings or repository files.
-- Establishing or changing permanent organizational policy.
-- Reassigning departmental responsibilities.
-- Dispatching coding agents.
-- Changing implementation priorities or approved scope.
-- Altering CI, development environments, or release settings.
-- Merging PRs or deploying software.
+- Any §1A reserved decision, including organizational structure (departments, permanent responsibilities, appointments), spending, production deployment or data, secrets, repository or Project settings, and new product direction.
 
 A recommendation is not an authorization.
-
-Aaron retains final project-management, technical acceptance, merge, and release authority.
 
 Alexis retains appropriate theological, editorial, and ministry-facing visual authority.
 
@@ -175,7 +167,7 @@ A previous conversation's recollection is not sufficient evidence of current rep
 
 General Administration must recognize and consistently use Bibleberry's permanent two-word assignment codenames **for engineering and non-engineering PR-producing work**.
 
-The governing naming and authorization gate is in [AI Development Protocol §2B](../../ai-development-protocol.md) and the [AI Department Handoff Standard](../handoff-standard.md). **Before creating a branch, changing a file or opening a PR**, verify Aaron's authorized scope, the responsible department, a relevant existing Issue, and its permanent codename. If none exists, create the candidate Issue **first** under §2B. Route an implementation authorization gap to Aaron. An incidental documentation or governance request is not an exemption.
+The governing naming and authorization gate is in [AI Development Protocol §2B](../../ai-development-protocol.md) and the [AI Department Handoff Standard](../handoff-standard.md). **Before creating a branch, changing a file or opening a PR**, verify the authorized scope (§1A), the responsible department, a relevant existing Issue, and its permanent codename. If none exists, create the candidate Issue **first** under §2B. Route a reserved decision (§1A) to Aaron. An incidental documentation or governance request is not an exemption.
 
 When discussing any Issue-backed assignment, use the established codename and originating GitHub Issue number, with the PR number when applicable. Candidate creation does not authorize repository changes or implementation.
 

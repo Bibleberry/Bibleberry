@@ -81,8 +81,10 @@ export interface MonthPublicationMetadata {
   introduction?: {
     previewScreenCount?: number
     previewScreensMissingBlocksCount?: number
+    previewScreensInvalidBlockCount?: number
     hasWelcomeScreen?: boolean
     welcomeBlockCount?: number
+    welcomeInvalidBlockCount?: number
   }
   slots?: Array<{
     _key?: string
@@ -136,6 +138,9 @@ export interface ChallengeMetadata {
   scriptureRightsConfirmed?: boolean
   practiceStatus?: string
   screenCount?: number
+  screensMissingKeyCount?: number
+  screensMissingBlocksCount?: number
+  invalidBlockCount?: number
   adaptationReviewed?: boolean
   reviewedBy?: string
   reviewedAt?: string
@@ -153,6 +158,7 @@ export interface ScriptureCardMetadata {
   editorialStatus?: AllowedCardEditorialStatus | string
   withdrawn?: boolean
   hasArtwork?: boolean
+  artworkAssetValid?: boolean
   assetRevision?: string
   hasIllustrationAlt?: boolean
   hasAccessibleTranscription?: boolean
