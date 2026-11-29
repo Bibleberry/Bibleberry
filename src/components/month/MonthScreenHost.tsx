@@ -13,6 +13,7 @@ import type { ReaderParticipationStore } from '../../participation/store.ts'
 import type { CanonicalAwardId } from '../../participation/types.ts'
 import { useReaderParticipation } from '../../participation/useReaderParticipation.ts'
 import { isHistoricalPublicationYearMonth, parseValidPublicationYearMonth } from '../../shelf/validation.ts'
+import { SaveScriptureControl } from '../scriptureCapture/SaveScriptureControl.tsx'
 import { MonthIntroductionView } from './MonthIntroductionView.tsx'
 import { MonthShelfAction } from './MonthShelfAction.tsx'
 import { MonthScreenView } from './MonthScreenView.tsx'
@@ -537,6 +538,13 @@ function MonthScreen({
         closeLabel={mandatory ? 'Return to previous screen' : undefined}
         saving={introSaving}
         saveFailed={introSaveFailed}
+        renderScriptureSave={scripture => (
+          <SaveScriptureControl
+            reference={scripture.reference}
+            translation={scripture.translation}
+            store={store}
+          />
+        )}
       />
     )
   }
@@ -635,6 +643,13 @@ function MonthScreen({
       activeEarnedCardDiscovery={activeEarnedCardDiscovery}
       onOpenEarnedCard={handleOpenEarnedCard}
       onCloseEarnedCard={handleCloseEarnedCard}
+      renderEarnedCardScriptureCapture={scripture => (
+        <SaveScriptureControl
+          reference={scripture.reference}
+          translation={scripture.translation}
+          store={store}
+        />
+      )}
     />
   )
 }

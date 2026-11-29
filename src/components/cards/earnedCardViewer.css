@@ -107,6 +107,14 @@
   border-top: 1px solid var(--rule);
 }
 
+.earned-card-viewer__scripture-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
 .earned-card-viewer__reference {
   display: flex;
   flex-wrap: wrap;
@@ -116,6 +124,10 @@
   color: var(--accent);
   font-size: 15px;
   line-height: 1.5;
+}
+
+.earned-card-viewer__capture {
+  max-width: 100%;
 }
 
 .earned-card-viewer__reference span {

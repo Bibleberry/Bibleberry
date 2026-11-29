@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { PortableText, type PortableTextComponents } from '@portabletext/react'
 import {
   ArrowDown, ArrowRight, BookOpen, Bookmark, BookmarkCheck, ChevronDown, ExternalLink, RotateCcw,
@@ -23,12 +23,18 @@ import { resolveScripturePanelCopy } from './challengePlayerModel.ts'
  * Host-owned Scripture save controls. When omitted, Scripture renders without any save action,
  * which is how read-only previews avoid gaining reader writes.
  */
-export type CmsScriptureSaveControls = {
-  isSaved: (scripture: CmsScripture) => boolean
-  onToggle: (scripture: CmsScripture) => void
-  /** Collection name used in accessible labels, for example "CMS My Scripture". */
-  collectionLabel: string
-}
+export type CmsScriptureSaveControls =
+  | {
+      isSaved: (scripture: CmsScripture) => boolean
+      onToggle: (scripture: CmsScripture) => void
+      /** Collection name used in accessible labels, for example "CMS My Scripture". */
+      collectionLabel: string
+      renderControl?: never
+    }
+  | {
+      /** Host-supplied store-connected capture control renderer (e.g. `SaveScriptureControl` in R06). */
+      renderControl: (scripture: CmsScripture) => ReactNode
+    }
 
 export type CmsContentRenderOptions = {
   scriptureSave?: CmsScriptureSaveControls
@@ -77,7 +83,7 @@ export function CmsPortableTextView({ value }: { value: CmsPortableText }) {
 
 function CmsScriptureSaveButton({ scripture, controls }: {
   scripture: CmsScripture
-  controls: CmsScriptureSaveControls
+  controls: Extract<CmsScriptureSaveControls, { isSaved: unknown }>
 }) {
   const saved = controls.isSaved(scripture)
   return (
@@ -109,7 +115,11 @@ export function CmsScripturePanel({ scripture, primary = false, scriptureSave, p
       )}
       {(scriptureSave || copy.practiceNote !== null) && (
         <div className="lab-scripture__actions">
-          {scriptureSave && <CmsScriptureSaveButton scripture={scripture} controls={scriptureSave} />}
+          {scriptureSave && (
+            'renderControl' in scriptureSave && scriptureSave.renderControl
+              ? scriptureSave.renderControl(scripture)
+              : <CmsScriptureSaveButton scripture={scripture} controls={scriptureSave} />
+          )}
           {copy.practiceNote !== null && <small>{copy.practiceNote}</small>}
         </div>
       )}

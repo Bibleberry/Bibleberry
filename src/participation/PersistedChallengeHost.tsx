@@ -67,6 +67,7 @@ export type PersistedChallengeHostProps = {
   banner?: ReactNode
   footer?: ReactNode
   labels?: ChallengePlayerProps['labels']
+  renderScriptureSave?: ChallengePlayerProps['renderScriptureSave']
 }
 
 type ReadyPersistedChallengeHostProps = Omit<
@@ -92,6 +93,7 @@ function ReadyPersistedChallengeHost({
   banner,
   footer,
   labels,
+  renderScriptureSave,
 }: ReadyPersistedChallengeHostProps) {
   const snapshot = useReaderParticipation(store)
   const [rereadScreenId, setRereadScreenId] = useState<string | undefined>(undefined)
@@ -196,6 +198,7 @@ function ReadyPersistedChallengeHost({
       banner={banner}
       footer={footer}
       labels={labels}
+      renderScriptureSave={renderScriptureSave}
       viewState={{
         screenId: effectiveScreenId,
         isSaved: view.isSaved,
@@ -311,6 +314,7 @@ export function PersistedChallengeHost({
   banner,
   footer,
   labels,
+  renderScriptureSave,
 }: PersistedChallengeHostProps) {
   assertValidAdmittedChallengeForHost(admittedChallenge, challenge, expectedNamespace)
   const resolvedOrigin = parseChallengeOrigin(origin)
@@ -369,6 +373,7 @@ export function PersistedChallengeHost({
       banner={banner}
       footer={footer}
       labels={labels}
+      renderScriptureSave={renderScriptureSave}
     />
   )
 }

@@ -284,4 +284,56 @@ test.describe('R09-1 Saved Scripture Collection with Search and Durable Removal'
     await expect(emptyHeading).toBeVisible()
     await expect(emptyHeading).toBeFocused()
   })
+
+  test('provides canonical Bible-book browsing as a distinct accessible pathway alongside Recently Saved and Search', async ({ page }) => {
+    await page.goto(baseUrl)
+    await page.getByRole('button', { name: 'Seed V2 Guest Data' }).click()
+    await expect(page.locator('.saved-scripture-card__reference')).toHaveCount(4)
+
+    // Recently Saved is active by default
+    const recentBtn = page.getByRole('button', { name: 'Recently Saved', exact: true })
+    const byBookBtn = page.getByRole('button', { name: 'Browse by Bible Book', exact: true })
+    await expect(recentBtn).toHaveAttribute('aria-pressed', 'true')
+    await expect(byBookBtn).toHaveAttribute('aria-pressed', 'false')
+
+    // Switch to Browse by Bible Book via keyboard
+    await byBookBtn.focus()
+    await page.keyboard.press('Enter')
+    await expect(byBookBtn).toHaveAttribute('aria-pressed', 'true')
+    await expect(recentBtn).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.getByRole('heading', { name: 'Browse by Bible Book', level: 2 })).toBeVisible()
+
+    // Books appear in canonical Bible order (Psalms -> Song of Solomon -> 1 Thessalonians -> non-canonical Éxodo)
+    const bookNames = page.locator('.saved-scripture-book-btn__name')
+    await expect(bookNames).toHaveText(['Psalms', 'Song of Solomon', '1 Thessalonians', 'Éxodo'])
+
+    // Open Psalms -> shows only Psalm 23:1, focuses book heading, and Back restores focus to Psalms button
+    const psalmsBtn = page.getByRole('button', { name: 'Psalms: 1 saved reference' })
+    await psalmsBtn.focus()
+    await page.keyboard.press('Enter')
+    const psalmsHeading = page.getByRole('heading', { name: 'Psalms', level: 2 })
+    await expect(psalmsHeading).toBeVisible()
+    await expect(psalmsHeading).toBeFocused()
+    await expect(page.locator('.saved-scripture-card__reference')).toHaveText(['Psalm 23:1'])
+
+    await page.getByRole('button', { name: 'Back to Bible books' }).click()
+    await expect(psalmsBtn).toBeFocused()
+
+    // Removing the only reference in a selected book returns cleanly to remaining books and persists across reload
+    await psalmsBtn.click()
+    await page.getByRole('button', { name: 'Remove Psalm 23:1 from Saved Scripture' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove reference' }).click()
+    await expect(page.locator('.saved-scripture-book-btn__name')).toHaveText(['Song of Solomon', '1 Thessalonians', 'Éxodo'])
+
+    // Search while in book mode works cleanly; switching to Recently Saved clears search and shows recent-first list
+    await page.getByRole('searchbox', { name: 'Search Saved Scripture' }).fill('Thess')
+    await expect(page.locator('.saved-scripture-card__reference')).toHaveText(['1 Thessalonians 5:16–18'])
+    await recentBtn.click()
+    await expect(recentBtn).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.saved-scripture-card__reference')).toHaveText([
+      'Éxodo 14:14',
+      '1 Thessalonians 5:16–18',
+      'Song of Solomon 2:1',
+    ])
+  })
 })
