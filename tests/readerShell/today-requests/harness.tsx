@@ -21,7 +21,7 @@ const newMonth = createGatewayMonthProvider({ baseUrl: '', fetchImpl: gatewayFet
 const originalCatalog = createGatewayCatalogProvider({ baseUrl: '', fetchImpl: gatewayFetch('original', true) })
 const newCatalog = createGatewayCatalogProvider({ baseUrl: '', fetchImpl: gatewayFetch('replacement') })
 
-function Harness() {
+export function Harness() {
   const [monthProvider, setMonthProvider] = useState(originalMonth)
   const [catalogProvider, setCatalogProvider] = useState(originalCatalog)
   const [isToday, setIsToday] = useState(true)
