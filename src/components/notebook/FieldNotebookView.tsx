@@ -8,7 +8,10 @@ import {
   X,
 } from 'lucide-react'
 import { EarnedCardThumbnail } from './EarnedCardThumbnail.tsx'
-import { EarnedScriptureCardViewer } from '../cards/EarnedScriptureCardViewer.tsx'
+import {
+  EarnedScriptureCardViewer,
+  type EarnedScriptureCardViewerProps,
+} from '../cards/EarnedScriptureCardViewer.tsx'
 import {
   filterNotebookCards,
   formatPublicationMonthHeading,
@@ -36,6 +39,7 @@ export interface FieldNotebookViewProps {
   readonly onSelectTheme: (theme: string | null) => void
   readonly onOpenCard: (item: NotebookEarnedCardItem, triggerElement: HTMLButtonElement) => void
   readonly onCloseCard: () => void
+  readonly renderCardScriptureCapture?: EarnedScriptureCardViewerProps['renderScriptureCapture']
   readonly onExit?: () => void
   readonly exitLabel?: string
 }
@@ -117,6 +121,7 @@ export function FieldNotebookView({
   onSelectTheme,
   onOpenCard,
   onCloseCard,
+  renderCardScriptureCapture,
   onExit,
   exitLabel = 'Return',
 }: FieldNotebookViewProps) {
@@ -437,6 +442,7 @@ export function FieldNotebookView({
           earnedOn={activeCard.earnedOn}
           kind={activeCard.kind}
           returnFocusRef={lastCardTriggerRef}
+          renderScriptureCapture={renderCardScriptureCapture}
           onClose={onCloseCard}
         />
       )}

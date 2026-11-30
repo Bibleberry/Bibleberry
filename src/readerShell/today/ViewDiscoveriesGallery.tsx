@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { EarnedScriptureCardViewer } from '../../components/cards/EarnedScriptureCardViewer.tsx'
 import { EarnedCardThumbnail } from '../../components/notebook/EarnedCardThumbnail.tsx'
 import type { NotebookEarnedCardItem } from '../../components/notebook/fieldNotebookModel.ts'
+import { SaveScriptureControl } from '../../components/scriptureCapture/SaveScriptureControl.tsx'
 import { defaultGuestParticipationStore } from '../../participation/defaultGuestStore.ts'
 import { acknowledgeNotebookEntry, type ReaderParticipationStore } from '../../participation/store.ts'
 import type { CanonicalAwardId } from '../../participation/types.ts'
@@ -107,6 +108,13 @@ export function ViewDiscoveriesGallery({
           earnedOn={activeCard.earnedOn}
           kind={activeCard.kind}
           returnFocusRef={triggerRef}
+          renderScriptureCapture={scripture => (
+            <SaveScriptureControl
+              reference={scripture.reference}
+              translation={scripture.translation}
+              store={store}
+            />
+          )}
           onClose={() => setActiveAwardId(null)}
         />
       )}

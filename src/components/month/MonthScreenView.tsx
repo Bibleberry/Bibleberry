@@ -12,7 +12,10 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import type { MonthDetailData, MonthPreviewData } from '../../cms/reader/monthProvider.ts'
-import { EarnedScriptureCardViewer } from '../cards/EarnedScriptureCardViewer.tsx'
+import {
+  EarnedScriptureCardViewer,
+  type EarnedScriptureCardViewerProps,
+} from '../cards/EarnedScriptureCardViewer.tsx'
 import {
   formatShortMonthName,
   formatYearMonthHeading,
@@ -44,6 +47,7 @@ export type MonthScreenViewProps = {
   activeEarnedCardDiscovery?: MonthDiscoveryPresentation | null
   onOpenEarnedCard?: (discovery: MonthDiscoveryPresentation) => void
   onCloseEarnedCard?: () => void
+  renderEarnedCardScriptureCapture?: EarnedScriptureCardViewerProps['renderScriptureCapture']
 }
 
 function SlotStatusIcon({ status }: { status: MonthSlotPresentation['status'] }) {
@@ -90,6 +94,7 @@ export function MonthScreenView({
   activeEarnedCardDiscovery = null,
   onOpenEarnedCard,
   onCloseEarnedCard,
+  renderEarnedCardScriptureCapture,
 }: MonthScreenViewProps) {
   const lastCardTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [jumpDraft, setJumpDraft] = useState<{ monthId: string; value: string }>({
@@ -432,6 +437,7 @@ export function MonthScreenView({
             kind={activeEarnedCardDiscovery.kind}
             discoveryTitle={activeEarnedCardDiscovery.title}
             returnFocusRef={lastCardTriggerRef}
+            renderScriptureCapture={renderEarnedCardScriptureCapture}
             onClose={onCloseEarnedCard}
           />
         )}

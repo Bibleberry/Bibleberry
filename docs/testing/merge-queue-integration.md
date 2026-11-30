@@ -37,7 +37,7 @@ If a manual merge lands on `main` while a Copper Turnstile batch is active, the 
 
 Copper Turnstile adapts the existing implementation in place (no competing coordinator or separate tracking Issue):
 
-- [`.github/workflows/merge-queue-batch.yml`](../../.github/workflows/merge-queue-batch.yml) — trusted default-branch control plane (`permissions: {}`, default-branch-only triggers and checkouts with `persist-credentials: false`, two `main`-only GitHub Environments isolating runtime credentials from PR branches, `workflow_run: completed` immediate CI wakeup, idle zero-runner variable gating, single-writer FIFO concurrency).
+- [`.github/workflows/merge-queue-batch.yml`](../../.github/workflows/merge-queue-batch.yml) — trusted default-branch control plane (`permissions: {}`, default-branch-only triggers and checkouts with `persist-credentials: false`, `main`-only `copper-turnstile-runtime` GitHub Environment isolating runtime credentials from PR branches, `workflow_run: completed` immediate CI wakeup, idle zero-runner variable gating, single-writer FIFO concurrency).
 - [`scripts/ci/merge-queue-batch.ts`](../../scripts/ci/merge-queue-batch.ts) — GitHub REST + GraphQL client (including paginated PR Conversation comments, live branch-protection/bypass inspection, and 300-file compare truncation detection) and CLI (`preflight`, `start`, `advance`, `sync`, `checks`, `reconcile`, `status`, `abort`).
 - [`scripts/ci/merge-queue-batch-lib.ts`](../../scripts/ci/merge-queue-batch-lib.ts) — input parser, fail-closed Independent Review evaluator, fail-closed branch protection evaluator, strict check classifier, mechanical integration provenance verifier, write-ahead v2 state machine, legacy v1 preservation, and recovery logic.
 - [`tests/ci/merge-queue-batch.test.ts`](../../tests/ci/merge-queue-batch.test.ts) — unit, failure-mode, race, review-gate, protection-safety, provenance, recovery, and workflow trust-boundary contract tests.
@@ -46,13 +46,13 @@ Copper Turnstile adapts the existing implementation in place (no competing coord
 ### How an unattended multi-PR batch executes
 
 1. **Preflight (`dry-run` or before `start`):** Read-only validation against live `main`, repository merge-method settings, exact-HEAD Independent Review approval, unresolved threads, conflicts, and checks. Zero writes.
-2. **Single owner approval (`start`):** `approve-start` runs in `environment: merge-queue-approval` (requiring `ContraPhilosophy` approval in the UI, zero secrets). Once approved, `authorize-and-start` runs in `environment: copper-turnstile-runtime` (`main`-only), verifies `/actions/runs/{run_id}/approvals` fail-closed, verifies live `main` branch protection fail-closed, and begins execution.
+2. **Single owner approval (`start`):** Owner-authenticated `workflow_dispatch` (`action: start`) on `main` by `ContraPhilosophy` is the single owner approval (no separate `merge-queue-approval` UI prompt, which previously blocked mobile/iPhone workflows). After `preflight` succeeds, `authorize-and-start` runs in `environment: copper-turnstile-runtime` (`main`-only), verifies the live `workflow_dispatch` run metadata (`path`, `event`, `head_branch: main`, `actor: ContraPhilosophy`, and `Preflight` + `Authorize and start` jobs) fail-closed, emits and uploads the immutable run-bound authorization manifest, verifies live `main` branch protection fail-closed, and begins execution.
 3. **Current PR fast path:** If PR #1 is already up to date with `main` (`behindBy === 0`, not `BEHIND`) and all checks, protection, and Independent Review requirements pass on the exact reviewed HEAD, Copper Turnstile persists write-ahead `status: merging` and calls `PUT /pulls/{n}/merge` directly **without** calling `update-branch` or triggering an unnecessary new CI cycle.
 4. **Behind PR automatic branch update:** When PR #2 is behind the new `main`, Copper Turnstile persists write-ahead `status: updating` and calls `PUT /pulls/{n}/update-branch` bound to `expected_head_sha` using the `copper-turnstile-runtime` GitHub App installation token (which triggers ordinary GitHub Actions PR CI automatically).
 5. **Mechanical integration provenance & immediate CI wakeup:**
    - `pull_request_target: synchronize` wakes up from `main`, verifies that the new commit is strictly a 2-parent merge `[previousAuthorizedHead, acceptedMain]` with non-truncated diffs (<300 files), exact commit count, unaltered PR/main blob hashes, and zero overlapping files (holding immediately if any file overlapped!).
    - Copper Turnstile transitions to `status: awaiting_checks` and exits (zero polling runner minutes).
-   - When ordinary CI workflows (`Bibleberry CI`, `Collections Browser Tests`, `Native Android debug build`, `Native iOS simulator build`, `PR Assignment Identity`) complete, **`workflow_run: completed`** wakes up Copper Turnstile immediately from `main` (without consuming workflow artifacts or triggering recursively).
+   - When ordinary CI workflows (`Bibleberry CI`, `Collections Browser Tests`, `Native Android debug build`, `Native iOS simulator build`) complete, **`workflow_run: completed`** wakes up Copper Turnstile immediately from `main` (without consuming workflow artifacts or triggering recursively).
    - Once all fresh checks on the integration commit pass, Copper Turnstile re-verifies owner run approval, live branch protection, and review/thread eligibility, merges PR #2 via protected `PUT /pulls/{n}/merge`, and immediately begins PR #3!
    - The 15-minute `schedule` watchdog remains strictly as an idle-gated recovery fallback for missed events or interrupted API calls.
 
@@ -86,17 +86,15 @@ Copper Turnstile adapts the existing implementation in place (no competing coord
 
 ## 5. Trusted credential boundary and execution security
 
-### Why two `main`-only Environments with ZERO repository-level write secrets
+### Why a `main`-only runtime Environment with ZERO repository-level write secrets
 
 Storing a write-capable App private key or PAT as a **repository-level secret** would allow a hostile same-repo PR branch modifying `.github/workflows/*.yml` (triggered by `pull_request` or `push`) to read that secret. Copper Turnstile eliminates this entire class of attack with zero extra infrastructure:
 
 1. **Zero repository-level write secrets:** Never store `COPPER_TURNSTILE_APP_PRIVATE_KEY` (or optional `MERGE_QUEUE_TOKEN`) at the repository level.
-2. **Environment 1 — `merge-queue-approval` (Interactive Owner Approval Gate, ZERO secrets):**
-   - **Required reviewers:** `ContraPhilosophy`.
-   - **Deployment branches and tags:** **Selected branches and tags → `main` only**.
-   - **Secrets:** **None.** Used strictly by `approve-start`, `approve-reconcile`, and `approve-abort` to record Aaron's single approval on `github.run_id`.
-3. **Environment 2 — `copper-turnstile-runtime` (Unattended Default-Branch Runtime, holds the single App private key):**
-   - **Required reviewers:** **None** (so unattended multi-PR advancement requires zero additional human clicks after `approve-start`).
+2. **Single-approval owner dispatch (`workflow_dispatch` on `main`):**
+   - `start`, `reconcile`, and `abort` require `github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'ContraPhilosophy'` (no redundant `merge-queue-approval` environment click).
+3. **`copper-turnstile-runtime` (Unattended Default-Branch Runtime, holds the single App private key):**
+   - **Required reviewers:** **None** (so owner-dispatched `start` and unattended multi-PR advancement require zero additional human clicks).
    - **Deployment branches and tags:** **Selected branches and tags → `main` only**.
    - **Secrets:** `COPPER_TURNSTILE_APP_PRIVATE_KEY` (or optional `MERGE_QUEUE_TOKEN` fallback).
 4. **Default-branch-only workflow triggers:**
@@ -106,8 +104,8 @@ Storing a write-capable App private key or PAT as a **repository-level secret** 
 5. **No untrusted execution or injection:**
    - Top-level `permissions: {}`; every `actions/checkout` pins `ref: ${{ github.event.repository.default_branch }}` with `persist-credentials: false`. Candidate PR code and `workflow_run` artifacts are **never** checked out, downloaded, or executed.
    - All dynamic event values (`EVENT_PR_NUMBER`, `EVENT_PR_MERGED`, `EVENT_WORKFLOW_HEAD_SHA`) pass strictly through `env:` (zero shell interpolation of PR titles, bodies, or branch names).
-   - `pull_request_target` and `workflow_run` are treated purely as wakeup signals; the coordinator always re-reads live PR, commits, comments, checks, branch protection, and `/actions/runs/{state.workflowRunId}/approvals` directly from GitHub API!
-   - **Immutable run-bound authorization manifest & independent Git chain proof:** During `authorize-and-start`, Copper Turnstile runs `emit-manifest` against live GitHub PR data **before** uploading the immutable run-attached artifact (`copper-turnstile-auth-manifest-<run_id>`), binding `owner`, `repo`, `workflowRunId`, `authorizedBy`, `mergeMethod`, `integrationPolicy`, and exact ordered `entries` **including each verified `reviewCommentId` and its live SHA-256 `reviewCommentDigest`**. Both `start` and every continuation/reconciliation step verify **all four** against GitHub API: (a) workflow run metadata (`path === '.github/workflows/merge-queue-batch.yml'`, `event === 'workflow_dispatch'`, `head_branch === 'main'`, `actor === 'ContraPhilosophy'`), (b) `approve-start` job completion + `merge-queue-approval` approval by `ContraPhilosophy`, (c) byte-for-byte match between persisted `MERGE_QUEUE_BATCH_STATE` (including every `reviewCommentDigest`) and the immutable manifest artifact attached to `state.workflowRunId`, and (d) for any changed PR HEAD (`candidateHeadSha !== immutableEntry.expectedHeadSha`), **independent live Git commit-chain re-proof** (`verifyIntegrationChainFromAuthorizedHead`) walking back from `candidateHeadSha` to immutable `entry.expectedHeadSha` through `1..maxIntegrationUpdatesPerPr` strict 2-parent merges against live accepted `main` (re-verifying parents, ancestry, commit count, non-truncated diffs, blob hashes, and file disjointness directly from Git without trusting `activeHeadSha`, `integrationUpdates[].provenanceVerified`, or `overlappingFiles` in mutable state). Substituting entries, stripping/replacing `reviewCommentDigest`, or forging `activeHeadSha` + `provenanceVerified: true` in `MERGE_QUEUE_BATCH_STATE` (even with a recomputed `stateChecksum` and a valid approved run ID) immediately fails closed. (Note: `stateChecksum` is documented strictly as a consistency checksum, never a cryptographic signature.)
+   - `pull_request_target` and `workflow_run` are treated purely as wakeup signals; the coordinator always re-reads live PR, commits, comments, checks, branch protection, and `/actions/runs/{state.workflowRunId}` (+ `/jobs`) directly from GitHub API!
+   - **Immutable run-bound authorization manifest & independent Git chain proof:** During `authorize-and-start`, Copper Turnstile runs `emit-manifest` against live GitHub PR data **before** uploading the immutable run-attached artifact (`copper-turnstile-auth-manifest-<run_id>`), binding `owner`, `repo`, `workflowRunId`, `authorizedBy`, `mergeMethod`, `integrationPolicy`, and exact ordered `entries` **including each verified `reviewCommentId` and its live SHA-256 `reviewCommentDigest`**. Both `start` and every continuation/reconciliation step verify **all four** against GitHub API: (a) workflow run metadata (`path === '.github/workflows/merge-queue-batch.yml'`, `event === 'workflow_dispatch'`, `head_branch === 'main'`, `actor === 'ContraPhilosophy'`), (b) `Preflight batch entries (read-only)` success + `Authorize and start direct-merge batch` execution (`in_progress`/`success` on start, `success` on continuation), (c) byte-for-byte match between persisted `MERGE_QUEUE_BATCH_STATE` (including every `reviewCommentDigest`) and the immutable manifest artifact attached to `state.workflowRunId`, and (d) for any changed PR HEAD (`candidateHeadSha !== immutableEntry.expectedHeadSha`), **independent live Git commit-chain re-proof** (`verifyIntegrationChainFromAuthorizedHead`) walking back from `candidateHeadSha` to immutable `entry.expectedHeadSha` through `1..maxIntegrationUpdatesPerPr` strict 2-parent merges against live accepted `main` (re-verifying parents, ancestry, commit count, non-truncated diffs, blob hashes, and file disjointness directly from Git without trusting `activeHeadSha`, `integrationUpdates[].provenanceVerified`, or `overlappingFiles` in mutable state). Substituting entries, stripping/replacing `reviewCommentDigest`, or forging `activeHeadSha` + `provenanceVerified: true` in `MERGE_QUEUE_BATCH_STATE` (even with a recomputed `stateChecksum` and a valid approved run ID) immediately fails closed. (Note: `stateChecksum` is documented strictly as a consistency checksum, never a cryptographic signature.)
    - Read-only `preflight` and `status` jobs never enter `copper-turnstile-runtime` or access write secrets.
    - Event-driven and watchdog jobs gate on active `vars.MERGE_QUEUE_BATCH_STATE` in job-level `if:` so **zero runners spin up when no batch is active** (resolving [Velvet Meteor #243](https://github.com/Bibleberry/Bibleberry/issues/243)).
 
@@ -117,7 +115,7 @@ Storing a write-capable App private key or PAT as a **repository-level secret** 
 | --- | --- | --- | --- | --- |
 | **Repository-scoped GitHub App installation token** (`COPPER_TURNSTILE_APP_CLIENT_ID` var + `COPPER_TURNSTILE_APP_PRIVATE_KEY` in `copper-turnstile-runtime`) | **Yes** | **Yes** | Short-lived (~1h), auto-revoked post-job, dedicated bot identity, scoped strictly to `Bibleberry/Bibleberry` | **Preferred** |
 | **Fine-grained PAT** (`MERGE_QUEUE_TOKEN` in `copper-turnstile-runtime`) | **Yes** | **Yes** | Long-lived until expiry, tied to Aaron's personal user identity | Fallback |
-| **Default `GITHUB_TOKEN`** | **No** (suppressed by GitHub Actions) | **No** | Short-lived | **Insufficient** (used only for read-only `preflight` and `/approvals` verification) |
+| **Default `GITHUB_TOKEN`** | **No** (suppressed by GitHub Actions) | **No** | Short-lived | **Insufficient** (used only for read-only `preflight` and workflow run/job verification) |
 
 **Minimum GitHub App repository permissions (install on `Only select repositories → Bibleberry/Bibleberry`):**
 
@@ -164,13 +162,13 @@ All actions live under **Actions → Copper Turnstile Batch Coordinator → Run 
    - Select `action: dry-run`, paste the ordered `entries: <PR>@<40_CHAR_SHA>#<REVIEW_COMMENT_ID>,...` prepared by Independent Review, and select `merge_method` (default `squash`).
 2. **Authorize and run an unattended batch (`action: start`):**
    - Select `action: start`, paste the ordered `entries` prepared by Independent Review (with `#<REVIEW_COMMENT_ID>` under the shared-account model — Aaron does not manually hunt for comment IDs), and choose `merge_method`.
-   - `preflight` runs read-only first; approve the **single** `merge-queue-approval` prompt in the workflow UI.
+   - `preflight` runs read-only first; once it passes, `authorize-and-start` begins automatically under your single owner-authenticated `workflow_dispatch` approval.
    - `authorize-and-start` validates live PR comments and captures each verified `reviewCommentDigest` into the immutable run-bound authorization manifest artifact (`copper-turnstile-auth-manifest-<run_id>`) **before** upload, then verifies that exact manifest on start and every continuation step.
    - Walk away: Copper Turnstile merges current PRs directly, updates behind PRs, wakes up immediately on `workflow_run: completed` as ordinary CI finishes, independently re-proves the full Git integration chain from each immutable `REVIEWED_HEAD_SHA` + manifest digest binding + fresh CI + live protection, and advances automatically through the batch.
 3. **Inspect status (`action: status`):**
    - Read-only (zero secrets); prints batch status, verified Independent Review evidence, integration updates, last verification verdict, completed merges with accepted `mergeCommitSha`s, and next action.
 4. **Cancel / abort (`action: abort`):**
-   - Owner-gated (`ContraPhilosophy` + `merge-queue-approval`). Works during any stage (`running`, `updating`, `awaiting_checks`, `merging`, `held`, or unresolved legacy `v1`), stops all subsequent mutations, and reports all already-completed merges and their accepted `main` SHAs.
+   - Owner-gated (`ContraPhilosophy` `workflow_dispatch` on `main`). Works during any stage (`running`, `updating`, `awaiting_checks`, `merging`, `held`, or unresolved legacy `v1`), stops all subsequent mutations, and reports all already-completed merges and their accepted `main` SHAs.
 5. **Recover / reconcile (`action: reconcile`):**
    - Owner-gated manual recovery (plus automatic idle-gated 15-minute `schedule` watchdog recovery fallback).
 
@@ -189,7 +187,7 @@ All actions live under **Actions → Copper Turnstile Batch Coordinator → Run 
 | Concurrent manual merge advances `main` | Rechecks `main`; handles `409 Base branch was modified` cleanly via bounded behind-branch update (up to `maxIntegrationUpdatesPerPr = 2`, then `held`). | Unattended if within cap and disjoint; inspect if `held`. |
 | Active PR closed without merge or merged externally outside coordinator's `merging` step | Transitions to `stopped`; never mistakes closure or unverified external merge for batch completion. | Inspect accepted `main` and submit remaining PRs if desired. |
 | Interrupted network/5xx response during `update-branch` or `merge` | Preserves write-ahead `updating`/`merging` state; `reconcile` verifies live GitHub state without duplicate mutations. | Let 15-min watchdog run or trigger manual `reconcile`. |
-| Persisted `stateChecksum` mismatch or live `/approvals` re-verification failure | Transitions to `stopped` immediately before any mutation. | Inspect `MERGE_QUEUE_BATCH_STATE` and run history; start a fresh authorized batch. |
+| Persisted `stateChecksum` mismatch or live workflow run/job verification failure | Transitions to `stopped` immediately before any mutation. | Inspect `MERGE_QUEUE_BATCH_STATE` and run history; start a fresh authorized batch. |
 
 ---
 
@@ -205,12 +203,8 @@ All actions live under **Actions → Copper Turnstile Batch Coordinator → Run 
 
 Do **not** perform these steps until Independent Review approves and Aaron merges PR #376:
 
-1. **Create Environment `merge-queue-approval`** (Repository Settings → Environments → New environment):
-   - Enable **Required reviewers** and add `ContraPhilosophy`.
-   - Set **Deployment branches and tags** → **Selected branches and tags** → add **`main`** only.
-   - Add **NO secrets** to this environment.
-2. **Create Environment `copper-turnstile-runtime`** (Repository Settings → Environments → New environment):
-   - Leave **Required reviewers** **unchecked** (enables unattended automatic advancement after `approve-start`).
+1. **Ensure Environment `copper-turnstile-runtime`** (Repository Settings → Environments → `copper-turnstile-runtime`):
+   - Leave **Required reviewers** **unchecked** (enables single-click owner-dispatched `start` and unattended automatic advancement).
    - Set **Deployment branches and tags** → **Selected branches and tags** → add **`main`** only.
 3. **Create and install the repository-scoped GitHub App** (GitHub Developer Settings → GitHub Apps → New GitHub App):
    - Name: e.g. `Bibleberry Copper Turnstile` (Webhook: unchecked / inactive).
@@ -233,7 +227,7 @@ Do **not** perform these steps until Independent Review approves and Aaron merge
 2. **Rehearsal 1 — Zero-write dry-run & fail-closed review check:** Open two trivial non-feature canary PRs modifying **disjoint** scratch docs files, Ready for review with passing ordinary CI:
    - Run `action: dry-run` **before** posting Independent Review approval -> verify preflight **FAILS CLOSED** (`no verified exact-HEAD Independent Review approval`).
    - Record exact-HEAD Independent Review `Disposition: CODE APPROVED` on both canary PRs -> re-run `action: dry-run` -> verify `PASS` with zero writes.
-3. **Rehearsal 2 — Unattended 2-PR batch with immediate `workflow_run` wakeup:** Run `action: start` with `CANARY_1@SHA_1,CANARY_2@SHA_2` and approve `merge-queue-approval` **once**. Verify:
+3. **Rehearsal 2 — Unattended 2-PR batch with immediate `workflow_run` wakeup:** Run `action: start` with `CANARY_1@SHA_1,CANARY_2@SHA_2` (single owner-authenticated `workflow_dispatch` approval). Verify:
    - `CANARY_1` merges directly via `squash` **without** another CI cycle.
    - `CANARY_2` immediately receives `update-branch` from the GitHub App identity, triggering ordinary PR CI.
    - `workflow_run: completed` wakes up Copper Turnstile promptly upon CI completion (without waiting for the 15-minute watchdog), verifies disjoint provenance + fresh CI + live protection + run approval, and merges `CANARY_2` automatically to `status: completed`!

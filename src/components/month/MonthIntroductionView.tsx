@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, SkipForward, X } from 'lucide-react'
 import type { MonthIntroductionScreen } from '../../cms/reader/monthProvider.ts'
 import type { CmsBlock, CmsPortableText, CmsScripture } from '../../cms/sanity/types.ts'
@@ -17,6 +17,8 @@ export type MonthIntroductionViewProps = {
   closeLabel?: string
   saving?: boolean
   saveFailed?: boolean
+  /** Optional host-supplied store-connected capture renderer for authorized `scriptureBlock` items. */
+  renderScriptureSave?: (scripture: CmsScripture) => ReactNode
 }
 
 function mapIntroBlockToCmsBlock(rawBlock: Record<string, unknown>, fallbackId: string): CmsBlock | null {
@@ -47,8 +49,11 @@ function mapIntroBlockToCmsBlock(rawBlock: Record<string, unknown>, fallbackId: 
 
   if (type === 'scriptureBlock' && rawBlock.scripture && typeof rawBlock.scripture === 'object') {
     const s = rawBlock.scripture as Record<string, unknown>
-    const reference = typeof s.reference === 'string' ? s.reference : ''
-    const translation = typeof s.translation === 'string' ? s.translation : 'WEBP'
+    const reference = typeof s.reference === 'string' ? s.reference.trim() : ''
+    const translation =
+      typeof s.translation === 'string' && s.translation.trim().length > 0
+        ? s.translation.trim()
+        : 'Not configured'
     const textStatus = s.textStatus === 'provided' ? 'provided' : 'referenceOnly'
     const practiceStatus = s.practiceStatus === 'configured' ? 'configured' : 'notConfigured'
     const usageRightsConfirmed = s.usageRightsConfirmed === true
@@ -93,6 +98,7 @@ export function MonthIntroductionView({
   closeLabel,
   saving = false,
   saveFailed = false,
+  renderScriptureSave,
 }: MonthIntroductionViewProps) {
   const screens: readonly MonthIntroductionScreen[] =
     mode === 'active' && welcomeScreen ? [...previewScreens, welcomeScreen] : previewScreens
@@ -248,7 +254,11 @@ export function MonthIntroductionView({
         </h1>
         <div className="lab-screen__blocks">
           {mappedBlocks.map(block => (
-            <CmsBlockView key={block.id} block={block} />
+            <CmsBlockView
+              key={block.id}
+              block={block}
+              scriptureSave={renderScriptureSave ? { renderControl: renderScriptureSave } : undefined}
+            />
           ))}
         </div>
       </article>
