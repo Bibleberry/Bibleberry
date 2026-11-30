@@ -111,7 +111,7 @@ export async function buildR06ReleaseReader(outDir: string): Promise<R06BundleAn
     import { dirname, join, relative, resolve } from 'node:path';
     import { brotliCompressSync, gzipSync } from 'node:zlib';
     import { build, loadConfigFromFile } from 'vite';
-    import { assertReaderFiles, assertReaderModules } from './scripts/release/r06-staging-profile.mjs';
+    import { assertReaderFiles, assertReaderModules, eagerReaderShell } from './scripts/release/r06-staging-profile.mjs';
 
     const root = process.cwd();
     const outDir = process.argv[1];
@@ -211,7 +211,7 @@ export async function buildR06ReleaseReader(outDir: string): Promise<R06BundleAn
       envFile: false,
       publicDir: false,
       logLevel: 'silent',
-      plugins: [boundary, ...plugins.filter(plugin => plugin.name !== 'vite-plugin-inspect-dom-simple')],
+      plugins: [boundary, eagerReaderShell(root), ...plugins.filter(plugin => plugin.name !== 'vite-plugin-inspect-dom-simple')],
       build: {
         outDir,
         emptyOutDir: true,

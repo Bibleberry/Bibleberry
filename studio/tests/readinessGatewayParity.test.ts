@@ -23,12 +23,15 @@
  */
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
+import {evaluate as evaluateGroq, parse as parseGroq} from 'groq-js'
 import {
   ALL_R08A_MONTHLY_DOCUMENTS,
   buildChallengeId,
   buildR08aNegativeVariants,
   toDereferencedMonthlyDetailDoc,
   toDereferencedMonthlyPreviewDoc,
+  toDereferencedNewsArticleDoc,
+  toDereferencedSlottedChallengeDoc,
 } from '../../src/gateway/fixtures/r08aMonthlyFixtures'
 import {
   computeAdvancePreviewStartDate,
@@ -37,10 +40,20 @@ import {
   parseYearMonth,
 } from '../../src/gateway/localRelease.ts'
 import {
+  evaluateMonthProgress,
+  validateAndProjectLibraryMonthSummary,
   validateAndProjectMonthDetail,
   validateAndProjectMonthPreview,
+  validateAndProjectNewsArticle,
 } from '../../src/gateway/monthlyProjection.ts'
-import {inspectMonthlyReadiness} from '../readiness/fetchReadinessData'
+import {validateAndProjectChallenge} from '../../src/gateway/projection.ts'
+import {
+  CARDS_METADATA_QUERY,
+  CHALLENGES_METADATA_QUERY,
+  inspectMonthlyReadiness,
+  MONTH_PUBLICATION_METADATA_QUERY,
+  PREVIEW_NEWS_METADATA_QUERY,
+} from '../readiness/fetchReadinessData'
 import {createReadOnlyTestClient} from './support/readOnlyReadinessClient'
 
 const YEAR_MONTH = '2098-04'
@@ -157,6 +170,30 @@ const VARIANTS: Record<string, (docs: Docs) => void> = {
   'no welcome screen': docs => {
     delete aprilMonth(docs).introduction.welcomeScreen
   },
+  'preview introduction screen has unlicensed scriptureBlock': docs => {
+    aprilMonth(docs).introduction.previewScreens[0].blocks[1] = {
+      _key: 'intro-unlicensed-scripture',
+      _type: 'scriptureBlock',
+      scripture: {
+        _type: 'scriptureReference',
+        reference: 'Psalm 19:7-11',
+        translation: 'ESV',
+        textStatus: 'provided',
+        passage: 'Synthetic unlicensed intro passage.',
+        usageRightsConfirmed: false,
+        practiceStatus: 'notConfigured',
+      },
+    }
+  },
+  'welcome screen has unsupported block type': docs => {
+    aprilMonth(docs).introduction.welcomeScreen.blocks.push({
+      _key: 'welcome-unsupported-block',
+      _type: 'reflectionBlock',
+      question: 'Not allowed in welcome screen',
+      choices: [],
+      reviewStatus: 'approved',
+    })
+  },
 
   // --- calendar
   'slot date misaligned with its day': docs => {
@@ -221,6 +258,14 @@ const VARIANTS: Record<string, (docs: Docs) => void> = {
   'Challenge has an unsupported challengeType': docs => {
     aprilChallenge(docs, 3).challengeType = 'devotional'
   },
+  'Challenge uses a dot-delimited non-canonical _id': docs => {
+    const month = aprilMonth(docs)
+    const dotId = 'custom.id.day1'
+    aprilChallenge(docs, 1)._id = dotId
+    month.slots[0].challenge._ref = dotId
+    month.rosterFinalization.finalizedChallengeIds[0] = dotId
+    month.discoveries[0].qualifyingChallenges[0]._ref = dotId
+  },
 
   // --- discoveries and Cards
   'discovery qualifies a Challenge outside the month': docs => {
@@ -229,6 +274,16 @@ const VARIANTS: Record<string, (docs: Docs) => void> = {
       _ref: buildChallengeId('2098-03', 1),
       _weak: true,
     })
+  },
+  'discovery has invalid discoverySlug token': docs => {
+    aprilMonth(docs).discoveries[0].discoverySlug = 'Invalid Slug'
+  },
+  'discovery duplicates a qualifying Challenge': docs => {
+    const q = aprilMonth(docs).discoveries[0].qualifyingChallenges
+    q.push(structuredClone(q[0]))
+  },
+  'discovery contains an unset qualifying Challenge reference': docs => {
+    aprilMonth(docs).discoveries[0].qualifyingChallenges.push({_type: 'reference'})
   },
 
   // --- preview News
@@ -259,6 +314,8 @@ const EXPECTED: Record<string, {readiness: string; preview: string; detail: stri
 
   'no advance preview screens': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
   'no welcome screen': {readiness: 'blocked', preview: 'ok', detail: 'malformedDocument'},
+  'preview introduction screen has unlicensed scriptureBlock': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
+  'welcome screen has unsupported block type': {readiness: 'blocked', preview: 'ok', detail: 'malformedDocument'},
 
   'slot date misaligned with its day': {readiness: 'blocked', preview: 'invalidCalendarAssignment', detail: 'invalidCalendarAssignment'},
   'slot left unassigned': {readiness: 'blocked', preview: 'invalidCalendarAssignment', detail: 'invalidCalendarAssignment'},
@@ -277,8 +334,12 @@ const EXPECTED: Record<string, {readiness: string; preview: string; detail: stri
   'Challenge missing title': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
   'Challenge missing slug': {readiness: 'blocked', preview: 'ok', detail: 'malformedDocument'},
   'Challenge has an unsupported challengeType': {readiness: 'blocked', preview: 'ok', detail: 'malformedDocument'},
+  'Challenge uses a dot-delimited non-canonical _id': {readiness: 'blocked', preview: 'draftDocument', detail: 'draftDocument'},
 
   'discovery qualifies a Challenge outside the month': {readiness: 'blocked', preview: 'ok', detail: 'invalidCalendarAssignment'},
+  'discovery has invalid discoverySlug token': {readiness: 'blocked', preview: 'ok', detail: 'malformedDocument'},
+  'discovery duplicates a qualifying Challenge': {readiness: 'blocked', preview: 'ok', detail: 'invalidCalendarAssignment'},
+  'discovery contains an unset qualifying Challenge reference': {readiness: 'blocked', preview: 'ok', detail: 'invalidCalendarAssignment'},
 
   'preview News article missing': {readiness: 'blocked', preview: 'ok', detail: 'ok'},
 }
@@ -405,4 +466,1034 @@ test('the lenient "approved but not scheduled" difference is visible to the edit
     ),
     'readiness must tell the editor an approved month is not yet scheduled',
   )
+})
+
+// ---------------------------------------------------------------------------
+// D-1: Linked thematic & full-month Scripture Card parity (via evaluateMonthProgress)
+// ---------------------------------------------------------------------------
+
+function makeLinkedCardFixture(
+  slug: string,
+  cardCategory: 'monthlyThematic' | 'monthlyFull',
+  assetId: string,
+  overrides: Record<string, unknown> = {},
+): EditableDoc {
+  return {
+    _id: `card-${slug}`,
+    _type: 'scriptureCard',
+    _rev: 'rev-card-1',
+    _updatedAt: '2098-03-15T12:00:00Z',
+    title: `Synthetic Card (${slug})`,
+    slug: {_type: 'slug', current: slug},
+    artwork: {
+      _type: 'image',
+      asset: {_type: 'reference', _ref: assetId},
+    },
+    assetRevision: 'v1',
+    illustrationAlt: `Synthetic visual artwork description for ${slug}.`,
+    accessibleTranscription: `Synthetic accessible biblical text transcription for ${slug} (John 15:1-5).`,
+    scriptureCitation: {
+      book: 'John',
+      reference: 'John 15:1-5',
+      translation: 'WEBP',
+      usageRightsConfirmed: true,
+    },
+    rightsAndAttribution: {
+      attribution: 'Synthetic QA Fixture (Aaron Waid)',
+      rightsStatus: 'Synthetic test asset only',
+      usageRightsConfirmed: true,
+    },
+    cardCategory,
+    plannedYearMonth: YEAR_MONTH,
+    editorialStatus: 'approved',
+    withdrawn: false,
+    editorialReview: {
+      _type: 'monthlyEditorialReview',
+      reviewedBy: 'Aaron Waid (technical synthetic approval)',
+      reviewerRole: 'technical_synthetic',
+      reviewedAt: '2098-03-15T12:00:00Z',
+    },
+    ...overrides,
+  }
+}
+
+function makeSanityImageAsset(
+  id: string,
+  projectId = PROJECTION_OPTIONS.sanityProjectId,
+  dataset = PROJECTION_OPTIONS.sanityDataset,
+  overrides: Record<string, unknown> = {},
+): EditableDoc {
+  const filename = `${id.replace(/^image-/, '').replace(/-([a-z0-9]+)$/i, '.$1')}`
+  const path = `images/${projectId}/${dataset}/${filename}`
+  return {
+    _id: id,
+    _type: 'sanity.imageAsset',
+    path,
+    url: `https://cdn.sanity.io/${path}`,
+    ...overrides,
+  }
+}
+
+function buildLinkedCardMonthFixture() {
+  const docs = baseDocs()
+  const month = aprilMonth(docs)
+  const assetThematicA = makeSanityImageAsset('image-r369alpha01-1200x1600-png')
+  const assetThematicB = makeSanityImageAsset('image-r369beta02-1200x1600-png')
+  const assetFull = makeSanityImageAsset('image-r369full03-1200x1600-png')
+
+  const cardAlpha = makeLinkedCardFixture(
+    'r369-2098-04-motif-alpha',
+    'monthlyThematic',
+    assetThematicA._id,
+  )
+  const cardBeta = makeLinkedCardFixture(
+    'r369-2098-04-motif-beta',
+    'monthlyThematic',
+    assetThematicB._id,
+  )
+  const cardFull = makeLinkedCardFixture(
+    'r369-2098-04-full-month',
+    'monthlyFull',
+    assetFull._id,
+  )
+
+  delete month.discoveries[0].reservedCardId
+  month.discoveries[0].card = {_type: 'reference', _ref: cardAlpha._id, _weak: true}
+  delete month.discoveries[1].reservedCardId
+  month.discoveries[1].card = {_type: 'reference', _ref: cardBeta._id, _weak: true}
+  delete month.fullMonthCard.reservedCardId
+  month.fullMonthCard.card = {_type: 'reference', _ref: cardFull._id, _weak: true}
+
+  return {
+    docs,
+    cards: [cardAlpha, cardBeta, cardFull] as EditableDoc[],
+    assets: [assetThematicA, assetThematicB, assetFull] as EditableDoc[],
+  }
+}
+
+function dereferenceCardForGateway(
+  card: EditableDoc | undefined,
+  assets: readonly EditableDoc[],
+): Record<string, unknown> | null {
+  if (!card) return null
+  const ref = card.artwork?.asset?._ref
+  const asset = typeof ref === 'string' ? assets.find(a => a._id === ref) : undefined
+  return {
+    ...card,
+    slug: card.slug?.current,
+    artwork: asset && typeof asset.url === 'string' ? {url: asset.url} : null,
+  }
+}
+
+function buildDetailDocWithLinkedCards(
+  docs: Docs,
+  cards: readonly EditableDoc[],
+  assets: readonly EditableDoc[],
+): Record<string, unknown> {
+  const month = aprilMonth(docs)
+  const detailDoc = toDereferencedMonthlyDetailDoc(YEAR_MONTH, docs as never) as EditableDoc
+  const cardsById = new Map(cards.map(c => [String(c._id), c]))
+
+  detailDoc.discoveries = month.discoveries.map((disc: EditableDoc) => {
+    const rawCardRef = disc.card?._ref ?? null
+    const linked = rawCardRef ? cardsById.get(rawCardRef) : undefined
+    return {
+      _key: disc._key,
+      discoverySlug: disc.discoverySlug,
+      title: disc.title,
+      qualifyingChallengeIds: disc.qualifyingChallenges.map((q: EditableDoc) => q._ref),
+      ...(disc.reservedCardId ? {reservedCardId: disc.reservedCardId} : {}),
+      rawCardRef,
+      card: dereferenceCardForGateway(linked, assets),
+    }
+  })
+
+  const fullRef = month.fullMonthCard?.card?._ref ?? null
+  detailDoc.fullMonthCard = {
+    title: month.fullMonthCard?.title,
+    ...(month.fullMonthCard?.reservedCardId ? {reservedCardId: month.fullMonthCard.reservedCardId} : {}),
+    rawCardRef: fullRef,
+    card: dereferenceCardForGateway(fullRef ? cardsById.get(fullRef) : undefined, assets),
+  }
+  return detailDoc
+}
+
+test('D-1: genuinely linked thematic and full-month Cards pass readiness and project earnedCard only once earned', async () => {
+  const {docs, cards, assets} = buildLinkedCardMonthFixture()
+  const {client} = createReadOnlyTestClient({
+    months: docs.filter(d => d._type === 'monthlyPublication'),
+    challenges: docs.filter(d => d._type === 'challenge'),
+    cards,
+    news: docs.filter(d => d._type === 'newsArticle'),
+    assets,
+  })
+
+  const report = await inspectMonthlyReadiness({
+    client,
+    dataset: 'staging',
+    projectId: PROJECTION_OPTIONS.sanityProjectId,
+    yearMonth: YEAR_MONTH,
+    evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+  })
+  assert.equal(report.overallStatus, 'checksPass')
+  assert.equal(report.discoveryAndCardSummary.linkedCardCount, 3)
+  assert.equal(report.discoveryAndCardSummary.publishedApprovedCardCount, 3)
+  assert.equal(report.discoveryAndCardSummary.fullMonthCardStatus, 'linkedAndReady')
+
+  const detailDoc = buildDetailDocWithLinkedCards(docs, cards, assets)
+  const month = aprilMonth(docs)
+  const allCompleted = month.rosterFinalization.finalizedChallengeIds.map((id: string) => `cms:${id}`)
+
+  // Before earning (0 completions on active day 1): unearned Card metadata must remain withheld.
+  const unearned = evaluateMonthProgress(
+    detailDoc,
+    YEAR_MONTH,
+    {authorizedLocalDate: '2098-04-01', effectiveTimeZone: TIME_ZONE},
+    [],
+    PROJECTION_OPTIONS,
+  )
+  assert.equal(unearned.ok, true)
+  if (unearned.ok) {
+    for (const entry of unearned.document.discoveries) {
+      assert.equal(entry.isEarned, false)
+      assert.equal(entry.earnedCard, undefined)
+    }
+    assert.equal(JSON.stringify(unearned.document).includes('cdn.sanity.io'), false)
+  }
+
+  // On final day of month with all 30 Challenges completed: every linked thematic & full-month Card is earned and projected.
+  const earned = evaluateMonthProgress(
+    detailDoc,
+    YEAR_MONTH,
+    {authorizedLocalDate: '2098-04-30', effectiveTimeZone: TIME_ZONE},
+    allCompleted,
+    PROJECTION_OPTIONS,
+  )
+  assert.equal(earned.ok, true)
+  if (earned.ok) {
+    assert.equal(earned.document.discoveries.length, 3)
+    assert.deepEqual(
+      earned.document.discoveries.map(d => d.discoveryId),
+      [
+        `discovery:${YEAR_MONTH}:motif-alpha`,
+        `discovery:${YEAR_MONTH}:motif-beta`,
+        `discovery:${YEAR_MONTH}:full-month`,
+      ],
+    )
+    assert.equal(earned.document.discoveries[0].earnedCard?.cardDocumentId, cards[0]._id)
+    assert.equal(earned.document.discoveries[1].earnedCard?.cardDocumentId, cards[1]._id)
+    assert.equal(earned.document.discoveries[2].earnedCard?.cardDocumentId, cards[2]._id)
+  }
+})
+
+test('D-1: readiness blocks every linked Card metadata/asset defect that causes Gateway earnedCard omission', async () => {
+  type CardMutation = {
+    label: string
+    targetIndex: 0 | 2 // 0 = thematic discovery Card, 2 = full-month Card
+    mutate: (card: EditableDoc, assets: EditableDoc[]) => void
+  }
+
+  const cases: CardMutation[] = [
+    {label: 'thematic Card empty title', targetIndex: 0, mutate: c => { c.title = '' }},
+    {label: 'full-month Card whitespace title', targetIndex: 2, mutate: c => { c.title = '   ' }},
+    {label: 'thematic Card mismatched slug', targetIndex: 0, mutate: c => { c.slug = {_type: 'slug', current: 'different-slug'} }},
+    {label: 'full-month Card invalid slug token', targetIndex: 2, mutate: c => { c.slug = {_type: 'slug', current: 'Bad Slug!'} }},
+    {label: 'thematic Card empty assetRevision', targetIndex: 0, mutate: c => { c.assetRevision = '' }},
+    {label: 'full-month Card invalid assetRevision', targetIndex: 2, mutate: c => { c.assetRevision = 'bad revision!' }},
+    {label: 'thematic Card missing rightsAndAttribution.attribution', targetIndex: 0, mutate: c => { c.rightsAndAttribution.attribution = '' }},
+    {label: 'full-month Card missing rightsAndAttribution.rightsStatus', targetIndex: 2, mutate: c => { c.rightsAndAttribution.rightsStatus = '' }},
+    {label: 'thematic Card unconfirmed artwork usageRightsConfirmed', targetIndex: 0, mutate: c => { c.rightsAndAttribution.usageRightsConfirmed = false }},
+    {label: 'thematic Card missing scriptureCitation.book', targetIndex: 0, mutate: c => { c.scriptureCitation.book = '' }},
+    {label: 'full-month Card missing scriptureCitation.reference', targetIndex: 2, mutate: c => { c.scriptureCitation.reference = '' }},
+    {label: 'thematic Card missing scriptureCitation.translation', targetIndex: 0, mutate: c => { c.scriptureCitation.translation = '' }},
+    {label: 'full-month Card unconfirmed Scripture translation rights', targetIndex: 2, mutate: c => { c.scriptureCitation.usageRightsConfirmed = false }},
+    {
+      label: 'thematic Card dangling artwork asset reference',
+      targetIndex: 0,
+      mutate: (_c, assets) => {
+        assets.splice(0, 1)
+      },
+    },
+    {
+      label: 'full-month Card artwork asset bound to wrong dataset (production vs staging)',
+      targetIndex: 2,
+      mutate: (_c, assets) => {
+        assets[2].path = 'images/80016lrq/production/r369full03-1200x1600.png'
+        assets[2].url = 'https://cdn.sanity.io/images/80016lrq/production/r369full03-1200x1600.png'
+      },
+    },
+    {
+      label: 'thematic Card artwork asset bound to wrong project',
+      targetIndex: 0,
+      mutate: (_c, assets) => {
+        assets[0].path = 'images/otherproj/staging/r369alpha01-1200x1600.png'
+        assets[0].url = 'https://cdn.sanity.io/images/otherproj/staging/r369alpha01-1200x1600.png'
+      },
+    },
+    {
+      label: 'full-month Card artwork references non-image asset type',
+      targetIndex: 2,
+      mutate: (_c, assets) => {
+        assets[2]._type = 'sanity.fileAsset'
+        assets[2].path = 'files/80016lrq/staging/r369full03.pdf'
+        assets[2].url = 'https://cdn.sanity.io/files/80016lrq/staging/r369full03.pdf'
+      },
+    },
+  ]
+
+  for (const tc of cases) {
+    const {docs, cards, assets} = buildLinkedCardMonthFixture()
+    tc.mutate(cards[tc.targetIndex], assets)
+
+    const {client} = createReadOnlyTestClient({
+      months: docs.filter(d => d._type === 'monthlyPublication'),
+      challenges: docs.filter(d => d._type === 'challenge'),
+      cards,
+      news: docs.filter(d => d._type === 'newsArticle'),
+      assets,
+    })
+
+    const report = await inspectMonthlyReadiness({
+      client,
+      dataset: 'staging',
+      projectId: PROJECTION_OPTIONS.sanityProjectId,
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+    })
+
+    const detailDoc = buildDetailDocWithLinkedCards(docs, cards, assets)
+    const allCompleted = aprilMonth(docs).rosterFinalization.finalizedChallengeIds.map(
+      (id: string) => `cms:${id}`,
+    )
+    const progress = evaluateMonthProgress(
+      detailDoc,
+      YEAR_MONTH,
+      {authorizedLocalDate: '2098-04-30', effectiveTimeZone: TIME_ZONE},
+      allCompleted,
+      PROJECTION_OPTIONS,
+    )
+
+    assert.equal(progress.ok, true, `${tc.label}: month detail remains intact`)
+    if (progress.ok) {
+      const targetEntry = progress.document.discoveries[tc.targetIndex]
+      assert.equal(targetEntry.isEarned, true, `${tc.label}: discovery is earned`)
+      assert.equal(
+        targetEntry.earnedCard,
+        undefined,
+        `${tc.label}: gateway must fail closed (omit earnedCard)`,
+      )
+    }
+
+    assert.equal(
+      report.overallStatus,
+      'blocked',
+      `${tc.label}: readiness must block rather than allowing silent earnedCard omission`,
+    )
+    if (tc.targetIndex === 2) {
+      assert.equal(
+        report.discoveryAndCardSummary.fullMonthCardStatus,
+        'linkedWithIssues',
+        `${tc.label}: fullMonthCardStatus must not claim linkedAndReady`,
+      )
+    }
+  }
+})
+
+// ---------------------------------------------------------------------------
+// D-2: Discovery ordering & stable identity preservation
+// ---------------------------------------------------------------------------
+
+test('D-2: valid discoveries preserve exact ordering and stable identities across Studio readiness and Gateway', async () => {
+  const docs = baseDocs()
+  const {client} = createReadOnlyTestClient({
+    months: docs.filter(d => d._type === 'monthlyPublication'),
+    challenges: docs.filter(d => d._type === 'challenge'),
+    news: docs.filter(d => d._type === 'newsArticle'),
+  })
+  const report = await inspectMonthlyReadiness({
+    client,
+    dataset: 'staging',
+    yearMonth: YEAR_MONTH,
+    evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+  })
+  assert.equal(report.overallStatus, 'checksPass')
+  assert.deepEqual(
+    report.discoveries.map(d => d.discoverySlug),
+    ['motif-alpha', 'motif-beta'],
+  )
+
+  const detail = validateAndProjectMonthDetail(
+    toDereferencedMonthlyDetailDoc(YEAR_MONTH, docs as never),
+    YEAR_MONTH,
+    {authorizedLocalDate: '2098-04-01', effectiveTimeZone: TIME_ZONE},
+    PROJECTION_OPTIONS,
+  )
+  assert.equal(detail.ok, true)
+  if (detail.ok) {
+    assert.deepEqual(
+      detail.document.month.discoveries.map(d => ({id: d.discoveryId, kind: d.kind})),
+      [
+        {id: `discovery:${YEAR_MONTH}:motif-alpha`, kind: 'thematic'},
+        {id: `discovery:${YEAR_MONTH}:motif-beta`, kind: 'thematic'},
+        {id: `discovery:${YEAR_MONTH}:full-month`, kind: 'fullMonth'},
+      ],
+    )
+  }
+})
+
+// ---------------------------------------------------------------------------
+// D-3: Preview News parity (positive + negative cases against validateAndProjectNewsArticle)
+// ---------------------------------------------------------------------------
+
+test('D-3: preview News readiness matches actual Gateway validateAndProjectNewsArticle across positive and negative cases', async () => {
+  const previewStartDate = computeAdvancePreviewStartDate(2098, 4) // 2098-03-28
+  const prePreviewDate = '2098-03-27'
+
+  // Positive control: scheduled month + valid preview News
+  {
+    const docs = baseDocs()
+    const newsDoc = docs.find(d => d._id === `news-preview-${YEAR_MONTH}`) as EditableDoc
+    const {client} = createReadOnlyTestClient({
+      months: docs.filter(d => d._type === 'monthlyPublication'),
+      challenges: docs.filter(d => d._type === 'challenge'),
+      news: docs.filter(d => d._type === 'newsArticle'),
+    })
+    const report = await inspectMonthlyReadiness({
+      client,
+      dataset: 'staging',
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+    })
+    assert.equal(report.overallStatus, 'checksPass')
+
+    const derefNews = toDereferencedNewsArticleDoc(newsDoc as never, docs as never)
+    const beforeWindow = validateAndProjectNewsArticle(derefNews, prePreviewDate, 'monthlyPreview')
+    assert.deepEqual(beforeWindow, {ok: false, reason: 'embargoed'})
+
+    const inWindow = validateAndProjectNewsArticle(derefNews, previewStartDate, 'monthlyPreview')
+    assert.equal(inWindow.ok, true)
+    if (inWindow.ok) {
+      assert.equal(inWindow.document.id, newsDoc.slug.current)
+      assert.equal(inWindow.document.documentId, `news-preview-${YEAR_MONTH}`)
+      assert.deepEqual(inWindow.document.destination, {kind: 'month', monthId: YEAR_MONTH})
+    }
+  }
+
+  // Negative News parity cases
+  const newsCases: Array<{
+    label: string
+    expectedReadiness: 'blocked' | 'needsReview'
+    expectedGatewayReason: string
+    mutate: (news: EditableDoc) => void
+  }> = [
+    {
+      label: 'preview News empty slug',
+      expectedReadiness: 'blocked',
+      expectedGatewayReason: 'malformedDocument',
+      mutate: n => { n.slug = {_type: 'slug', current: ''} },
+    },
+    {
+      label: 'preview News whitespace-only slug',
+      expectedReadiness: 'blocked',
+      expectedGatewayReason: 'malformedDocument',
+      mutate: n => { n.slug = {_type: 'slug', current: '   '} },
+    },
+    {
+      label: 'preview News missing title',
+      expectedReadiness: 'blocked',
+      expectedGatewayReason: 'malformedDocument',
+      mutate: n => { n.title = '' },
+    },
+    {
+      label: 'preview News missing summary',
+      expectedReadiness: 'blocked',
+      expectedGatewayReason: 'malformedDocument',
+      mutate: n => { n.summary = '' },
+    },
+    {
+      label: 'preview News publishOnDate precedes advance preview start',
+      expectedReadiness: 'blocked',
+      expectedGatewayReason: 'embargoed',
+      mutate: n => { n.publishOnDate = prePreviewDate },
+    },
+    {
+      label: 'preview News relatedMonth references draft month ID',
+      expectedReadiness: 'blocked',
+      expectedGatewayReason: 'invalidCalendarAssignment',
+      mutate: n => { n.relatedMonth = {_type: 'reference', _ref: `drafts.${MONTH_ID}`, _weak: true} },
+    },
+    {
+      label: 'preview News missing editorialReview',
+      expectedReadiness: 'blocked',
+      expectedGatewayReason: 'unreviewed',
+      mutate: n => { n.editorialReview = {} },
+    },
+    {
+      label: 'preview News exists only as draft',
+      expectedReadiness: 'needsReview',
+      expectedGatewayReason: 'draftDocument',
+      mutate: n => { n._id = `drafts.news-preview-${YEAR_MONTH}` },
+    },
+    {
+      label: 'preview News marked withdrawn',
+      expectedReadiness: 'needsReview',
+      expectedGatewayReason: 'withdrawn',
+      mutate: n => { n.withdrawn = true },
+    },
+  ]
+
+  for (const tc of newsCases) {
+    const docs = baseDocs()
+    const newsDoc = docs.find(d => d._id === `news-preview-${YEAR_MONTH}`) as EditableDoc
+    tc.mutate(newsDoc)
+
+    const {client} = createReadOnlyTestClient({
+      months: docs.filter(d => d._type === 'monthlyPublication'),
+      challenges: docs.filter(d => d._type === 'challenge'),
+      news: docs.filter(d => d._type === 'newsArticle'),
+    })
+    const report = await inspectMonthlyReadiness({
+      client,
+      dataset: 'staging',
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+    })
+    const gw = validateAndProjectNewsArticle(
+      toDereferencedNewsArticleDoc(newsDoc as never, docs as never),
+      previewStartDate,
+      'monthlyPreview',
+    )
+
+    assert.equal(report.overallStatus, tc.expectedReadiness, `${tc.label}: readiness mismatch`)
+    assert.notEqual(report.overallStatus, 'checksPass', `${tc.label}: must never report checksPass`)
+    assert.deepEqual(gw, {ok: false, reason: tc.expectedGatewayReason}, `${tc.label}: gateway mismatch`)
+  }
+})
+
+// ---------------------------------------------------------------------------
+// D-4: Canonical dot-ID rejection across Library/Challenge/Month routes +
+//      metadata-only Challenge/Intro block checks + explicit tested content-shape boundary
+// ---------------------------------------------------------------------------
+
+test('D-4: canonical dot-ID rejection is consistent across Studio readiness, Month, Library, and Challenge projections', async () => {
+  // Positive control: historical month passes Library projection on 2098-05-01 and is embargoed on 2098-04-30
+  {
+    const docs = baseDocs()
+    const detailDoc = toDereferencedMonthlyDetailDoc(YEAR_MONTH, docs as never)
+    const activeLib = validateAndProjectLibraryMonthSummary(
+      detailDoc,
+      {authorizedLocalDate: '2098-04-30', effectiveTimeZone: TIME_ZONE},
+      PROJECTION_OPTIONS,
+    )
+    assert.deepEqual(activeLib, {ok: false, reason: 'embargoed'})
+
+    const historicalLib = validateAndProjectLibraryMonthSummary(
+      detailDoc,
+      {authorizedLocalDate: '2098-05-01', effectiveTimeZone: TIME_ZONE},
+      PROJECTION_OPTIONS,
+    )
+    assert.equal(historicalLib.ok, true)
+  }
+
+  for (const dotId of ['custom.id.day1', `versions.r2.${buildChallengeId(YEAR_MONTH, 1)}`]) {
+    const docs = baseDocs()
+    const month = aprilMonth(docs)
+    const ch = aprilChallenge(docs, 1)
+    ch._id = dotId
+    month.slots[0].challenge._ref = dotId
+    month.rosterFinalization.finalizedChallengeIds[0] = dotId
+    month.discoveries[0].qualifyingChallenges[0]._ref = dotId
+
+    const {client} = createReadOnlyTestClient({
+      months: docs.filter(d => d._type === 'monthlyPublication'),
+      challenges: docs.filter(d => d._type === 'challenge'),
+      news: docs.filter(d => d._type === 'newsArticle'),
+    })
+    const report = await inspectMonthlyReadiness({
+      client,
+      dataset: 'staging',
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+    })
+    assert.equal(report.overallStatus, 'blocked', `${dotId}: readiness must block`)
+
+    const previewDoc = toDereferencedMonthlyPreviewDoc(YEAR_MONTH, docs as never)
+    const detailDoc = toDereferencedMonthlyDetailDoc(YEAR_MONTH, docs as never)
+    const chDoc = toDereferencedSlottedChallengeDoc(dotId, docs as never)
+
+    assert.deepEqual(
+      validateAndProjectMonthPreview(previewDoc, YEAR_MONTH, {
+        authorizedLocalDate: '2098-03-28',
+        effectiveTimeZone: TIME_ZONE,
+      }),
+      {ok: false, reason: 'draftDocument'},
+      `${dotId}: month preview must fail closed`,
+    )
+    assert.deepEqual(
+      validateAndProjectMonthDetail(
+        detailDoc,
+        YEAR_MONTH,
+        {authorizedLocalDate: '2098-04-01', effectiveTimeZone: TIME_ZONE},
+        PROJECTION_OPTIONS,
+      ),
+      {ok: false, reason: 'draftDocument'},
+      `${dotId}: month detail must fail closed`,
+    )
+    assert.deepEqual(
+      validateAndProjectLibraryMonthSummary(
+        detailDoc,
+        {authorizedLocalDate: '2098-05-01', effectiveTimeZone: TIME_ZONE},
+        PROJECTION_OPTIONS,
+      ),
+      {ok: false, reason: 'draftDocument'},
+      `${dotId}: library month summary must fail closed`,
+    )
+    assert.deepEqual(
+      validateAndProjectChallenge(chDoc, Date.parse('2098-04-01T12:00:00Z'), '2098-04-01'),
+      {ok: false, reason: 'draftDocument'},
+      `${dotId}: single Challenge route must fail closed`,
+    )
+  }
+})
+
+test('D-4: metadata-only Challenge block checks match /api/challenges/:slug and document the residual content-shape boundary', async () => {
+  // Positive control: Day 02 Challenge is embargoed on 2098-04-01 and served on 2098-04-02
+  {
+    const docs = baseDocs()
+    const id = buildChallengeId(YEAR_MONTH, 2)
+    const chDoc = toDereferencedSlottedChallengeDoc(id, docs as never)
+    assert.deepEqual(
+      validateAndProjectChallenge(chDoc, Date.parse('2098-04-01T12:00:00Z'), '2098-04-01'),
+      {ok: false, reason: 'embargoed'},
+    )
+    const released = validateAndProjectChallenge(chDoc, Date.parse('2098-04-02T12:00:00Z'), '2098-04-02')
+    assert.equal(released.ok, true)
+  }
+
+  // Metadata-only Challenge block defects caught by readiness without fetching teaching bodies
+  const caughtCases: Array<{label: string; mutate: (ch: EditableDoc) => void}> = [
+    {
+      label: 'Challenge screen with empty blocks array',
+      mutate: ch => {
+        ch.screens = [{_key: 's1', _type: 'challengeScreen', blocks: []}]
+      },
+    },
+    {
+      label: 'Challenge screen missing _key',
+      mutate: ch => {
+        ch.screens = [{_type: 'challengeScreen', blocks: [{_key: 'b1', _type: 'statementBlock', text: 'Synthetic'}]}]
+      },
+    },
+    {
+      label: 'Challenge block with unknown _type',
+      mutate: ch => {
+        ch.screens[0].blocks.push({_key: 'b-unknown', _type: 'unsupportedCustomBlock'})
+      },
+    },
+    {
+      label: 'Challenge screen with unlicensed scriptureBlock',
+      mutate: ch => {
+        ch.screens[0].blocks.push({
+          _key: 'b-unlicensed-scripture',
+          _type: 'scriptureBlock',
+          scripture: {
+            reference: 'Psalm 23:1',
+            translation: 'ESV',
+            textStatus: 'provided',
+            passage: 'Synthetic unlicensed passage text.',
+            usageRightsConfirmed: false,
+            practiceStatus: 'notConfigured',
+          },
+        })
+      },
+    },
+    {
+      label: 'Challenge optionalStudyBlock with unlicensed nested Scripture',
+      mutate: ch => {
+        ch.screens[0].blocks.push({
+          _key: 'b-opt-study',
+          _type: 'optionalStudyBlock',
+          title: 'Further study',
+          body: [],
+          reviewStatus: 'approved',
+          scriptures: [
+            {
+              _key: 'sc-1',
+              reference: 'Romans 8:1',
+              translation: 'ESV',
+              textStatus: 'provided',
+              passage: 'Synthetic unlicensed nested passage.',
+              usageRightsConfirmed: false,
+              practiceStatus: 'notConfigured',
+            },
+          ],
+        })
+      },
+    },
+  ]
+
+  for (const tc of caughtCases) {
+    const docs = baseDocs()
+    const id = buildChallengeId(YEAR_MONTH, 2)
+    tc.mutate(aprilChallenge(docs, 2))
+
+    const {client} = createReadOnlyTestClient({
+      months: docs.filter(d => d._type === 'monthlyPublication'),
+      challenges: docs.filter(d => d._type === 'challenge'),
+      news: docs.filter(d => d._type === 'newsArticle'),
+    })
+    const report = await inspectMonthlyReadiness({
+      client,
+      dataset: 'staging',
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+    })
+    const gwCh = validateAndProjectChallenge(
+      toDereferencedSlottedChallengeDoc(id, docs as never),
+      Date.parse('2098-04-02T12:00:00Z'),
+      '2098-04-02',
+    )
+
+    assert.equal(report.overallStatus, 'blocked', `${tc.label}: readiness must block`)
+    assert.deepEqual(gwCh, {ok: false, reason: 'unapprovedBlocks'}, `${tc.label}: gateway Challenge must reject`)
+  }
+
+  // Explicit tested residual content-shape boundary:
+  // Duplicate screen `_key` within a Challenge cannot be counted in metadata-only GROQ without
+  // fetching screen `_key` arrays / full screen structures. Per SCHEMA_VALIDATION_DISCLAIMER,
+  // Studio's full editor-form validation and the Gateway runtime fail-closed projection remain
+  // authoritative for deep array/key uniqueness and whitespace-only string tokens.
+  {
+    const docs = baseDocs()
+    const id = buildChallengeId(YEAR_MONTH, 2)
+    const ch = aprilChallenge(docs, 2)
+    ch.screens.push(structuredClone(ch.screens[0])) // exact duplicate `_key`
+
+    const {client} = createReadOnlyTestClient({
+      months: docs.filter(d => d._type === 'monthlyPublication'),
+      challenges: docs.filter(d => d._type === 'challenge'),
+      news: docs.filter(d => d._type === 'newsArticle'),
+    })
+    const report = await inspectMonthlyReadiness({
+      client,
+      dataset: 'staging',
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+    })
+    const gwCh = validateAndProjectChallenge(
+      toDereferencedSlottedChallengeDoc(id, docs as never),
+      Date.parse('2098-04-02T12:00:00Z'),
+      '2098-04-02',
+    )
+
+    assert.equal(report.overallStatus, 'checksPass')
+    assert.deepEqual(gwCh, {ok: false, reason: 'unapprovedBlocks'})
+  }
+})
+
+// ---------------------------------------------------------------------------
+// Real GROQ-JS verification of exported Studio readiness queries (no content/URL leakage)
+// ---------------------------------------------------------------------------
+
+test('exported Studio readiness GROQ queries parse cleanly in groq-js, enforce metadata-only counts/asset binding, and leak zero bodies or URLs', async () => {
+  const {docs, cards, assets} = buildLinkedCardMonthFixture()
+  const month = aprilMonth(docs)
+  const day1 = aprilChallenge(docs, 1)
+  const day2 = aprilChallenge(docs, 2)
+  day1.screens[0].blocks[0].text = 'PRIVATE_CHALLENGE_MANUSCRIPT_BODY_SHOULD_NOT_LEAK'
+  day2.screens = [{_key: 'empty-screen', _type: 'challengeScreen', blocks: []}]
+
+  // Mutate card[1] to point to a production asset while querying staging
+  assets[1].path = 'images/80016lrq/production/r369beta02-1200x1600.png'
+  assets[1].url = 'https://cdn.sanity.io/images/80016lrq/production/r369beta02-1200x1600.png'
+
+  const datasetDocs = [...docs, ...cards, ...assets]
+
+  const runGroq = async (query: string, params: Record<string, unknown>) => {
+    const tree = parseGroq(query)
+    return (await evaluateGroq(tree, {dataset: datasetDocs, params})).get()
+  }
+
+  const monthRows = (await runGroq(MONTH_PUBLICATION_METADATA_QUERY, {
+    baseId: MONTH_ID,
+    draftId: `drafts.${MONTH_ID}`,
+    yearMonth: YEAR_MONTH,
+  })) as EditableDoc[]
+  assert.equal(monthRows.length, 1)
+  assert.equal(monthRows[0].introduction.previewScreensInvalidBlockCount, 0)
+  assert.equal(monthRows[0].introduction.welcomeInvalidBlockCount, 0)
+
+  const chRows = (await runGroq(CHALLENGES_METADATA_QUERY, {
+    ids: [day1._id, day2._id],
+  })) as EditableDoc[]
+  const ch1Meta = chRows.find(r => r._id === day1._id)!
+  const ch2Meta = chRows.find(r => r._id === day2._id)!
+  assert.equal(ch1Meta.screensMissingKeyCount, 0)
+  assert.equal(ch1Meta.screensMissingBlocksCount, 0)
+  assert.equal(ch1Meta.invalidBlockCount, 0)
+  assert.equal(ch2Meta.screensMissingBlocksCount, 1)
+
+  const cardRows = (await runGroq(CARDS_METADATA_QUERY, {
+    ids: cards.map(c => c._id),
+    projectId: PROJECTION_OPTIONS.sanityProjectId,
+    dataset: PROJECTION_OPTIONS.sanityDataset,
+  })) as EditableDoc[]
+  assert.equal(cardRows.find(r => r._id === cards[0]._id)?.artworkAssetValid, true)
+  assert.equal(cardRows.find(r => r._id === cards[1]._id)?.artworkAssetValid, false)
+  assert.equal(cardRows.find(r => r._id === cards[2]._id)?.artworkAssetValid, true)
+
+  const newsRows = (await runGroq(PREVIEW_NEWS_METADATA_QUERY, {
+    ids: [`news-preview-${YEAR_MONTH}`],
+  })) as EditableDoc[]
+  assert.equal(newsRows.length, 1)
+  assert.equal(typeof newsRows[0].slug, 'string')
+  assert.ok(newsRows[0].slug.length > 0)
+
+  // Verify zero leakage of private manuscript bodies, transcriptions, or Sanity CDN URLs/paths
+  const serializedAll = JSON.stringify({monthRows, chRows, cardRows, newsRows})
+  assert.equal(serializedAll.includes('PRIVATE_CHALLENGE_MANUSCRIPT_BODY_SHOULD_NOT_LEAK'), false)
+  assert.equal(serializedAll.includes('Synthetic accessible biblical text transcription'), false)
+  assert.equal(serializedAll.includes('cdn.sanity.io'), false)
+  assert.equal(serializedAll.includes('images/80016lrq/'), false)
+  assert.equal(serializedAll.includes(month.introduction.welcomeScreen.blocks[0].text), false)
+})
+
+// ---------------------------------------------------------------------------
+// D-1 Regression: Isolated artwork URL-only defects through REAL GROQ + Gateway
+// ---------------------------------------------------------------------------
+
+function createGroqReadOnlyTestClient(datasetDocs: readonly EditableDoc[]) {
+  const capturedPayloads: unknown[] = []
+  const makeClient = (perspective: string) => {
+    const visibleDocs =
+      perspective === 'published'
+        ? datasetDocs.filter(d => !String(d._id).startsWith('drafts.'))
+        : datasetDocs
+    return {
+      fetch: async <T = unknown>(query: string, params: Record<string, unknown> = {}): Promise<T> => {
+        const tree = parseGroq(query)
+        const result = await (await evaluateGroq(tree, {dataset: visibleDocs, params})).get()
+        capturedPayloads.push(result)
+        return result as T
+      },
+      withConfig: (next?: {perspective?: string}) => makeClient(next?.perspective ?? perspective),
+    }
+  }
+  return {
+    client: makeClient('previewDrafts'),
+    getSerializedPayloads: () => JSON.stringify(capturedPayloads),
+  }
+}
+
+test('D-1 regression: isolated artwork URL-only defects (with valid image asset & staging path) fail closed in real GROQ readiness, test client, and Gateway earnedCard projection without URL leakage', async () => {
+  // 1. Positive control through real GROQ readiness + Gateway evaluateMonthProgress
+  {
+    const {docs, cards, assets} = buildLinkedCardMonthFixture()
+    const groqHarness = createGroqReadOnlyTestClient([...docs, ...cards, ...assets])
+    const report = await inspectMonthlyReadiness({
+      client: groqHarness.client,
+      dataset: 'staging',
+      projectId: PROJECTION_OPTIONS.sanityProjectId,
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+    })
+    assert.equal(report.overallStatus, 'checksPass')
+    assert.equal(report.discoveryAndCardSummary.fullMonthCardStatus, 'linkedAndReady')
+
+    const detailDoc = buildDetailDocWithLinkedCards(docs, cards, assets)
+    const allCompleted = aprilMonth(docs).rosterFinalization.finalizedChallengeIds.map(
+      (id: string) => `cms:${id}`,
+    )
+    const progress = evaluateMonthProgress(
+      detailDoc,
+      YEAR_MONTH,
+      {authorizedLocalDate: '2098-04-30', effectiveTimeZone: TIME_ZONE},
+      allCompleted,
+      PROJECTION_OPTIONS,
+    )
+    assert.equal(progress.ok, true)
+    if (progress.ok) {
+      assert.equal(progress.document.discoveries[0].earnedCard?.cardDocumentId, cards[0]._id)
+      assert.equal(progress.document.discoveries[2].earnedCard?.cardDocumentId, cards[2]._id)
+    }
+
+    const rawGroqOut = groqHarness.getSerializedPayloads()
+    const reportOut = JSON.stringify(report)
+    assert.equal(rawGroqOut.includes('cdn.sanity.io'), false)
+    assert.equal(rawGroqOut.includes('images/80016lrq/'), false)
+    assert.equal(reportOut.includes('cdn.sanity.io'), false)
+    assert.equal(reportOut.includes('images/80016lrq/'), false)
+  }
+
+  // 2. Isolated URL-only defects: asset _type, _id, and staging `path` stay completely valid;
+  //    ONLY `url` is missing or invalid (plus malformed URL/path filename cases).
+  type UrlDefectCase = {
+    label: string
+    targetIndex: 0 | 2 // 0 = monthlyThematic discovery Card, 2 = monthlyFull Card
+    mutateAsset: (asset: EditableDoc) => void
+  }
+
+  const urlOnlyCases: UrlDefectCase[] = [
+    {
+      label: 'thematic Card asset missing url field (valid staging path)',
+      targetIndex: 0,
+      mutateAsset: a => { delete a.url },
+    },
+    {
+      label: 'full-month Card asset url is null (valid staging path)',
+      targetIndex: 2,
+      mutateAsset: a => { a.url = null },
+    },
+    {
+      label: 'thematic Card asset url is empty string (valid staging path)',
+      targetIndex: 0,
+      mutateAsset: a => { a.url = '' },
+    },
+    {
+      label: 'full-month Card asset url is malformed non-URL string (valid staging path)',
+      targetIndex: 2,
+      mutateAsset: a => { a.url = 'not-a-valid-url' },
+    },
+    {
+      label: 'thematic Card asset url uses non-HTTPS http:// scheme (valid staging path)',
+      targetIndex: 0,
+      mutateAsset: a => { a.url = `http://cdn.sanity.io/${a.path}` },
+    },
+    {
+      label: 'full-month Card asset url points to external non-Sanity host (valid staging path)',
+      targetIndex: 2,
+      mutateAsset: a => { a.url = `https://evil.example.com/${a.path}` },
+    },
+    {
+      label: 'thematic Card asset url embeds credentials (valid staging path)',
+      targetIndex: 0,
+      mutateAsset: a => { a.url = `https://user:pass@cdn.sanity.io/${a.path}` },
+    },
+    {
+      label: 'full-month Card asset url appends query string (valid staging path)',
+      targetIndex: 2,
+      mutateAsset: a => { a.url = `https://cdn.sanity.io/${a.path}?token=secret-query-1` },
+    },
+    {
+      label: 'thematic Card asset url appends fragment (valid staging path)',
+      targetIndex: 0,
+      mutateAsset: a => { a.url = `https://cdn.sanity.io/${a.path}#secret-frag-1` },
+    },
+    {
+      label: 'full-month Card asset url points to production dataset while path stays staging',
+      targetIndex: 2,
+      mutateAsset: a => {
+        a.url = 'https://cdn.sanity.io/images/80016lrq/production/r369full03-1200x1600.png'
+      },
+    },
+    {
+      label: 'thematic Card asset url points to wrong Sanity project while path stays 80016lrq',
+      targetIndex: 0,
+      mutateAsset: a => {
+        a.url = 'https://cdn.sanity.io/images/otherproj/staging/r369alpha01-1200x1600.png'
+      },
+    },
+    {
+      label: 'full-month Card asset url has extra nested path segment (valid staging path)',
+      targetIndex: 2,
+      mutateAsset: a => {
+        a.url = 'https://cdn.sanity.io/images/80016lrq/staging/nested/r369full03-1200x1600.png'
+      },
+    },
+    {
+      label: 'thematic Card asset url & path contain dot-dot traversal segment',
+      targetIndex: 0,
+      mutateAsset: a => {
+        a.path = 'images/80016lrq/staging/..'
+        a.url = 'https://cdn.sanity.io/images/80016lrq/staging/..'
+      },
+    },
+    {
+      label: 'full-month Card asset url & path contain disallowed filename character',
+      targetIndex: 2,
+      mutateAsset: a => {
+        a.path = 'images/80016lrq/staging/bad!file.png'
+        a.url = 'https://cdn.sanity.io/images/80016lrq/staging/bad!file.png'
+      },
+    },
+  ]
+
+  for (const tc of urlOnlyCases) {
+    const {docs, cards, assets} = buildLinkedCardMonthFixture()
+    tc.mutateAsset(assets[tc.targetIndex])
+
+    // Real GROQ-backed readiness evaluation (actual exported CARDS_METADATA_QUERY)
+    const groqHarness = createGroqReadOnlyTestClient([...docs, ...cards, ...assets])
+    const groqReport = await inspectMonthlyReadiness({
+      client: groqHarness.client,
+      dataset: 'staging',
+      projectId: PROJECTION_OPTIONS.sanityProjectId,
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+    })
+
+    // In-memory readiness test client must also agree
+    const {client: mockClient} = createReadOnlyTestClient({
+      months: docs.filter(d => d._type === 'monthlyPublication'),
+      challenges: docs.filter(d => d._type === 'challenge'),
+      cards,
+      news: docs.filter(d => d._type === 'newsArticle'),
+      assets,
+    })
+    const mockReport = await inspectMonthlyReadiness({
+      client: mockClient,
+      dataset: 'staging',
+      projectId: PROJECTION_OPTIONS.sanityProjectId,
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: '2098-03-01T00:00:00.000Z',
+    })
+
+    // Actual Gateway earned projection must omit earnedCard (fail closed)
+    const detailDoc = buildDetailDocWithLinkedCards(docs, cards, assets)
+    const allCompleted = aprilMonth(docs).rosterFinalization.finalizedChallengeIds.map(
+      (id: string) => `cms:${id}`,
+    )
+    const progress = evaluateMonthProgress(
+      detailDoc,
+      YEAR_MONTH,
+      {authorizedLocalDate: '2098-04-30', effectiveTimeZone: TIME_ZONE},
+      allCompleted,
+      PROJECTION_OPTIONS,
+    )
+    assert.equal(progress.ok, true, `${tc.label}: month remains intact`)
+    if (progress.ok) {
+      const targetEntry = progress.document.discoveries[tc.targetIndex]
+      assert.equal(targetEntry.isEarned, true, `${tc.label}: discovery is earned`)
+      assert.equal(targetEntry.earnedCard, undefined, `${tc.label}: gateway must omit earnedCard`)
+    }
+
+    // Both real GROQ readiness and mock client must block (never report checksPass/linkedAndReady)
+    assert.equal(groqReport.overallStatus, 'blocked', `${tc.label}: real GROQ readiness must block`)
+    assert.equal(mockReport.overallStatus, 'blocked', `${tc.label}: mock client readiness must block`)
+    if (tc.targetIndex === 2) {
+      assert.equal(
+        groqReport.discoveryAndCardSummary.fullMonthCardStatus,
+        'linkedWithIssues',
+        `${tc.label}: fullMonthCardStatus must not report linkedAndReady`,
+      )
+      assert.equal(mockReport.discoveryAndCardSummary.fullMonthCardStatus, 'linkedWithIssues')
+    }
+
+    // No-URL-leak checks on both raw GROQ responses and rendered report metadata
+    const leakedSurface = groqHarness.getSerializedPayloads() + JSON.stringify(groqReport)
+    for (const forbidden of [
+      'cdn.sanity.io',
+      'evil.example.com',
+      'user:pass',
+      'secret-query-1',
+      'secret-frag-1',
+      'images/80016lrq/',
+    ]) {
+      assert.equal(
+        leakedSurface.includes(forbidden),
+        false,
+        `${tc.label}: readiness query/report must never leak "${forbidden}"`,
+      )
+    }
+  }
 })
