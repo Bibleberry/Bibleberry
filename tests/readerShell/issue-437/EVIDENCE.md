@@ -1,6 +1,6 @@
 # Harbor Iris — Issue #437 measurement evidence
 
-**Candidate:** `fix/issue-437-harbor-iris` from accepted `main` `373b42cbfc29e817a677259be12a271d02beb19b` (#431).  
+**Measurement baseline:** accepted `main` `373b42cbfc29e817a677259be12a271d02beb19b` (#431), measured in an untouched worktree. Before PR submission, the candidate was rebased onto subsequently advanced accepted `main` `397ce0a25715b64ae8e86641aea45d49beaf71a7` (#425); implementation files are unchanged.  
 **Method:** Chromium via `tests/readerShell/issue-437/measure.mjs`; Vite app with synthetic authorized November fixtures; current-month gateway response delayed 1,200 ms; `PerformanceObserver('layout-shift')` excludes entries with recent input and records source nodes. The same script and Chromium binary (`/usr/bin/chromium`) ran against an untouched worktree at accepted `main` and the candidate. All scenarios used `prefers-reduced-motion: reduce`.  
 **CTA criterion:** no primary CTA while the schedule is loading; authorized CTA appears after the delayed gateway response.
 
