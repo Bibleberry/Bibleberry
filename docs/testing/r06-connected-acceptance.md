@@ -16,6 +16,20 @@ The pinned guest-web candidate is accepted `main` `0cfa1e5d6405314b417c91d6d6c1d
 
 [Hosted CI](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794) · [Artifact job log](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794/job/141960318071) · [Hosted browser diagnostics](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794/artifacts/15393927317) · [Reader shard 1](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794/job/141960318161) · [Reader shard 2](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794/job/141960318366) · [Gateway](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794/job/141960318076) · [Reader Core](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794/job/141960318356)
 
+### Post-merge font and responsive replay
+
+The local canonical build independently produced artifact SHA-256 `c929598622bff0632be3be9406c984f8357e33515a8f945a10d7c661fc56b4bf`, matching the hosted artifact. The local manifest SHA-256 was `7ad62e75ca570be69b341f006fe9f52c8addc024bfa19789f3a4e6cef75cc29c`. The verifier checked the commit, local manifest digest and artifact file hashes before the strict suite served the bundle.
+
+All **six strict profiles passed** across 320px and 375px at 100% and 200% text. Seven supplemental dev-server responsive cases also passed. The strict checks used Node 24.22.1, Playwright 1.64.1 and system Chromium 156.0.8078.79 on Linux x64, with all six pinned fixture and license file hashes verified. Chromium reported actual rendered glyphs and font weight probes. [Font fixture and replay procedure](../../tests/readerShell/issue-419/README.md)
+
+| Profile at each width | Rendered navigation glyphs | 100% rows / minimum target height | 200% rows / minimum target height |
+| --- | --- | --- | --- |
+| Intended | Poppins Regular and SemiBold | 4 / 44px | 2 + 2 / 54.39px |
+| Blocked webfonts | Liberation Sans Regular and Bold | 4 / 44px | 2 + 2 / 54.39px |
+| Size-matched monospace | DejaVu Sans Mono Regular and Bold | 4 / 44px | 2 + 2 / 54.39px |
+
+At both widths the 640px viewport retained 583px of reading height at normal text and 505.22px (78.9%) at 200%, above the 75% threshold. Navigation occupied 57px and 134.78px respectively. The tests verified full single-line labels, fixed navigation while the reader scrolls, visible keyboard focus, correct destinations and Today focus/scroll restoration. The intended-font probes independently verified Lora at weights 400/500/600 and Poppins Regular/Medium/SemiBold at those weights. The local report contains geometry, glyph records and viewport and focus screenshots for all six profiles. [Quartz Ridge3 screenshots and before/after record](https://github.com/Bibleberry/Bibleberry/tree/0cfa1e5d6405314b417c91d6d6c1dddd31b8b680/tests/readerShell/issue-419)
+
 ### Connected journey results
 
 | Journey | Candidate evidence |
@@ -43,6 +57,37 @@ The artifact also passed reload/Back/Forward restoration, truthful completion-wr
 | F6 · Combined Today announcement timing | Expected behavior, reconfirmed by the continuous canonical test. An award reconciled after the current Today arrival joins the next arrival's combined announcement. |
 
 G07's Foundations & Learning and Special Experiences entries are conditional on an eligible earned Card. The canonical Notebook suite checks that those entries and locked placeholders are absent and rejects unsupported persisted award kinds without requesting their artwork. Positive nonmonthly issuance remains unimplemented under [R06 audit §6.6](../project/r06-production-implementation-audit.md#66-why-g07-collections-can-be-deferred-without-violating-the-spec).
+
+### Technical recommendation
+
+**PASS for the automated Full M1 guest-web qualification** on `0cfa1e5d6405314b417c91d6d6c1dddd31b8b680`. The hosted canonical run and the strict post-merge font replay satisfy the scoped checks. F1 through F5 have passing evidence and F6 matches the accepted behavior. The original technical HOLD is superseded for this candidate. Independent Review owns exact-head disposition of the qualification record. Aaron's hands-on M1a walkthrough and Glass Atlas visual disposition remain owner acceptance items. [Roadmap §6.1](../product/application-development-roadmap.md#61-critical-path-to-a-connected-r06-reader-m1) · [Glass Atlas #265](https://github.com/Bibleberry/Bibleberry/issues/265)
+
+Browser coverage used desktop Chromium emulation, gateway-shaped synthetic responses, offline fonts and controlled browser sharing. Live private staging, hosted accounts and J8, physical devices and native WebViews, OS text scaling, true screen readers and live Google Fonts delivery remain unverified. M2 and release decisions remain separate.
+
+### Local verification commands
+
+The local canonical suite also passed 25/25 on the first attempt with zero skips, and the result validator confirmed the 15/4/6 split. The packaged Worker smoke passed static-header, direct Challenge URL and synthetic 404/503/200 checks. The local Node regression command passed 33 test files, and ESLint passed.
+
+These commands use the pinned checkout, a scratch artifact directory and the verified font files from the fixture procedure above. The local browser runs used `PLAYWRIGHT_BROWSERS_PATH=/workspace/.bibleberry-playwright-system`. A fresh build supplies its own manifest digest.
+
+```sh
+sha=0cfa1e5d6405314b417c91d6d6c1dddd31b8b680
+manifest=7ad62e75ca570be69b341f006fe9f52c8addc024bfa19789f3a4e6cef75cc29c
+node scripts/release/r06-preflight.mjs build "$sha" "$artifact" "$npm_cache"
+node scripts/release/r06-preflight.mjs verify "$sha" "$manifest" "$artifact"
+node scripts/release/r06-verify-staging.mjs smoke "$sha" "$manifest" "$artifact"
+export R06_G09_ARTIFACT_DIR="$artifact/dist"
+PLAYWRIGHT_JSON_OUTPUT_FILE="$canonical_report" \
+  npx --no-install playwright test --config tests/readerShell/playwright.config.ts \
+  '(g09-connected/journeys|notebook-journeys/shell|tablet-composition/shell)\.spec\.ts$' --reporter=list,json
+node tests/readerShell/g09-connected/verifyArtifactResults.mjs "$canonical_report"
+R06_QUARTZ_FONT_FIXTURE="$fixture" R06_QUARTZ_SOURCE_SHA="$sha" \
+  R06_QUARTZ_MANIFEST_SHA256="$manifest" \
+  npx --no-install playwright test --config tests/readerShell/playwright.config.ts \
+  responsiveAccessibility.spec.ts --reporter=list,html,json
+node --experimental-strip-types --test tests/{gateway,participation,shelfPersistence,readerProfile,readerShell}/*.test.ts tests/release/r06-preflight.test.mjs
+npx --no-install eslint .
+```
 
 ## Original qualification evidence
 
