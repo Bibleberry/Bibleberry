@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
+import { CommittedEarnedCardShare } from '../../components/cardSharing/CommittedEarnedCardShare.tsx'
 import { EarnedScriptureCardViewer } from '../../components/cards/EarnedScriptureCardViewer.tsx'
 import { EarnedCardThumbnail } from '../../components/notebook/EarnedCardThumbnail.tsx'
 import type { NotebookEarnedCardItem } from '../../components/notebook/fieldNotebookModel.ts'
@@ -108,6 +109,9 @@ export function ViewDiscoveriesGallery({
           earnedOn={activeCard.earnedOn}
           kind={activeCard.kind}
           returnFocusRef={triggerRef}
+          renderShare={card => (
+            <CommittedEarnedCardShare awardId={activeCard.awardId} card={card} store={store} />
+          )}
           renderScriptureCapture={scripture => (
             <SaveScriptureControl
               reference={scripture.reference}

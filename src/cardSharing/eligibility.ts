@@ -1,6 +1,6 @@
 import { validateEarnedCardSnapshot } from '../participation/awards.ts'
 import {
-  parseCanonicalMonthlyAwardId,
+  parseMonthlyAwardIdParts,
   parseLocalCalendarDate,
   parsePublicationYearMonth,
 } from '../participation/identity.ts'
@@ -90,11 +90,16 @@ export function evaluateCardShareEligibility(
     }
   }
 
-  const canonicalAwardId = parseCanonicalMonthlyAwardId(award.awardId)
+  const identity = parseMonthlyAwardIdParts(award.awardId)
   const validYearMonth = parsePublicationYearMonth(award.publicationYearMonth)
   const validEarnedOn = parseLocalCalendarDate(award.earnedOn)
 
-  if (!canonicalAwardId || !validYearMonth || !validEarnedOn) {
+  if (
+    !identity || !validYearMonth || !validEarnedOn
+    || identity.discoveryId !== award.discoveryId
+    || identity.publicationYearMonth !== validYearMonth
+    || identity.kind !== award.kind
+  ) {
     return {
       eligible: false,
       code: 'not-earned',
@@ -115,7 +120,9 @@ export function evaluateCardShareEligibility(
     }
   }
 
-  const storedAward = participationData.earnedAwards[canonicalAwardId]
+  const storedAward = Object.hasOwn(participationData.earnedAwards, identity.awardId)
+    ? participationData.earnedAwards[identity.awardId]
+    : undefined
   if (!isMatchingStoredAward(award, storedAward)) {
     return {
       eligible: false,

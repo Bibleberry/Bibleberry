@@ -5,6 +5,7 @@ import { parsePublicationYearMonth } from '../../participation/identity.ts'
 import { acknowledgeNotebookEntry, type ReaderParticipationStore } from '../../participation/store.ts'
 import type { CanonicalAwardId } from '../../participation/types.ts'
 import { useReaderParticipation } from '../../participation/useReaderParticipation.ts'
+import { CommittedEarnedCardShare } from '../cardSharing/CommittedEarnedCardShare.tsx'
 import { SaveScriptureControl } from '../scriptureCapture/SaveScriptureControl.tsx'
 import { FieldNotebookView } from './FieldNotebookView.tsx'
 import {
@@ -17,6 +18,7 @@ import {
 
 export interface FieldNotebookHostProps {
   readonly store?: ReaderParticipationStore
+  readonly showEarnedCardSharing?: boolean
   readonly initialBrowseMode?: NotebookBrowseMode
   readonly initialYear?: number
   readonly initialSelectedYearMonth?: string | null
@@ -36,6 +38,7 @@ export interface FieldNotebookHostProps {
  */
 export function FieldNotebookHost({
   store = defaultGuestParticipationStore,
+  showEarnedCardSharing = false,
   initialBrowseMode = 'yearMonth',
   initialYear,
   initialSelectedYearMonth = null,
@@ -177,6 +180,9 @@ export function FieldNotebookHost({
       onSelectTheme={setSelectedTheme}
       onOpenCard={handleOpenCard}
       onCloseCard={handleCloseCard}
+      renderCardShare={showEarnedCardSharing && activeAwardId ? card => (
+        <CommittedEarnedCardShare awardId={activeAwardId} card={card} store={store} />
+      ) : undefined}
       renderCardScriptureCapture={scripture => (
         <SaveScriptureControl
           reference={scripture.reference}

@@ -84,11 +84,17 @@ export interface CardSharePlatformAdapter {
    */
   nativeShare?(payload: CardSharePayload): Promise<'shared' | 'cancelled'>
   canShareFiles(files: readonly File[]): boolean
+  hasTransientUserActivation?(): boolean
   webShare(input: WebShareFileInput): Promise<void>
   downloadFile(fileName: string, blob: Blob): Promise<void>
 }
 
 export type CardShareOutcome =
+  | {
+      readonly status: 'awaiting-activation'
+      readonly continueShare: () => Promise<CardShareOutcome>
+      readonly download: () => Promise<CardShareOutcome>
+    }
   | {
       readonly status: 'shared'
       readonly method: 'web-share' | 'native-share'
@@ -107,9 +113,14 @@ export type CardShareOutcome =
       readonly status: 'failed'
       readonly code: CardShareFailureCode
       readonly message: string
+      readonly download?: () => Promise<CardShareOutcome>
     }
 
 export interface CardSharingService {
   evaluateEligibility(input: CardShareInput): CardShareEligibilityResult
-  shareEarnedCard(input: CardShareInput): Promise<CardShareOutcome>
+  shareEarnedCard(
+    input: CardShareInput,
+    /** Re-checks whether this Card may still be exported after asynchronous preparation. */
+    isCurrent?: () => boolean,
+  ): Promise<CardShareOutcome>
 }
