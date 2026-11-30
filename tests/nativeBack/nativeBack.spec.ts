@@ -378,7 +378,7 @@ for (const returnAction of ['Exit', 'Finish'] as const) {
     if (returnAction === 'Exit') {
       await expect.poll(async () => JSON.parse((await participation()) ?? 'null')?.data).toMatchObject({
         completedChallenges: {},
-        inProgressChallenges: { [challengeId]: { screenId: 'step-2' } },
+        inProgressChallenges: { [challengeId]: { screenId: 'nov-step-2' } },
       })
     } else {
       const { completedChallenges, inProgressChallenges } = JSON.parse((await participation())!).data
