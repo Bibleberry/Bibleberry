@@ -6,7 +6,8 @@ import {
 } from '../../../src/accountFeedback/mergeFeedbackModel.ts'
 import { accountA, makeController, makeGuest } from '../fixtures.ts'
 
-const scenario = new URLSearchParams(window.location.search).get('scenario')
+const params = new URLSearchParams(window.location.search)
+const scenario = params.get('scenario')
 const setup = makeController({
   guest: makeGuest({ withShelf: true, malformed: scenario === 'partial' }),
   shelf: scenario === 'conflict' ? 'conflict' : 'same',
@@ -21,10 +22,15 @@ if (scenario === 'unverified') {
 
 const key = (receipt: Parameters<MergeAcknowledgements['claim']>[0]) =>
   `synthetic-439:${receipt.accountId}:${receipt.durableRevision}`
+let verification = Promise.withResolvers<void>()
+window.addEventListener('release-synthetic-verification', () => verification.resolve())
+
 const acknowledgements: MergeAcknowledgements = {
   async isAcknowledged(receipt) {
-    // Delay lookup so the test can observe pending status on a retry.
-    await new Promise(resolve => window.setTimeout(resolve, 150))
+    if (params.has('holdVerification')) {
+      await verification.promise
+      verification = Promise.withResolvers<void>()
+    }
     return localStorage.getItem(key(receipt)) === 'shown'
   },
   async claim(receipt, signal) {

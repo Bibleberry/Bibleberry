@@ -1,9 +1,13 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 const harness = '/tests/accountFeedback/harness/index.html'
 
+async function releaseVerification(page: Page) {
+  await page.evaluate(() => { window.dispatchEvent(new Event('release-synthetic-verification')) })
+}
+
 test('announces confirmed activity once, leaves normal focus and navigation available, and suppresses reload and replay', async ({ page }) => {
-  await page.goto(`${harness}?scenario=conflict`)
+  await page.goto(`${harness}?scenario=conflict&holdVerification`)
   const status = page.getByRole('status')
   await expect(status).toHaveAttribute('aria-atomic', 'true')
   await expect(status).toBeEmpty()
@@ -11,6 +15,7 @@ test('announces confirmed activity once, leaves normal focus and navigation avai
   await signIn.focus()
   await page.keyboard.press('Enter')
   await expect(status).toContainText('Finishing the guest transfer')
+  await releaseVerification(page)
   await expect(status).toContainText(
     'Your guest activity has been combined with your account, including completed Challenges, Saved Scripture, earned Scripture Cards with their dates, and resumable reading.',
   )
@@ -25,12 +30,15 @@ test('announces confirmed activity once, leaves normal focus and navigation avai
   }
 
   await page.getByRole('button', { name: 'Replay receipt' }).click()
+  await expect(status).toContainText('Finishing the guest transfer')
+  await releaseVerification(page)
   await expect(status).toBeEmpty()
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(status).toBeEmpty()
   await page.reload()
   await signIn.click()
   await expect(status).toContainText('Finishing the guest transfer')
+  await releaseVerification(page)
   await expect(status).toBeEmpty()
   const keys = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('synthetic-439:')))
   expect(keys).toHaveLength(1)
@@ -46,7 +54,7 @@ test('identical Shelf selections omit precedence copy', async ({ page }) => {
 })
 
 test('handles failed sync with a keyboard retry, keeps focus during pending and supports normal continuation', async ({ page }) => {
-  await page.goto(`${harness}?scenario=failure`)
+  await page.goto(`${harness}?scenario=failure&holdVerification`)
   const status = page.getByRole('status')
   await page.getByRole('button', { name: 'Sign in with synthetic account' }).click()
   await expect(status).toContainText('The guest transfer could not finish')
@@ -58,6 +66,7 @@ test('handles failed sync with a keyboard retry, keeps focus during pending and 
   await page.keyboard.press('Enter')
   await expect(retry).toHaveAttribute('aria-disabled', 'true')
   await expect(retry).toBeFocused()
+  await releaseVerification(page)
   await expect(status).toContainText('Your guest activity has been combined with your account')
   await expect(status).toBeFocused()
   await page.keyboard.press('Tab')
