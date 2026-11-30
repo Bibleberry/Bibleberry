@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
 import type { VerifiedAuthSession } from '../../src/accountAuth/types.ts'
+import { createMergeFeedbackModel } from '../../src/accountFeedback/mergeFeedbackModel.ts'
 import { createLocalSupabaseMergeAcknowledgements } from '../../src/accountFeedback/supabaseMergeAcknowledgements.ts'
+import { makeController } from './fixtures.ts'
 
 const accountA = '11111111-1111-4111-8111-111111111111'
 const accountB = '22222222-2222-4222-8222-222222222222'
@@ -100,4 +103,40 @@ test('sanitizes network and malformed reply failures and allows a fresh read', a
   await assert.rejects(backing.isAcknowledged(receipt, signal), { message: 'Acknowledgement request failed' })
   await assert.rejects(backing.isAcknowledged(receipt, signal), { message: 'Acknowledgement request failed' })
   assert.equal(await backing.isAcknowledged(receipt, signal), true)
+})
+
+test('a lost claim response remains quiet across recheck and observer restart', async () => {
+  const setup = makeController()
+  let claimed = false
+  let claimRequests = 0
+  const createBacking = () => createLocalSupabaseMergeAcknowledgements({
+    ...options,
+    getSession: () => {
+      const state = setup.controller.getState()
+      return state.status === 'authenticated' ? state.session : undefined
+    },
+    async fetch(_input, init) {
+      const payload = JSON.parse(String(init?.body))
+      if (!payload.p_claim) return Response.json(claimed)
+      claimRequests++
+      claimed = true
+      throw new Error('Synthetic loss after commit')
+    },
+  })
+  const model = createMergeFeedbackModel({ ...setup, acknowledgements: createBacking() })
+  await setup.controller.signIn({ method: 'google' })
+  await setImmediate()
+  assert.deepEqual(model.getState(), { status: 'error', reason: 'acknowledgement', retry: 'verify' })
+  const clearCalls = setup.clearCalls
+  await model.retry()
+  assert.equal(model.getState().status, 'idle')
+  model.dispose()
+
+  const restarted = createMergeFeedbackModel({ ...setup, acknowledgements: createBacking() })
+  await setImmediate()
+  assert.equal(restarted.getState().status, 'idle')
+  assert.equal(claimRequests, 1)
+  assert.equal(setup.commitCount, 1)
+  assert.equal(setup.clearCalls, clearCalls)
+  restarted.dispose()
 })

@@ -11,8 +11,9 @@ const SB3_FILE = '20261119000001_r13_sb3_service_role_award_grant_remediation.sq
 const sql = readFileSync(resolve(MIGRATIONS, SB3_FILE), 'utf8')
 const code = sql.replace(/--[^\n]*/g, '')
 
-test('R13-SB3 is the newest migration and the accepted history is unchanged in order', () => {
-  assert.deepEqual(readdirSync(MIGRATIONS).filter(f => f.endsWith('.sql')).sort(), [
+test('the accepted migration history through R13-SB3 is unchanged in order', () => {
+  const throughSb3 = readdirSync(MIGRATIONS).filter(f => f.endsWith('.sql') && f <= SB3_FILE).sort()
+  assert.deepEqual(throughSb3, [
     '20261116000001_r13_3_account_schema_and_rls.sql',
     '20261118000001_r13_tx1_account_reconciliation_transaction.sql',
     '20261118000002_r13_verify1_trusted_card_admission.sql',
