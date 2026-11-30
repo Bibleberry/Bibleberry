@@ -1,4 +1,4 @@
-import { mapPublishedChallenge, type ChallengeMappingFailure } from '../sanity/mapChallenge.ts'
+import type { ChallengeMappingFailure } from '../sanity/mapChallenge.ts'
 import type { CmsChallenge } from '../sanity/types.ts'
 import {
   defaultPublishedCatalogProvider,
@@ -144,10 +144,10 @@ export function createGatewayChallengeProvider(
         !payload ||
         typeof payload !== 'object' ||
         !('ok' in payload) ||
-        (payload as { ok?: unknown }).ok !== true ||
+        payload.ok !== true ||
         !('challenge' in payload) ||
-        typeof (payload as { challenge?: unknown }).challenge !== 'object' ||
-        (payload as { challenge: unknown }).challenge === null
+        typeof payload.challenge !== 'object' ||
+        payload.challenge === null
       ) {
         return {
           status: 'validationError',
@@ -165,8 +165,21 @@ export function createGatewayChallengeProvider(
         }
       }
 
-      const rawChallenge = (payload as { challenge: unknown }).challenge
-      const mapping = mapPublishedChallenge(rawChallenge)
+      // Today and navigation share this provider. Load the full document mapper
+      // only for a successful detail envelope, before any Challenge can be admitted.
+      const signal = options?.signal
+      signal?.throwIfAborted()
+      const mapper = await import('../sanity/mapChallenge.ts').catch(() => undefined)
+      signal?.throwIfAborted()
+      if (!mapper) {
+        return {
+          status: 'requestError',
+          message: 'Unable to load Challenge validation',
+          source: 'gateway',
+        }
+      }
+
+      const mapping = mapper.mapPublishedChallenge(payload.challenge)
 
       if (!mapping.ok) {
         return {
