@@ -1,9 +1,10 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { detectIosScope } from '../../scripts/ci/ios-scope.mjs';
 
 function repository(t: TestContext) {
@@ -371,4 +372,34 @@ test('scheduled and manual runs require a pinned exact accepted main SHA', () =>
     assert.deepEqual(detectIosScope({ event }),
       { scope: 'invalid', reason: 'Unrecognized event; no accepted-main qualification is allowed' });
   }
+});
+
+test('the production CLI requires an explicit manual accepted SHA and binds it to main', t => {
+  const accepted = 'a'.repeat(40);
+  const script = fileURLToPath(new URL('../../scripts/ci/ios-scope.mjs', import.meta.url));
+  const output = join(mkdtempSync(join(tmpdir(), 'ios-cli-')), 'github-output');
+  t.after(() => rmSync(dirname(output), { recursive: true, force: true }));
+
+  const invoke = (event: string, ref: string, requested?: string) => {
+    writeFileSync(output, '');
+    const env = {
+      ...process.env,
+      GITHUB_EVENT_NAME: event,
+      GITHUB_REF: ref,
+      GITHUB_SHA: accepted,
+      GITHUB_OUTPUT: output,
+    };
+    if (requested === undefined) delete env.ACCEPTED_SHA;
+    else env.ACCEPTED_SHA = requested;
+    const result = spawnSync(process.execPath, [script], { env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return readFileSync(output, 'utf8');
+  };
+
+  for (const requested of [undefined, '', 'b'.repeat(40)]) {
+    assert.match(invoke('workflow_dispatch', 'refs/heads/main', requested), /^scope=invalid\n/m);
+  }
+  assert.match(invoke('workflow_dispatch', 'refs/heads/main', accepted), /^scope=runtime\n/m);
+  assert.match(invoke('workflow_dispatch', 'refs/heads/feature', accepted), /^scope=invalid\n/m);
+  assert.match(invoke('schedule', 'refs/heads/main'), /^scope=runtime\n/m);
 });

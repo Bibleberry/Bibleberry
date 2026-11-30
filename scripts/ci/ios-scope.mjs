@@ -164,7 +164,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     build: process.env.GITHUB_SHA,
     before: process.env.PUSH_BEFORE_SHA,
     forced: process.env.PUSH_FORCED,
-    acceptedSha: process.env.ACCEPTED_SHA || process.env.GITHUB_SHA,
+    // Schedule is event-bound and uses its immutable event SHA by default. Manual
+    // qualification must carry an explicit accepted_sha input all the way here.
+    acceptedSha: process.env.GITHUB_EVENT_NAME === 'schedule'
+      ? (process.env.ACCEPTED_SHA || process.env.GITHUB_SHA)
+      : process.env.ACCEPTED_SHA,
     ref: process.env.GITHUB_REF,
   })
   console.log(`iOS scope: ${scope} (${reason})`)

@@ -65,7 +65,7 @@ jobs:
     name: Signing-free iOS Simulator build
     needs: scope
     # PR qualification is build-only. Classification failures also fall back to this build.
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.scope.result != 'success' || needs.scope.outputs.scope == 'build') }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.scope.result != 'success' || needs.scope.outputs.scope != 'none') }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -283,11 +283,14 @@ jobs:
             scope=invalid
             reason="Unrecognized event; no accepted-main qualification is allowed"
             policy_failed=1
-          fi
-          if [[ "$scope" == build || ( "$GITHUB_EVENT_NAME" == pull_request && "$SCOPE_RESULT" != success ) ]]; then
+          elif [[ "$GITHUB_EVENT_NAME" == pull_request && "$SCOPE_RESULT" != success ]]; then
             scope=build
             reason="${reason:-Scope could not be established}; signing-free build required, runtime deferred to integrated milestone"
-            [[ "$GITHUB_EVENT_NAME" == pull_request && "$SCOPE_RESULT" != success ]] && policy_failed=1
+            policy_failed=1
+          elif [[ "$GITHUB_EVENT_NAME" == pull_request && "$scope" != none && "$scope" != build ]]; then
+            scope=build
+            reason="Untrusted PR scope output; signing-free fallback build required, runtime deferred to integrated milestone"
+            policy_failed=1
           elif [[ "$SCOPE_RESULT" != success || ! "$scope" =~ ^(none|build|runtime|invalid)$ ]]; then
             scope=invalid
             reason="Scope could not be established (${SCOPE_RESULT:-missing})"
@@ -296,8 +299,11 @@ jobs:
           build_required=false
           runtime_required=false
           runtime_candidate_valid=true
-          [[ "$GITHUB_EVENT_NAME" == pull_request && "$scope" == build ]] && build_required=true
-          [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] && runtime_required=true
+          [[ "$GITHUB_EVENT_NAME" == pull_request && "$scope" != none ]] && build_required=true
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            runtime_required=true
+            build_required=true
+          fi
 
           if [[ "$runtime_required" == true && ( "$scope" != runtime || "$SCOPE_SHA" != "$HEAD_SHA" ) ]]; then
             reason="${reason}; integrated runtime SHA/ref validation failed"
@@ -320,7 +326,7 @@ jobs:
             failed=1
           fi
 
-          if [[ "$runtime_required" == true && "$runtime_candidate_valid" == true && "$RUNTIME_RESULT" == success && "$RUNTIME_SMOKE_PROOF" == success ]]; then
+          if [[ "$runtime_required" == true && "$runtime_candidate_valid" == true && "$RUNTIME_RESULT" == success && "$RUNTIME_BUILD_PROOF" == success && "$RUNTIME_SMOKE_PROOF" == success ]]; then
             runtime_status='iOS Runtime Verified'
           elif [[ "$runtime_required" == false && "$RUNTIME_RESULT" == skipped && "$scope" == none ]]; then
             runtime_status='Not run / Not required for this change'

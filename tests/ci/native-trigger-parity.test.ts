@@ -188,10 +188,12 @@ test('iOS qualifies PRs with build-only scope and reserves runtime for pinned in
   assert.match(build, /if: \$\{\{ !cancelled\(\) && github\.event_name == 'pull_request'/);
   assert.match(runtime, /needs: scope/);
   // Classification failure still gets a signing-free PR build; full runtime is not a PR/push gate.
-  assert.match(build, /github\.event_name == 'pull_request' && \(needs\.scope\.result != 'success' \|\| needs\.scope\.outputs\.scope == 'build'\)/);
+  assert.match(build, /github\.event_name == 'pull_request' && \(needs\.scope\.result != 'success' \|\| needs\.scope\.outputs\.scope != 'none'\)/);
   assert.match(runtime, /needs\.scope\.result == 'success' && needs\.scope\.outputs\.scope == 'runtime' && \(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\)/);
   assert.match(scope, /scope_sha: \$\{\{ steps\.classify\.outputs\.scope_sha \}\}/);
   assert.match(summary, /runtime deferred to integrated milestone/);
+  assert.match(summary, /GITHUB_EVENT_NAME" == pull_request && "\$scope" != none && "\$scope" != build/);
+  assert.match(summary, /runtime_required" == true && "\$runtime_candidate_valid" == true && "\$RUNTIME_RESULT" == success && "\$RUNTIME_BUILD_PROOF" == success && "\$RUNTIME_SMOKE_PROOF" == success/);
   assert.match(dispatch, /run_lifecycle_probe:\s*\n.*\n {8}type: boolean\s*\n {8}default: false/);
   assert.match(summary, /if: always\(\)/);
   assert.match(summary, /needs: \[scope, ios-simulator, ios-runtime\]/);
@@ -298,11 +300,19 @@ test('the iOS summary distinguishes deferred runtime, build-only, skipped and fa
     // Scheduled and manual runs require complete runtime proof at the exact event SHA.
     ...['schedule', 'workflow_dispatch'].flatMap(event => [
       { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', ...runtimePass }, level: FULL, built: true },
+      { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', RUNTIME_RESULT: 'success', RUNTIME_BUILD_PROOF: '', RUNTIME_SMOKE_PROOF: 'success' }, level: FAIL, built: false },
+      { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', RUNTIME_RESULT: 'success', RUNTIME_BUILD_PROOF: 'failure', RUNTIME_SMOKE_PROOF: 'success' }, level: FAIL, built: false },
+      { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', RUNTIME_RESULT: 'success', RUNTIME_BUILD_PROOF: 'skipped', RUNTIME_SMOKE_PROOF: 'success' }, level: FAIL, built: false },
       { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', RUNTIME_RESULT: 'failure', RUNTIME_BUILD_PROOF: 'success', RUNTIME_SMOKE_PROOF: 'failure' }, level: FAIL, built: true },
       { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', RUNTIME_RESULT: 'cancelled' }, level: FAIL, built: false },
       { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', RUNTIME_RESULT: '' }, level: FAIL, built: false },
       { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', SCOPE_SHA: 'other-sha', ...runtimePass }, level: FAIL, built: true, verified: false },
     ]),
+    // Successful classifier jobs with invalid PR values must fail closed and still report fallback build evidence.
+    ...['invalid', 'runtime', '', 'unexpected'].map(scope => ({
+      env: { GITHUB_EVENT_NAME: 'pull_request', SCOPE_RESULT: 'success', IOS_SCOPE: scope, BUILD_RESULT: 'success' },
+      level: FAIL, built: true,
+    })),
   ];
 
   for (const [i, { env, level, built, verified = level === FULL }] of cases.entries()) {
