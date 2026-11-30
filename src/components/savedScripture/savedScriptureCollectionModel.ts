@@ -36,6 +36,103 @@ export interface SavedScriptureCollectionItem {
   readonly provenanceSummary: string
 }
 
+export type SavedScriptureBrowseMode = 'recent' | 'byBook'
+
+export interface CanonicalBibleBook {
+  readonly id: string
+  readonly name: string
+  readonly order: number
+}
+
+export interface ResolvedSavedScriptureBook {
+  readonly bookKey: string
+  readonly bookName: string
+  readonly canonicalOrder: number | null
+}
+
+export interface SavedScriptureBookGroup {
+  readonly bookKey: string
+  readonly bookName: string
+  readonly canonicalOrder: number | null
+  readonly items: readonly SavedScriptureCollectionItem[]
+  readonly count: number
+}
+
+export const CANONICAL_BIBLE_BOOKS: readonly CanonicalBibleBook[] = Object.freeze([
+  // Old Testament (39)
+  Object.freeze({ id: 'genesis', name: 'Genesis', order: 1 }),
+  Object.freeze({ id: 'exodus', name: 'Exodus', order: 2 }),
+  Object.freeze({ id: 'leviticus', name: 'Leviticus', order: 3 }),
+  Object.freeze({ id: 'numbers', name: 'Numbers', order: 4 }),
+  Object.freeze({ id: 'deuteronomy', name: 'Deuteronomy', order: 5 }),
+  Object.freeze({ id: 'joshua', name: 'Joshua', order: 6 }),
+  Object.freeze({ id: 'judges', name: 'Judges', order: 7 }),
+  Object.freeze({ id: 'ruth', name: 'Ruth', order: 8 }),
+  Object.freeze({ id: '1 samuel', name: '1 Samuel', order: 9 }),
+  Object.freeze({ id: '2 samuel', name: '2 Samuel', order: 10 }),
+  Object.freeze({ id: '1 kings', name: '1 Kings', order: 11 }),
+  Object.freeze({ id: '2 kings', name: '2 Kings', order: 12 }),
+  Object.freeze({ id: '1 chronicles', name: '1 Chronicles', order: 13 }),
+  Object.freeze({ id: '2 chronicles', name: '2 Chronicles', order: 14 }),
+  Object.freeze({ id: 'ezra', name: 'Ezra', order: 15 }),
+  Object.freeze({ id: 'nehemiah', name: 'Nehemiah', order: 16 }),
+  Object.freeze({ id: 'esther', name: 'Esther', order: 17 }),
+  Object.freeze({ id: 'job', name: 'Job', order: 18 }),
+  Object.freeze({ id: 'psalms', name: 'Psalms', order: 19 }),
+  Object.freeze({ id: 'proverbs', name: 'Proverbs', order: 20 }),
+  Object.freeze({ id: 'ecclesiastes', name: 'Ecclesiastes', order: 21 }),
+  Object.freeze({ id: 'song of solomon', name: 'Song of Solomon', order: 22 }),
+  Object.freeze({ id: 'isaiah', name: 'Isaiah', order: 23 }),
+  Object.freeze({ id: 'jeremiah', name: 'Jeremiah', order: 24 }),
+  Object.freeze({ id: 'lamentations', name: 'Lamentations', order: 25 }),
+  Object.freeze({ id: 'ezekiel', name: 'Ezekiel', order: 26 }),
+  Object.freeze({ id: 'daniel', name: 'Daniel', order: 27 }),
+  Object.freeze({ id: 'hosea', name: 'Hosea', order: 28 }),
+  Object.freeze({ id: 'joel', name: 'Joel', order: 29 }),
+  Object.freeze({ id: 'amos', name: 'Amos', order: 30 }),
+  Object.freeze({ id: 'obadiah', name: 'Obadiah', order: 31 }),
+  Object.freeze({ id: 'jonah', name: 'Jonah', order: 32 }),
+  Object.freeze({ id: 'micah', name: 'Micah', order: 33 }),
+  Object.freeze({ id: 'nahum', name: 'Nahum', order: 34 }),
+  Object.freeze({ id: 'habakkuk', name: 'Habakkuk', order: 35 }),
+  Object.freeze({ id: 'zephaniah', name: 'Zephaniah', order: 36 }),
+  Object.freeze({ id: 'haggai', name: 'Haggai', order: 37 }),
+  Object.freeze({ id: 'zechariah', name: 'Zechariah', order: 38 }),
+  Object.freeze({ id: 'malachi', name: 'Malachi', order: 39 }),
+  // New Testament (27)
+  Object.freeze({ id: 'matthew', name: 'Matthew', order: 40 }),
+  Object.freeze({ id: 'mark', name: 'Mark', order: 41 }),
+  Object.freeze({ id: 'luke', name: 'Luke', order: 42 }),
+  Object.freeze({ id: 'john', name: 'John', order: 43 }),
+  Object.freeze({ id: 'acts', name: 'Acts', order: 44 }),
+  Object.freeze({ id: 'romans', name: 'Romans', order: 45 }),
+  Object.freeze({ id: '1 corinthians', name: '1 Corinthians', order: 46 }),
+  Object.freeze({ id: '2 corinthians', name: '2 Corinthians', order: 47 }),
+  Object.freeze({ id: 'galatians', name: 'Galatians', order: 48 }),
+  Object.freeze({ id: 'ephesians', name: 'Ephesians', order: 49 }),
+  Object.freeze({ id: 'philippians', name: 'Philippians', order: 50 }),
+  Object.freeze({ id: 'colossians', name: 'Colossians', order: 51 }),
+  Object.freeze({ id: '1 thessalonians', name: '1 Thessalonians', order: 52 }),
+  Object.freeze({ id: '2 thessalonians', name: '2 Thessalonians', order: 53 }),
+  Object.freeze({ id: '1 timothy', name: '1 Timothy', order: 54 }),
+  Object.freeze({ id: '2 timothy', name: '2 Timothy', order: 55 }),
+  Object.freeze({ id: 'titus', name: 'Titus', order: 56 }),
+  Object.freeze({ id: 'philemon', name: 'Philemon', order: 57 }),
+  Object.freeze({ id: 'hebrews', name: 'Hebrews', order: 58 }),
+  Object.freeze({ id: 'james', name: 'James', order: 59 }),
+  Object.freeze({ id: '1 peter', name: '1 Peter', order: 60 }),
+  Object.freeze({ id: '2 peter', name: '2 Peter', order: 61 }),
+  Object.freeze({ id: '1 john', name: '1 John', order: 62 }),
+  Object.freeze({ id: '2 john', name: '2 John', order: 63 }),
+  Object.freeze({ id: '3 john', name: '3 John', order: 64 }),
+  Object.freeze({ id: 'jude', name: 'Jude', order: 65 }),
+  Object.freeze({ id: 'revelation', name: 'Revelation', order: 66 }),
+])
+
+const CANONICAL_BIBLE_BOOKS_BY_ID: ReadonlyMap<string, CanonicalBibleBook> = new Map(
+  CANONICAL_BIBLE_BOOKS.map(book => [book.id, book]),
+)
+
 export interface ProjectSavedScriptureOptions {
   readonly allowedNamespace?: ChallengeIdentityNamespace
 }
@@ -617,4 +714,115 @@ export function buildSavedScriptureCountLabel(
     return `${totalCount} saved ${totalCount === 1 ? 'reference' : 'references'}`
   }
   return `Showing ${filteredCount} of ${totalCount} saved ${totalCount === 1 ? 'reference' : 'references'}`
+}
+
+const LEADING_BOOK_PREFIX_PATTERN =
+  /^((?:[1-3]|I{1,3})?\s*[\p{L}][\p{L}\p{M}.'’-]*(?:\s+[\p{L}][\p{L}\p{M}.'’-]*)*)(?:\s+\d|$)/u
+
+/**
+ * Resolves a saved Scripture citation to its canonical Bible book metadata (Genesis..Revelation)
+ * when recognized, or preserves the citation's non-canonical leading book label truthfully
+ * without dropping records or inventing arbitrary categories.
+ */
+export function resolveSavedScriptureBook(reference: string): ResolvedSavedScriptureBook {
+  const firstSegment = reference
+    .normalize('NFC')
+    .split(';')
+    .map(part => part.trim())
+    .find(part => part.length > 0) ?? ''
+
+  if (firstSegment) {
+    const normalizedSegment = normalizeBookLeadingPrefixes(
+      normalizeScriptureReferenceForKey(firstSegment).replace(/\./g, ''),
+    )
+
+    for (const alias of SORTED_BOOK_ALIAS_KEYS) {
+      if (normalizedSegment === alias || normalizedSegment.startsWith(`${alias} `)) {
+        const canonicalId = BOOK_ALIASES[alias]
+        const canonicalBook = CANONICAL_BIBLE_BOOKS_BY_ID.get(canonicalId)
+        if (canonicalBook) {
+          return Object.freeze({
+            bookKey: canonicalBook.id,
+            bookName: canonicalBook.name,
+            canonicalOrder: canonicalBook.order,
+          })
+        }
+      }
+    }
+
+    const prefixMatch = LEADING_BOOK_PREFIX_PATTERN.exec(firstSegment)
+    if (prefixMatch?.[1]) {
+      const displayBook = prefixMatch[1].trim().replace(/\s+/g, ' ')
+      if (displayBook) {
+        return Object.freeze({
+          bookKey: `other:${displayBook.toLowerCase()}`,
+          bookName: displayBook,
+          canonicalOrder: null,
+        })
+      }
+    }
+  }
+
+  return Object.freeze({
+    bookKey: 'other',
+    bookName: 'Other citations',
+    canonicalOrder: null,
+  })
+}
+
+function compareBookGroups(left: SavedScriptureBookGroup, right: SavedScriptureBookGroup): number {
+  if (left.canonicalOrder !== null && right.canonicalOrder !== null) {
+    return left.canonicalOrder - right.canonicalOrder
+  }
+  if (left.canonicalOrder !== null) return -1
+  if (right.canonicalOrder !== null) return 1
+  if (left.bookKey === right.bookKey) return 0
+  return left.bookKey < right.bookKey ? -1 : 1
+}
+
+/**
+ * Groups actual projected Saved Scripture items by canonical Bible book (ordered Genesis..Revelation,
+ * with any non-canonical book labels deterministically sorted after canonical books). Each group
+ * retains the input recent-first item order.
+ */
+export function groupSavedScripturesByBook(
+  items: readonly SavedScriptureCollectionItem[],
+): readonly SavedScriptureBookGroup[] {
+  if (items.length === 0) return Object.freeze([])
+
+  const grouped = new Map<
+    string,
+    {
+      readonly meta: ResolvedSavedScriptureBook
+      readonly items: SavedScriptureCollectionItem[]
+    }
+  >()
+
+  for (const item of items) {
+    const meta = resolveSavedScriptureBook(item.reference)
+    const existing = grouped.get(meta.bookKey)
+    if (existing) {
+      existing.items.push(item)
+    } else {
+      grouped.set(meta.bookKey, { meta, items: [item] })
+    }
+  }
+
+  const groups: SavedScriptureBookGroup[] = Array.from(grouped.values(), entry =>
+    Object.freeze({
+      bookKey: entry.meta.bookKey,
+      bookName: entry.meta.bookName,
+      canonicalOrder: entry.meta.canonicalOrder,
+      items: Object.freeze([...entry.items]),
+      count: entry.items.length,
+    }),
+  )
+
+  groups.sort(compareBookGroups)
+  return Object.freeze(groups)
+}
+
+export function buildSavedScriptureBookCountLabel(bookCount: number): string {
+  if (bookCount === 0) return '0 Bible books'
+  return `${bookCount} Bible ${bookCount === 1 ? 'book' : 'books'}`
 }

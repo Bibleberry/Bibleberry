@@ -74,6 +74,8 @@ export type ChallengePlayerProps = {
   returnOnFinish?: boolean
   /** Accessible names and optional visible labels that let a host describe its context without the player knowing it. */
   labels?: ChallengePlayerLabels
+  /** Optional host-supplied store-connected Scripture capture renderer (used in R06 teaching). */
+  renderScriptureSave?: (scripture: CmsScripture) => ReactNode
 }
 
 /**
@@ -104,6 +106,7 @@ export function ChallengePlayer({
   diagnostics = false,
   returnOnFinish = false,
   labels = {},
+  renderScriptureSave,
 }: ChallengePlayerProps) {
   const screenHeading = useRef<HTMLHeadingElement>(null)
   const completionDispatchedRef = useRef(false)
@@ -137,11 +140,13 @@ export function ChallengePlayer({
     returnOnFinish: effectiveReturnOnFinish,
     labels,
   })
-  const scriptureSave: CmsScriptureSaveControls = {
-    isSaved: isScriptureSaved,
-    onToggle: onToggleSaveScripture,
-    collectionLabel: copy.scriptureCollection,
-  }
+  const scriptureSave: CmsScriptureSaveControls = renderScriptureSave
+    ? { renderControl: renderScriptureSave }
+    : {
+        isSaved: isScriptureSaved,
+        onToggle: onToggleSaveScripture,
+        collectionLabel: copy.scriptureCollection,
+      }
   const complete = () => {
     if (completionDispatchedRef.current) return
     if (canCompleteChallenge(position, isCompleted)) {

@@ -1,11 +1,15 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, BookOpen, Calendar, Info, RotateCcw, Search, Trash2, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, Calendar, ChevronRight, Clock, Info, Library, RotateCcw, Search, Trash2, X } from 'lucide-react'
 import { RemoveSavedScriptureConfirmDialog } from './RemoveSavedScriptureConfirmDialog.tsx'
 import { SavedScriptureDetailsDialog } from './SavedScriptureDetailsDialog.tsx'
 import {
+  buildSavedScriptureBookCountLabel,
   buildSavedScriptureCountLabel,
   filterSavedScriptures,
+  groupSavedScripturesByBook,
   normalizeScriptureSearchQuery,
+  type SavedScriptureBookGroup,
+  type SavedScriptureBrowseMode,
   type SavedScriptureCollectionItem,
 } from './savedScriptureCollectionModel.ts'
 import './savedScripture.css'
@@ -62,6 +66,10 @@ export function SavedScriptureCollectionView({
   const searchHintId = useId()
 
   const [query, setQuery] = useState('')
+  const [browseMode, setBrowseMode] = useState<SavedScriptureBrowseMode>('recent')
+  const [selectedBookKey, setSelectedBookKey] = useState<string | null>(null)
+  const [pendingBookHeadingFocusKey, setPendingBookHeadingFocusKey] = useState<string | null>(null)
+  const [returnBookFocusKey, setReturnBookFocusKey] = useState<string | null>(null)
   const [detailsState, setDetailsState] = useState<{
     readonly item: SavedScriptureCollectionItem
     readonly triggerEl: HTMLElement | null
@@ -73,9 +81,11 @@ export function SavedScriptureCollectionView({
 
   const mainHeadingRef = useRef<HTMLHeadingElement>(null)
   const emptyHeadingRef = useRef<HTMLHeadingElement>(null)
+  const bookHeadingRef = useRef<HTMLHeadingElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const clearSearchButtonRef = useRef<HTMLButtonElement>(null)
   const detailsButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const bookButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
 
   const normalizedQuery = normalizeScriptureSearchQuery(query)
   const hasActiveQuery = normalizedQuery.length > 0
@@ -84,6 +94,22 @@ export function SavedScriptureCollectionView({
     () => filterSavedScriptures(items, query),
     [items, query],
   )
+
+  const bookGroups = useMemo(
+    () => groupSavedScripturesByBook(items),
+    [items],
+  )
+
+  const activeBookGroup = useMemo(
+    () => (selectedBookKey ? bookGroups.find(group => group.bookKey === selectedBookKey) ?? null : null),
+    [bookGroups, selectedBookKey],
+  )
+
+  const visibleItems = useMemo(() => {
+    if (hasActiveQuery) return filteredItems
+    if (browseMode === 'byBook') return activeBookGroup?.items ?? []
+    return items
+  }, [hasActiveQuery, filteredItems, browseMode, activeBookGroup, items])
 
   const activeDetailsItem = useMemo(() => {
     if (!detailsState) return null
@@ -96,6 +122,40 @@ export function SavedScriptureCollectionView({
   }, [pendingRemoval, items])
 
   useEffect(() => {
+    if (selectedBookKey && !activeBookGroup) {
+      setSelectedBookKey(null)
+      setPendingBookHeadingFocusKey(null)
+    }
+  }, [selectedBookKey, activeBookGroup])
+
+  useEffect(() => {
+    if (
+      !pendingBookHeadingFocusKey
+      || hasActiveQuery
+      || browseMode !== 'byBook'
+      || activeBookGroup?.bookKey !== pendingBookHeadingFocusKey
+    ) {
+      return
+    }
+    bookHeadingRef.current?.focus({ preventScroll: true })
+    setPendingBookHeadingFocusKey(null)
+  }, [pendingBookHeadingFocusKey, hasActiveQuery, browseMode, activeBookGroup])
+
+  useEffect(() => {
+    if (!returnBookFocusKey || selectedBookKey !== null || hasActiveQuery || browseMode !== 'byBook') {
+      return
+    }
+    const target =
+      bookButtonRefs.current.get(returnBookFocusKey)
+      ?? bookButtonRefs.current.get(bookGroups[0]?.bookKey ?? '')
+      ?? mainHeadingRef.current
+    if (target && target.isConnected) {
+      target.focus({ preventScroll: true })
+    }
+    setReturnBookFocusKey(null)
+  }, [returnBookFocusKey, selectedBookKey, hasActiveQuery, browseMode, bookGroups])
+
+  useEffect(() => {
     if (!focusRecoveryRequest) return
     if (items.some(entry => entry.key === focusRecoveryRequest.removedKey)) {
       return
@@ -104,15 +164,22 @@ export function SavedScriptureCollectionView({
     const { nextKey, prevKey } = focusRecoveryRequest
     const nextButton = nextKey ? detailsButtonRefs.current.get(nextKey) : undefined
     const prevButton = prevKey ? detailsButtonRefs.current.get(prevKey) : undefined
-    const firstVisibleKey = filteredItems[0]?.key
+    const firstVisibleKey = visibleItems[0]?.key
     const firstVisibleButton = firstVisibleKey
       ? detailsButtonRefs.current.get(firstVisibleKey)
+      : undefined
+    const firstBookKey = !hasActiveQuery && browseMode === 'byBook' && !activeBookGroup
+      ? bookGroups[0]?.bookKey
+      : undefined
+    const firstBookButton = firstBookKey
+      ? bookButtonRefs.current.get(firstBookKey)
       : undefined
 
     const fallbackTarget =
       nextButton
       ?? prevButton
       ?? firstVisibleButton
+      ?? firstBookButton
       ?? (hasActiveQuery && filteredItems.length === 0 ? clearSearchButtonRef.current : null)
       ?? (items.length === 0 ? emptyHeadingRef.current : null)
       ?? mainHeadingRef.current
@@ -121,13 +188,15 @@ export function SavedScriptureCollectionView({
       fallbackTarget.focus({ preventScroll: true })
     }
     setFocusRecoveryRequest(null)
-  }, [focusRecoveryRequest, items, filteredItems, hasActiveQuery])
+  }, [focusRecoveryRequest, items, filteredItems, visibleItems, hasActiveQuery, browseMode, activeBookGroup, bookGroups])
 
-  const countLabel = buildSavedScriptureCountLabel(
-    items.length,
-    filteredItems.length,
-    hasActiveQuery,
-  )
+  const countLabel = hasActiveQuery
+    ? buildSavedScriptureCountLabel(items.length, filteredItems.length, true)
+    : browseMode === 'byBook'
+      ? activeBookGroup
+        ? `${activeBookGroup.count} saved ${activeBookGroup.count === 1 ? 'reference' : 'references'} in ${activeBookGroup.bookName}`
+        : `${buildSavedScriptureBookCountLabel(bookGroups.length)} · ${buildSavedScriptureCountLabel(items.length, items.length, false)}`
+      : buildSavedScriptureCountLabel(items.length, items.length, false)
 
   const handleOpenDetails = (item: SavedScriptureCollectionItem, triggerEl: HTMLElement | null) => {
     setDetailsState({ item, triggerEl })
@@ -173,7 +242,7 @@ export function SavedScriptureCollectionView({
 
   const handleConfirmRemoval = async (item: SavedScriptureCollectionItem) => {
     if (isRemoving) return
-    const visibleKeys = filteredItems.map(entry => entry.key)
+    const visibleKeys = visibleItems.map(entry => entry.key)
     const removedIndex = visibleKeys.indexOf(item.key)
     const nextKey = removedIndex >= 0 && removedIndex + 1 < visibleKeys.length
       ? visibleKeys[removedIndex + 1]
@@ -196,11 +265,117 @@ export function SavedScriptureCollectionView({
     }
   }
 
+  const handleSearchChange = (nextQuery: string) => {
+    setQuery(nextQuery)
+    setPendingBookHeadingFocusKey(null)
+    setReturnBookFocusKey(null)
+  }
+
   const handleClearSearch = () => {
     setQuery('')
+    setPendingBookHeadingFocusKey(null)
+    setReturnBookFocusKey(null)
     setLiveAnnouncement('Cleared search filter.')
     searchInputRef.current?.focus({ preventScroll: true })
   }
+
+  const handleSelectBrowseMode = (mode: SavedScriptureBrowseMode) => {
+    setQuery('')
+    setSelectedBookKey(null)
+    setPendingBookHeadingFocusKey(null)
+    setReturnBookFocusKey(null)
+    setBrowseMode(mode)
+    setLiveAnnouncement(
+      mode === 'byBook'
+        ? 'Browsing Saved Scripture by Bible book.'
+        : 'Showing recently saved Scripture first.',
+    )
+  }
+
+  const handleSelectBook = (group: SavedScriptureBookGroup) => {
+    setSelectedBookKey(group.bookKey)
+    setPendingBookHeadingFocusKey(group.bookKey)
+    setReturnBookFocusKey(null)
+    setLiveAnnouncement(
+      `Showing ${group.count} saved ${group.count === 1 ? 'reference' : 'references'} in ${group.bookName}.`,
+    )
+  }
+
+  const handleBackToBooks = () => {
+    const returningFrom = selectedBookKey
+    setSelectedBookKey(null)
+    setPendingBookHeadingFocusKey(null)
+    if (returningFrom) {
+      setReturnBookFocusKey(returningFrom)
+    }
+    setLiveAnnouncement('Returned to Bible books list.')
+  }
+
+  const renderCitationGrid = (
+    list: readonly SavedScriptureCollectionItem[],
+    ariaLabel: string,
+    CardHeading: 'h2' | 'h3',
+  ) => (
+    <ul className="saved-scripture-grid" aria-label={ariaLabel}>
+      {list.map(item => (
+        <li key={item.key} className="saved-scripture-card">
+          <div className="saved-scripture-card__header">
+            <CardHeading className="saved-scripture-card__reference">{item.reference}</CardHeading>
+            <span
+              className={
+                item.hasExplicitTranslation
+                  ? 'saved-scripture-card__translation'
+                  : 'saved-scripture-card__translation saved-scripture-card__translation--unspecified'
+              }
+            >
+              {item.translationLabel}
+            </span>
+          </div>
+
+          <p className="saved-scripture-card__meta">
+            <Calendar size={14} aria-hidden="true" />
+            <span>
+              Saved <time dateTime={item.savedOn}>{item.savedDateLabel}</time>
+            </span>
+          </p>
+
+          {item.hasSourceChallenge && (
+            <p className="saved-scripture-card__provenance">
+              {item.provenanceSummary}
+            </p>
+          )}
+
+          <div className="saved-scripture-card__actions">
+            <button
+              ref={el => {
+                if (el) {
+                  detailsButtonRefs.current.set(item.key, el)
+                } else {
+                  detailsButtonRefs.current.delete(item.key)
+                }
+              }}
+              type="button"
+              className="button button--secondary button--small"
+              onClick={event => handleOpenDetails(item, event.currentTarget)}
+              aria-label={`View details for ${item.reference}${item.translation ? ` (${item.translation})` : ''}`}
+            >
+              <BookOpen size={15} aria-hidden="true" /> Details
+            </button>
+            {onRemoveItem && (
+              <button
+                type="button"
+                className="button button--text danger-link saved-scripture-card__remove"
+                onClick={event => handleRequestRemoveFromList(item, event.currentTarget)}
+                aria-label={`Remove ${item.reference}${item.translation ? ` (${item.translation})` : ''} from Saved Scripture`}
+              >
+                <Trash2 size={15} aria-hidden="true" /> Remove
+              </button>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
 
   return (
     <section className="standard-page saved-scripture-page" aria-labelledby={headingId}>
@@ -275,9 +450,9 @@ export function SavedScriptureCollectionView({
             No Saved Scripture yet
           </h2>
           <p>
-            When you tap “Add to My Scripture” beside a passage or deeper study in a Challenge, the
-            citation and recorded translation will appear here—without storing passage text or
-            requiring an account.
+            When you tap “Save Scripture” on a passage in a Challenge, Monthly Introduction, or
+            earned Scripture Card, the citation and recorded translation will appear here—without
+            storing passage text or requiring an account.
           </p>
         </div>
       ) : (
@@ -295,7 +470,7 @@ export function SavedScriptureCollectionView({
                   type="search"
                   className="saved-scripture-search__input"
                   value={query}
-                  onChange={event => setQuery(event.target.value)}
+                  onChange={event => handleSearchChange(event.target.value)}
                   placeholder="Reference, Bible book, or translation (e.g. Psalm 23, WEBP)"
                   aria-describedby={searchHintId}
                   autoComplete="off"
@@ -317,89 +492,134 @@ export function SavedScriptureCollectionView({
               </p>
             </div>
 
-            <p className="saved-scripture-count" aria-live="polite">
-              {countLabel}
-            </p>
+            <div className="saved-scripture-toolbar__controls">
+              <div
+                className="saved-scripture-modes"
+                role="group"
+                aria-label="Browse Saved Scripture"
+              >
+                <button
+                  type="button"
+                  className="saved-scripture-mode-btn"
+                  aria-pressed={!hasActiveQuery && browseMode === 'recent'}
+                  onClick={() => handleSelectBrowseMode('recent')}
+                >
+                  <Clock size={15} aria-hidden="true" />
+                  <span>Recently Saved</span>
+                </button>
+                <button
+                  type="button"
+                  className="saved-scripture-mode-btn"
+                  aria-pressed={!hasActiveQuery && browseMode === 'byBook'}
+                  onClick={() => handleSelectBrowseMode('byBook')}
+                >
+                  <Library size={15} aria-hidden="true" />
+                  <span>Browse by Bible Book</span>
+                </button>
+              </div>
+
+              <p className="saved-scripture-count" aria-live="polite">
+                {countLabel}
+              </p>
+            </div>
           </div>
 
-          {filteredItems.length === 0 ? (
-            <div className="empty-state saved-scripture-no-matches" role="status">
-              <Search aria-hidden="true" />
-              <h2>No matching Saved Scripture</h2>
-              <p>
-                No saved citations or translations matched “{normalizedQuery}”. Check the book
-                spelling, chapter/verse, or translation, or clear the search to view all{' '}
-                {items.length} saved {items.length === 1 ? 'reference' : 'references'}.
-              </p>
-              <button
-                ref={clearSearchButtonRef}
-                type="button"
-                className="button button--secondary"
-                onClick={handleClearSearch}
+          {hasActiveQuery ? (
+            filteredItems.length === 0 ? (
+              <div className="empty-state saved-scripture-no-matches" role="status">
+                <Search aria-hidden="true" />
+                <h2>No matching Saved Scripture</h2>
+                <p>
+                  No saved citations or translations matched “{normalizedQuery}”. Check the book
+                  spelling, chapter/verse, or translation, or clear the search to view all{' '}
+                  {items.length} saved {items.length === 1 ? 'reference' : 'references'}.
+                </p>
+                <button
+                  ref={clearSearchButtonRef}
+                  type="button"
+                  className="button button--secondary"
+                  onClick={handleClearSearch}
+                >
+                  Clear search
+                </button>
+              </div>
+            ) : (
+              renderCitationGrid(filteredItems, 'Matching Saved Scripture references', 'h2')
+            )
+          ) : browseMode === 'byBook' ? (
+            activeBookGroup ? (
+              <section
+                className="saved-scripture-book-detail"
+                aria-labelledby={`${headingId}-book`}
               >
-                Clear search
-              </button>
-            </div>
-          ) : (
-            <ul className="saved-scripture-grid" aria-label="Saved Scripture references">
-              {filteredItems.map(item => (
-                <li key={item.key} className="saved-scripture-card">
-                  <div className="saved-scripture-card__header">
-                    <h2 className="saved-scripture-card__reference">{item.reference}</h2>
-                    <span
-                      className={
-                        item.hasExplicitTranslation
-                          ? 'saved-scripture-card__translation'
-                          : 'saved-scripture-card__translation saved-scripture-card__translation--unspecified'
-                      }
-                    >
-                      {item.translationLabel}
-                    </span>
-                  </div>
-
-                  <p className="saved-scripture-card__meta">
-                    <Calendar size={14} aria-hidden="true" />
-                    <span>
-                      Saved <time dateTime={item.savedOn}>{item.savedDateLabel}</time>
-                    </span>
+                <div className="saved-scripture-book-detail__bar">
+                  <button
+                    type="button"
+                    className="back-link saved-scripture-book-detail__back"
+                    onClick={handleBackToBooks}
+                  >
+                    <ArrowLeft size={16} aria-hidden="true" /> Back to Bible books
+                  </button>
+                </div>
+                <header className="saved-scripture-book-detail__header">
+                  <h2
+                    id={`${headingId}-book`}
+                    ref={bookHeadingRef}
+                    tabIndex={-1}
+                    className="saved-scripture-book-detail__title"
+                  >
+                    {activeBookGroup.bookName}
+                  </h2>
+                  <p className="saved-scripture-book-detail__meta">
+                    {activeBookGroup.count} saved{' '}
+                    {activeBookGroup.count === 1 ? 'reference' : 'references'}
                   </p>
-
-                  {item.hasSourceChallenge && (
-                    <p className="saved-scripture-card__provenance">
-                      {item.provenanceSummary}
-                    </p>
-                  )}
-
-                  <div className="saved-scripture-card__actions">
-                    <button
-                      ref={el => {
-                        if (el) {
-                          detailsButtonRefs.current.set(item.key, el)
-                        } else {
-                          detailsButtonRefs.current.delete(item.key)
-                        }
-                      }}
-                      type="button"
-                      className="button button--secondary button--small"
-                      onClick={event => handleOpenDetails(item, event.currentTarget)}
-                      aria-label={`View details for ${item.reference}${item.translation ? ` (${item.translation})` : ''}`}
-                    >
-                      <BookOpen size={15} aria-hidden="true" /> Details
-                    </button>
-                    {onRemoveItem && (
+                </header>
+                {renderCitationGrid(
+                  activeBookGroup.items,
+                  `Saved Scripture references in ${activeBookGroup.bookName}`,
+                  'h3',
+                )}
+              </section>
+            ) : (
+              <section
+                className="saved-scripture-books"
+                aria-labelledby={`${headingId}-books`}
+              >
+                <h2 id={`${headingId}-books`} className="saved-scripture-books__heading">
+                  Browse by Bible Book
+                </h2>
+                <ul className="saved-scripture-books-grid" aria-label="Bible books with Saved Scripture">
+                  {bookGroups.map(group => (
+                    <li key={group.bookKey} className="saved-scripture-book-item">
                       <button
+                        ref={el => {
+                          if (el) {
+                            bookButtonRefs.current.set(group.bookKey, el)
+                          } else {
+                            bookButtonRefs.current.delete(group.bookKey)
+                          }
+                        }}
                         type="button"
-                        className="button button--text danger-link saved-scripture-card__remove"
-                        onClick={event => handleRequestRemoveFromList(item, event.currentTarget)}
-                        aria-label={`Remove ${item.reference}${item.translation ? ` (${item.translation})` : ''} from Saved Scripture`}
+                        className="saved-scripture-book-btn"
+                        onClick={() => handleSelectBook(group)}
+                        aria-label={`${group.bookName}: ${group.count} saved ${group.count === 1 ? 'reference' : 'references'}`}
                       >
-                        <Trash2 size={15} aria-hidden="true" /> Remove
+                        <span className="saved-scripture-book-btn__text">
+                          <span className="saved-scripture-book-btn__name">{group.bookName}</span>
+                          <span className="saved-scripture-book-btn__count">
+                            {group.count} saved {group.count === 1 ? 'reference' : 'references'}
+                          </span>
+                        </span>
+                        <ChevronRight size={17} aria-hidden="true" />
                       </button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )
+          ) : (
+            renderCitationGrid(items, 'Saved Scripture references', 'h2')
           )}
         </>
       )}
