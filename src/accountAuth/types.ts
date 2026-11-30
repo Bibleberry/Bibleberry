@@ -104,6 +104,8 @@ export type AuthProviderRestoreResult =
       readonly status: 'unauthorized'
       readonly reason: AuthUnauthorizedReason
       readonly message: string
+      /** Server-supplied minimum delay, when a rate limit includes Retry-After. */
+      readonly retryAfterMs?: number
     }
   | { readonly status: 'networkError'; readonly retryable: boolean; readonly message: string }
   | { readonly status: 'aborted'; readonly message: string }
@@ -150,6 +152,7 @@ export interface AuthControllerError {
   readonly retryable: boolean
   readonly message: string
   readonly reason?: string
+  readonly retryAfterMs?: number
 }
 
 export type AccountSessionState =

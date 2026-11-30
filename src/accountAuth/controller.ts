@@ -6,7 +6,7 @@ import type {
   SyncLogger,
 } from '../accountSync/index.ts'
 import { coordinateGuestSync, sanitizeLogMessage } from '../accountSync/index.ts'
-import type { AuthProvider } from './provider.ts'
+import type { AuthProvider, AuthSessionCheck } from './provider.ts'
 import {
   isSessionExpired,
   isValidAuthMethod,
@@ -31,6 +31,7 @@ import type {
 } from './types.ts'
 
 export type SessionStateListener = (state: AccountSessionState) => void
+type AuthenticatedState = Extract<AccountSessionState, { status: 'authenticated' }>
 
 function logSafe(logger: SyncLogger | undefined, level: keyof SyncLogger, message: string): void {
   if (!logger) return
@@ -65,12 +66,14 @@ function makeError(
   message: string,
   retryable: boolean,
   reason?: string,
+  retryAfterMs?: number,
 ): AuthControllerError {
   return {
     code,
     retryable,
     message: sanitizeLogMessage(message),
     ...(reason ? { reason } : {}),
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
   }
 }
 
@@ -93,6 +96,11 @@ export class AccountSessionController {
   private operationEpoch = 0
   private activeAbortController: AbortController | null = null
   private returnStateOnCancel: AccountSessionState = { status: 'guest' }
+  private lifecycleCheck: AuthSessionCheck | null | undefined
+  private lifecycleEpoch?: number
+  private lastVerifiedState?: AuthenticatedState
+  // An exhausted or lost installation cannot fall back to unbound restoration.
+  private hasLifecycleInstallation = false
 
   constructor(provider: AuthProvider, options: AccountSessionControllerOptions = {}) {
     this.provider = provider
@@ -109,6 +117,10 @@ export class AccountSessionController {
     return this.state
   }
 
+  get lifecycleRenewalLeewayMs(): number | undefined {
+    return this.lifecycleCheck === null ? undefined : this.provider.sessionLifecycle?.renewalLeewayMs
+  }
+
   subscribe(listener: SessionStateListener): () => void {
     this.listeners.add(listener)
     return () => {
@@ -118,6 +130,9 @@ export class AccountSessionController {
 
   private setState(next: AccountSessionState): void {
     this.state = next
+    if (next.status === 'authenticated' && next.syncStatus !== 'syncing' && this.provider.sessionLifecycle) {
+      this.lastVerifiedState = next
+    }
     for (const listener of this.listeners) {
       listener(next)
     }
@@ -169,6 +184,11 @@ export class AccountSessionController {
     | { ok: false; nextState: AccountSessionState; error: AuthControllerError } {
     const validation = validateVerifiedAuthSession(rawSession, this.now())
     if (validation.valid) {
+      const lifecycle = this.provider.sessionLifecycle
+      if (lifecycle) {
+        this.lifecycleCheck = lifecycle.createCheck(rawSession)
+        this.hasLifecycleInstallation = true
+      }
       return { ok: true, session: validation.session }
     }
 
@@ -199,13 +219,14 @@ export class AccountSessionController {
     session: VerifiedAuthSession,
     externalSignal?: AbortSignal,
   ): Promise<AuthActionOutcome> {
+    const epoch = this.operationEpoch
     this.setState({
       status: 'authenticated',
       session,
       syncStatus: 'idle',
     })
 
-    if (!this.autoSyncOnSignIn || !this.guest || !this.transport) {
+    if (this.isStale(epoch) || !this.autoSyncOnSignIn || !this.guest || !this.transport) {
       return { ok: true, state: this.state }
     }
 
@@ -244,7 +265,7 @@ export class AccountSessionController {
         return { outcome: { ok: false, state: this.state, error } }
       }
       case 'unauthorized': {
-        const error = makeError('unauthorized', result.message, false, result.reason)
+        const error = makeError('unauthorized', result.message, false, result.reason, result.retryAfterMs)
         if (fallbackState.status === 'expired') {
           this.setState({
             ...fallbackState,
@@ -277,6 +298,7 @@ export class AccountSessionController {
 
   async restoreSession(options?: AuthOperationOptions): Promise<AuthActionOutcome> {
     if (
+      this.lifecycleEpoch === this.operationEpoch ||
       this.state.status === 'restoring' ||
       this.state.status === 'signingIn' ||
       this.state.status === 'signingOut'
@@ -293,6 +315,10 @@ export class AccountSessionController {
       if (!isSessionExpired(this.state.session, this.now())) {
         return { ok: true, state: this.state }
       }
+    }
+    if (this.hasLifecycleInstallation) return this.recoverBoundSession(options)
+
+    if (this.state.status === 'authenticated') {
       const expiredError = makeError('expired', 'Authenticated session has expired.', true, 'sessionExpired')
       this.setState({
         status: 'expired',
@@ -374,6 +400,8 @@ export class AccountSessionController {
 
     const previousState =
       this.state.status === 'expired' ? this.state : ({ status: 'guest' } as AccountSessionState)
+    this.hasLifecycleInstallation = false
+    this.clearLifecycleSession()
     this.returnStateOnCancel = previousState
     const { epoch, signal, cleanup } = this.beginOperation(options?.signal)
     this.setState({ status: 'signingIn', method: request.method })
@@ -584,6 +612,9 @@ export class AccountSessionController {
       return { ok: true, state: this.state }
     }
 
+    if (this.state.status === 'restoring' && this.lifecycleEpoch === this.operationEpoch) {
+      this.clearLifecycleSession()
+    }
     this.operationEpoch += 1
     if (this.activeAbortController) {
       this.activeAbortController.abort('cancelled')
@@ -606,6 +637,7 @@ export class AccountSessionController {
     }
 
     if (
+      this.lifecycleEpoch === this.operationEpoch ||
       this.state.status === 'signingIn' ||
       this.state.status === 'restoring' ||
       this.state.status === 'signingOut'
@@ -617,6 +649,8 @@ export class AccountSessionController {
       )
       return { ok: false, state: this.state, error }
     }
+
+    if (this.hasLifecycleInstallation) return this.recoverBoundSession(options)
 
     const previousState = this.state
     this.returnStateOnCancel = previousState
@@ -662,7 +696,126 @@ export class AccountSessionController {
     }
   }
 
+  private async recoverBoundSession(options?: AuthOperationOptions): Promise<AuthActionOutcome> {
+    if (this.lifecycleCheck) {
+      const outcome = await this.maintainSession(options)
+      if (!outcome.ok || outcome.state.status !== 'guest') return outcome
+    }
+    const error = makeError('invalidSession', 'The prior account session is unavailable. Sign in to continue.', false)
+    return { ok: false, state: this.state, error }
+  }
+
+  private clearLifecycleSession(): void {
+    this.lifecycleCheck = null
+    this.lastVerifiedState = undefined
+  }
+
+  /** Drop expired authority even when a lifecycle check cannot reach the network. */
+  expireSessionIfNeeded(): void {
+    const state = this.state
+    if (state.status !== 'authenticated' || state.syncStatus === 'syncing' ||
+        !isSessionExpired(state.session, this.now())) return
+    const error = makeError('expired', 'Authenticated session has expired.', true, 'sessionExpired')
+    this.setState({ status: 'expired', method: state.session.method, reason: 'sessionExpired', lastError: error })
+  }
+
+  /**
+   * Cold restoration can establish the first authenticated session. Subsequent
+   * checks only replace verified credentials and retain the existing sync outcome.
+   */
+  async maintainSession(options?: AuthOperationOptions): Promise<AuthActionOutcome> {
+    const lifecycle = this.provider.sessionLifecycle
+    if (!lifecycle || this.lifecycleCheck === null) return { ok: true, state: this.state }
+    const state = this.state
+    if (this.activeAbortController || state.status === 'awaitingEmailOtp' ||
+        (state.status === 'authenticated' && state.syncStatus === 'syncing')) {
+      const error = makeError('operationInProgress', 'Another account operation is in progress.', true)
+      return { ok: false, state: this.state, error }
+    }
+
+    const fallback = this.state
+    const previous = this.lastVerifiedState
+    const check = this.lifecycleCheck ??= lifecycle.createCheck()
+    const { epoch, signal, cleanup } = this.beginOperation(options?.signal)
+    const cancelled = (): AuthActionOutcome => {
+      if (!this.isStale(epoch) && this.state.status === 'restoring') this.setState(fallback)
+      const error = makeError('cancelled', 'Lifecycle session check was cancelled.', true)
+      return { ok: false, state: this.state, error }
+    }
+    this.lifecycleEpoch = epoch
+
+    try {
+      if (signal.aborted) return cancelled()
+      this.expireSessionIfNeeded()
+      if (this.wasCancelled(epoch, signal)) return cancelled()
+      if (!previous) {
+        this.returnStateOnCancel = fallback
+        this.setState({ status: 'restoring' })
+      }
+      if (this.wasCancelled(epoch, signal)) return cancelled()
+      let result: AuthProviderRestoreResult
+      try {
+        result = await check({ signal })
+      } catch {
+        result = { status: 'networkError', retryable: true, message: 'Lifecycle session check failed.' }
+      }
+      if (this.wasCancelled(epoch, signal)) return cancelled()
+      if (result.status === 'aborted') {
+        if (!previous) this.setState(fallback)
+        const error = makeError('aborted', result.message, true)
+        return { ok: false, state: this.state, error }
+      }
+      if (result.status !== 'authenticated') return this.handleLifecycleFailure(result, fallback, previous)
+
+      if (previous && result.session.accountId !== previous.session.accountId) {
+        return this.handleLifecycleFailure({
+          status: 'unauthorized', reason: 'invalidToken', message: 'Lifecycle session account changed.',
+        }, fallback, previous)
+      }
+      const validated = this.validateAndPromoteSession(result.session, previous?.session.method)
+      if (!validated.ok) {
+        this.clearLifecycleSession()
+        this.setState(validated.nextState)
+        return { ok: false, state: this.state, error: validated.error }
+      }
+      if (previous) {
+        this.setState({ ...previous, session: validated.session })
+      } else {
+        // After verification the transfer belongs to the normal auth/sync path,
+        // including its receipt and retry key. Lifecycle cancellation ends here.
+        this.lifecycleEpoch = undefined
+        await this.finalizeAuthenticatedSession(validated.session)
+      }
+      if (this.isStale(epoch)) return cancelled()
+      return { ok: true, state: this.state }
+    } finally {
+      if (this.lifecycleEpoch === epoch) this.lifecycleEpoch = undefined
+      cleanup()
+      this.clearActiveAbort(epoch)
+    }
+  }
+
+  private handleLifecycleFailure(
+    result: Exclude<AuthProviderRestoreResult, { status: 'authenticated' | 'aborted' }>,
+    fallback: AccountSessionState,
+    previous?: AuthenticatedState,
+  ): AuthActionOutcome {
+    const canRetry = (result.status === 'networkError' && result.retryable) ||
+      (result.status === 'unauthorized' && result.reason === 'rateLimited')
+    if (!canRetry) this.clearLifecycleSession()
+    if (!previous || result.status === 'guest') return this.handleRestoreOutcome(result, fallback).outcome!
+
+    const reason = result.status === 'networkError' ? 'sessionUnverified' : result.reason
+    const code = result.status === 'networkError' || result.status === 'unauthorized' ? result.status : 'expired'
+    const error = makeError(code, result.message, canRetry, reason,
+      result.status === 'unauthorized' ? result.retryAfterMs : undefined)
+    this.setState({ status: 'expired', method: previous.session.method, reason, lastError: error })
+    return { ok: false, state: this.state, error }
+  }
+
   async signOut(options?: AuthOperationOptions): Promise<AuthActionOutcome> {
+    this.hasLifecycleInstallation = false
+    this.clearLifecycleSession()
     const { epoch, signal, cleanup } = this.beginOperation(options?.signal)
     this.setState({ status: 'signingOut' })
 
@@ -701,9 +854,10 @@ export class AccountSessionController {
       return { ok: false, state: this.state, error }
     }
 
-    const activeSession = this.state.session
-    if (this.state.syncStatus === 'syncing') {
-      const error = makeError('operationInProgress', 'Guest sync is already in progress.', true)
+    const previousState = this.state
+    const activeSession = previousState.session
+    if (this.state.syncStatus === 'syncing' || this.lifecycleEpoch === this.operationEpoch) {
+      const error = makeError('operationInProgress', 'Another account operation is in progress.', true)
       return { ok: false, state: this.state, error }
     }
     const check = validateVerifiedAuthSession(activeSession, this.now())
@@ -735,6 +889,11 @@ export class AccountSessionController {
     const epoch = this.operationEpoch
     const { controller, cleanup } = linkAbortSignal(options?.signal)
     this.activeAbortController = controller
+    const finishCancelledSync = () => {
+      if (!this.isStale(epoch) && this.activeAbortController === controller) {
+        this.setState(previousState)
+      }
+    }
 
     this.setState({
       status: 'authenticated',
@@ -745,17 +904,19 @@ export class AccountSessionController {
 
     try {
       const transport = this.transport
+      const sameSession = () => !controller.signal.aborted && !this.isStale(epoch) &&
+        this.state.status === 'authenticated' && this.state.session.accountId === check.session.accountId
+      const changed = { status: 'aborted', message: 'Session changed before account transport.' } as const
+      const expired = { status: 'unauthorized', reason: 'expiredToken', message: 'Session token expired before account transport.' } as const
       const sessionAwareTransport: AuthorizedAccountTransport = {
-        getAccount: (session, fetchOptions) => transport.getAccount(session, fetchOptions),
+        getAccount: (session, fetchOptions) => {
+          if (!sameSession()) return Promise.resolve(changed)
+          if (isSessionExpired(check.session, this.now())) return Promise.resolve(expired)
+          return transport.getAccount(session, fetchOptions)
+        },
         commitAccount: (session, payload, commitOptions) => {
-          if (
-            controller.signal.aborted ||
-            this.isStale(epoch) ||
-            this.state.status !== 'authenticated' ||
-            this.state.session.accountId !== check.session.accountId
-          ) {
-            return Promise.resolve({ status: 'aborted', message: 'Session changed before account commit.' })
-          }
+          if (!sameSession()) return Promise.resolve(changed)
+          if (isSessionExpired(check.session, this.now())) return Promise.resolve(expired)
           return transport.commitAccount(session, payload, commitOptions)
         },
       }
@@ -767,12 +928,7 @@ export class AccountSessionController {
             ? {
                 getSnapshot: () => (this.guest as GuestStorageAccessor).getSnapshot(),
                 clearGuestStorage: (decision) => {
-                  if (
-                    controller.signal.aborted ||
-                    this.isStale(epoch) ||
-                    this.state.status !== 'authenticated' ||
-                    this.state.session.accountId !== check.session.accountId
-                  ) return false
+                  if (!sameSession()) return false
                   const clear = (this.guest as GuestStorageAccessor).clearGuestStorage
                   return clear ? clear.call(this.guest, decision) : false
                 },
@@ -792,6 +948,7 @@ export class AccountSessionController {
       )
 
       if (this.isStale(epoch) || controller.signal.aborted || this.state.status !== 'authenticated') {
+        finishCancelledSync()
         return {
           ok: false,
           state: this.state,
@@ -843,6 +1000,7 @@ export class AccountSessionController {
       return { ok: false, state: this.state, error, syncOutcome }
     } catch (err) {
       if (this.isStale(epoch) || controller.signal.aborted || this.state.status !== 'authenticated') {
+        finishCancelledSync()
         return {
           ok: false,
           state: this.state,
@@ -861,7 +1019,7 @@ export class AccountSessionController {
       return { ok: false, state: this.state, error }
     } finally {
       cleanup()
-      this.clearActiveAbort(epoch)
+      if (this.activeAbortController === controller) this.clearActiveAbort(epoch)
     }
   }
 

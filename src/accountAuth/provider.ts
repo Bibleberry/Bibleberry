@@ -15,12 +15,24 @@ const VALID_AUTH_METHODS: ReadonlySet<AuthMethod> = new Set(['google', 'apple', 
 const SIX_DIGIT_OTP_REGEX = /^\d{6}$/
 const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+export type AuthSessionCheck = (options?: AuthOperationOptions) => Promise<AuthProviderRestoreResult>
+
+export interface AuthSessionLifecycle {
+  readonly renewalLeewayMs: number
+  /**
+   * A check stays bound to the given verified installation, or to the first
+   * slot observed during cold restoration. Pass the provider's original session.
+   */
+  createCheck(session?: VerifiedAuthSession): AuthSessionCheck
+}
+
 /**
  * Provider-neutral asynchronous authentication boundary.
  * Implementations (future Supabase Auth adapter, or injected mocks in tests)
  * must return server-verified sessions and never expose raw credentials in errors.
  */
 export interface AuthProvider {
+  readonly sessionLifecycle?: AuthSessionLifecycle
   restoreSession(options?: AuthOperationOptions): Promise<AuthProviderRestoreResult>
   signIn(request: AuthSignInRequest, options?: AuthOperationOptions): Promise<AuthProviderSignInResult>
   verifyEmailOtp(
