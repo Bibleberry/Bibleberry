@@ -45,6 +45,10 @@
   margin-bottom: 0.375rem;
 }
 
+.r06-today__date-slot {
+  min-block-size: 1.5em;
+}
+
 .r06-today__header h1 {
   margin-bottom: 0;
 }
@@ -57,6 +61,11 @@
   border: 1px solid var(--rule);
   border-radius: 0.375rem;
   background: var(--surface);
+}
+
+.r06-today__primary[data-today-primary-loading='true'] {
+  /* Keep the first status truthful while reserving flexible room for authorized teaching. */
+  min-block-size: 14rem;
 }
 
 .r06-today__eyebrow-row {
