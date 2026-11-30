@@ -546,9 +546,7 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
       return { status: 'aborted', message: MSG.aborted }
     }
 
-    const promoted = await this.promoteSignIn(tokens, snapshot, pending, sequence, options?.signal)
-    if (promoted.status === 'authenticated') this.log('GoTrue email OTP verified.')
-    return this.restoreResultToSignIn(promoted)
+    return this.promoteSignIn(tokens, snapshot, pending, sequence, options?.signal)
   }
 
   async restoreSession(options?: AuthOperationOptions): Promise<AuthProviderRestoreResult> {
@@ -900,13 +898,15 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     pending: PendingChallenge,
     sequence: number,
     signal?: AbortSignal,
-  ): Promise<AuthProviderRestoreResult> {
-    const fail = (result: AuthProviderRestoreResult): AuthProviderRestoreResult => {
+  ): Promise<AuthProviderSignInResult> {
+    const fail = (result: AuthProviderRestoreResult): AuthProviderSignInResult => {
       this.revokeUnpublishedSignIn(tokens.accessToken)
-      return result
+      return this.restoreResultToSignIn(result)
     }
+    const isSuperseded = () => pending.generation !== this.generation || sequence !== this.otpSequence
+    const isAbandoned = () => isSuperseded() || signal?.aborted === true
     const verified = await this.fetchVerifiedUser(tokens.accessToken, signal)
-    if (pending.generation !== this.generation || sequence !== this.otpSequence) return fail({ status: 'guest' })
+    if (isSuperseded()) return fail({ status: 'guest' })
     if (signal?.aborted) return fail({ status: 'aborted', message: MSG.aborted })
     if (!verified.ok) return fail(this.verificationFailure(verified.failure))
     if ((tokens.echoedUserId !== undefined && tokens.echoedUserId !== verified.accountId) ||
@@ -923,18 +923,28 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     }
     if (!installed) return fail({ status: 'guest' })
 
-    if (pending.generation !== this.generation || sequence !== this.otpSequence || signal?.aborted) {
-      // A delayed acknowledgement can arrive after cancellation. Only undo this exact write.
-      try {
-        if (await this.tokenStore.compareAndSet(installed.revision, { kind: 'clear' })) {
-          this.revokeUnpublishedSignIn(tokens.accessToken)
-        }
-      } catch {
-        return this.nonRetryableError(MSG.storeClear)
+    if (!isAbandoned()) {
+      const confirmed = await this.confirmCurrent(
+        { snapshot: installed, tokens: record }, pending.generation, this.authenticated(record), signal,
+      )
+      if (!isAbandoned()) {
+        if (confirmed.status === 'authenticated') this.log('GoTrue email OTP verified.')
+        return this.restoreResultToSignIn(confirmed)
       }
-      return signal?.aborted ? { status: 'aborted', message: MSG.aborted } : { status: 'guest' }
     }
-    return this.confirmCurrent({ snapshot: installed, tokens: record }, pending.generation, this.authenticated(record), signal)
+
+    // Cancellation can arrive during the install acknowledgement or the final confirmation.
+    // Only revoke if this exact write is still ours to undo.
+    try {
+      if (await this.tokenStore.compareAndSet(installed.revision, { kind: 'clear' })) {
+        this.revokeUnpublishedSignIn(tokens.accessToken)
+      }
+    } catch {
+      return this.nonRetryableError(MSG.storeClear)
+    }
+    return signal?.aborted
+      ? { status: 'aborted', message: MSG.aborted }
+      : { status: 'cancelled', message: MSG.supersededSession }
   }
 
   private async fetchVerifiedUser(accessToken: string, signal?: AbortSignal): Promise<VerifiedUserResult> {

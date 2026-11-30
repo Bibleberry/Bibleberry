@@ -238,6 +238,27 @@ function deferUpdate(
   }
 }
 
+function deferFinalLoadAfterInstall(store: AuthTokenStore) {
+  const started = deferred<void>()
+  const release = deferred<void>()
+  const commit = store.compareAndSet.bind(store)
+  const load = store.load.bind(store)
+  store.compareAndSet = async (revision, update) => {
+    const snapshot = await commit(revision, update)
+    if (update.kind === 'install' && snapshot) {
+      store.compareAndSet = commit
+      store.load = async () => {
+        store.load = load
+        started.resolve()
+        await release.promise
+        return load()
+      }
+    }
+    return snapshot
+  }
+  return { started: started.promise, release: () => release.resolve() }
+}
+
 function setup(overrides: Partial<SupabaseGoTrueAuthProviderOptions> = {}) {
   const gotrue = new FakeGoTrue()
   const store = new RecordingStore()
@@ -929,6 +950,74 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
   })
 
   describe('Frosted Glass shared store fencing', () => {
+    test('OTP abort during the final store read discards the abandoned installation', async () => {
+      const ctx = setup()
+      const challengeId = await challengeFor(ctx.provider)
+      const gate = deferFinalLoadAfterInstall(ctx.store)
+      const abort = new AbortController()
+      const pending = ctx.provider.verifyEmailOtp({ challengeId, code: GOOD_CODE }, { signal: abort.signal })
+      await gate.started
+      assert.notEqual(ctx.store.record, null)
+      abort.abort()
+      gate.release()
+      assert.equal((await pending).status, 'aborted')
+      assert.equal((await ctx.provider.restoreSession()).status, 'guest')
+      assert.equal(ctx.gotrue.count('/auth/v1/logout'), 1)
+    })
+
+    test('a newer OTP request during the final store read supersedes the older sign-in', async () => {
+      const ctx = setup()
+      const challengeId = await challengeFor(ctx.provider)
+      const gate = deferFinalLoadAfterInstall(ctx.store)
+      const pending = ctx.provider.verifyEmailOtp({ challengeId, code: GOOD_CODE })
+      await gate.started
+      const newerChallenge = await challengeFor(ctx.provider, EMAIL_B)
+      gate.release()
+      assert.equal((await pending).status, 'cancelled')
+      assert.equal((await ctx.provider.restoreSession()).status, 'guest')
+      assert.equal(ctx.gotrue.count('/auth/v1/logout'), 1)
+      const newer = await ctx.provider.verifyEmailOtp({ challengeId: newerChallenge, code: GOOD_CODE })
+      assert.equal(newer.status === 'authenticated' && newer.session.accountId === ACCT_B, true)
+    })
+
+    test('OTP cleanup after a delayed final read preserves a replacement or rotation', async () => {
+      for (const winningUpdate of ['install', 'rotate'] as const) {
+        const ctx = setup()
+        const other = setup({ tokenStore: ctx.store, fetch: ctx.gotrue.fetch, now: () => ctx.gotrue.nowMs })
+        const challengeId = await challengeFor(ctx.provider)
+        const gate = deferFinalLoadAfterInstall(ctx.store)
+        const abort = new AbortController()
+        const pending = ctx.provider.verifyEmailOtp({ challengeId, code: GOOD_CODE }, { signal: abort.signal })
+        await gate.started
+
+        const clearStarted = deferred<void>()
+        const releaseClear = deferred<void>()
+        deferUpdate(ctx.store, 'clear', clearStarted, releaseClear)
+        abort.abort()
+        gate.release()
+        assert.equal(await Promise.race([
+          clearStarted.promise.then(() => 'cleanup'),
+          pending.then(() => 'sign-in settled'),
+        ]), 'cleanup')
+
+        try {
+          const winner = winningUpdate === 'install'
+            ? await signedIn(other, EMAIL_B)
+            : await other.provider.recoverSession().then(outcome => {
+              if (outcome.status !== 'authenticated') throw new Error('expected winning rotation')
+              return outcome.session
+            })
+          releaseClear.resolve()
+          assert.equal((await pending).status, 'aborted')
+          const restored = await other.provider.restoreSession()
+          assert.equal(restored.status === 'authenticated' && restored.session.token === winner.token, true)
+          assert.equal(ctx.gotrue.count('/auth/v1/logout'), 0)
+        } finally {
+          releaseClear.resolve()
+        }
+      }
+    })
+
     test('store revisions fence clears and installs even when the exact same tokens return', async () => {
       const ctx = setup()
       await signedIn(ctx)
