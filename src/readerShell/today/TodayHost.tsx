@@ -379,16 +379,19 @@ export function TodayHost({
   return (
     <div className="r06-landing r06-today" data-testid="r06-today-landing">
       <header className="r06-today__header">
-        {context ? (
-          <p className="eyebrow" data-testid="r06-today-authorized-date">
-            {context.authorizedLocalDate}
-          </p>
-        ) : null}
+        <p
+          className="eyebrow r06-today__date-slot"
+          data-testid={context ? 'r06-today-authorized-date' : undefined}
+          aria-hidden={context ? undefined : true}
+        >
+          {context?.authorizedLocalDate ?? null}
+        </p>
         <h1 ref={todayHeadingRef} tabIndex={-1}>Today</h1>
       </header>
 
       <section
         className="r06-today__primary"
+        data-today-primary-loading={primary.status === 'loading' && !participationUnavailable ? 'true' : undefined}
         aria-labelledby="r06-today-primary-heading"
         data-testid="today-primary-teaching"
         data-primary-status={participationUnavailable ? 'persistenceUnavailable' : primary.status}
