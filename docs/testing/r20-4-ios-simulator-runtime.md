@@ -44,7 +44,7 @@ xcodebuild \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGN_IDENTITY='' \
-  build
+  build-for-testing
 
 python3 scripts/ios-simulator-smoke.py \
   --app-path "$RUNNER_TEMP/BibleberryDerivedData/Build/Products/Debug-iphonesimulator/App.app" \
@@ -63,7 +63,7 @@ python3 scripts/ios-simulator-smoke.py \
    - `xcrun simctl launch` without reinstalling → observed fresh `PID 5317` (`!= 4673`), waited `5s`, verified alive (`02-relaunch-process.txt`), captured `02-simctl-relaunch.png` (`222,708` bytes — rendered Onboarding Step 1 UI), captured scoped logs (`02-simctl-relaunch-logs.txt`).
    - Brief PTY launch (`xcrun simctl launch --console-pty`) into `02b-simctl-console-pty.log`, observing Capacitor stdout `⚡️  Loading app at capacitor://localhost...` and `⚡️  WebView loaded`.
    - `xcrun simctl terminate` + `xcrun simctl uninstall` so UI tests begin from a clean installation.
-4. **Phase 2 (`AppUITests` via `xcodebuild test`):**
+4. **Phase 2 (`AppUITests` via `xcodebuild test-without-building`):** since [Granite Lantern Phase 4](granite-lantern-phase4-simulator-acceptance.md), the harness runs the prebuilt `.xctestrun` from `build-for-testing`, whose UI target is the same `App.app` Phase 1 verified. It compiles nothing while the Simulator is booted. The historical figures below came from the earlier `xcodebuild test`, which also built.
    - Runs [`AppUITests.testBundledReaderLaunchLifecycleAndRestart`](../../ios/App/AppUITests/AppUITests.swift) (`1 test, 0 failures`, `38.085s`).
    - Captures XCUITest screenshots (`01-onboarding-step1`, `02-today-screen`, `03-after-foreground`, `04-after-terminate-relaunch`, `05-privacy-local-data`), `03-xcuitest-summary.json`, `03-xcuitest-sim-logs.txt`, and checks `~/Library/Logs/DiagnosticReports` (`newAppCrashReports: []`).
 5. Terminates, shuts down, and deletes the ephemeral simulator in `finally`.

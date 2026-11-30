@@ -5,7 +5,8 @@ R20-4 iOS Simulator runtime acceptance smoke runner.
 Creates an ephemeral iOS Simulator for the installed iOS 26.4 runtime, installs
 the unsigned App.app build, exercises cold launch + process survival + terminate
 without uninstall + relaunch + process survival via `xcrun simctl`, then runs
-the `AppUITests` bundle (`xcodebuild test`) to verify the bundled WKWebView
+the prebuilt `AppUITests` bundle (`xcodebuild test-without-building` on the
+`build-for-testing` .xctestrun whose UI target is that same App.app) to verify the bundled WKWebView
 entrypoint renders real UI, survives background/foreground transitions, and
 persists onboarding state across process termination/relaunch.
 """
@@ -32,6 +33,66 @@ from typing import Any, Callable
 
 class SimulatorInfrastructureError(RuntimeError):
     """Raised when CoreSimulator / simctl fails due to infrastructure or transport issues."""
+
+
+class ApplicationAcceptanceError(RuntimeError):
+    """Raised on positive evidence of an app defect: a crash report, a Capacitor bridge Proxy trap,
+    or an XCUITest failure whose every reported failure is an XCTest assertion."""
+
+
+class HarnessError(RuntimeError):
+    """Raised when the harness inputs are wrong before the simulator is involved, e.g. missing or
+    mismatched build-for-testing products."""
+
+
+def classify_failure(exc: BaseException) -> str:
+    """Failure class recorded in summary.json. Only positive evidence selects a specific class."""
+    if isinstance(exc, SimulatorInfrastructureError):
+        return "infrastructure"
+    if isinstance(exc, ApplicationAcceptanceError):
+        return "application"
+    if isinstance(exc, HarnessError):
+        return "harness"
+    return "unknown"
+
+
+# Host `ps` is normally instant, but overloaded hosted macOS VMs have been observed taking >15s
+# for `ps -axo` (Echo Forge run 46272641079). A timeout says nothing about the app, so allow one
+# bounded retry with a longer timeout. Any other failure (nonzero exit, malformed output) and a
+# second timeout still fail closed as "unavailable" in the callers below.
+HOST_PS_TIMEOUT_SECONDS = 30
+HOST_PS_ATTEMPTS = 2
+
+# Upper bound for `xcodebuild test-without-building` (AppUITests run only; it was build + run
+# before Phase 4). Hosted runs have taken 412s with the old 420s cap; AppUITests waits are sized
+# for loaded VMs, so allow more headroom.
+XCUITEST_TIMEOUT_SECONDS = 1200
+
+# Boot-stage upper bounds. On a loaded hosted VM (main push run 46284606405) `simctl bootstatus`
+# exceeded 240s on the first device, and on the recreated device every `simctl list devices`
+# call took 20-37s, so a 120s readiness budget expired after only 3 polls. Healthy boots finish
+# in well under these bounds and are not slowed; a genuinely stuck simulator still fails.
+BOOTSTATUS_TIMEOUT_SECONDS = 420
+DEFAULT_READY_TIMEOUT_SECONDS = 300.0
+
+
+def run_host_ps(args: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run a host `ps` command, retrying once only if it times out. Re-raises the last timeout."""
+    last_exc: subprocess.TimeoutExpired | None = None
+    for attempt in range(1, HOST_PS_ATTEMPTS + 1):
+        try:
+            return run_cmd(args, timeout=HOST_PS_TIMEOUT_SECONDS, check=False)
+        except subprocess.TimeoutExpired as exc:
+            last_exc = exc
+            if attempt < HOST_PS_ATTEMPTS:
+                print(
+                    f"::warning::Host `{' '.join(args[:2])}` timed out after {HOST_PS_TIMEOUT_SECONDS}s "
+                    f"(attempt {attempt}/{HOST_PS_ATTEMPTS}); retrying once.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+    assert last_exc is not None
+    raise last_exc
 
 
 def run_cmd(
@@ -535,11 +596,7 @@ def parse_ps_line(line: str) -> dict[str, Any] | None:
 def inspect_host_process(pid: int) -> dict[str, Any]:
     """Inspect a host PID via `ps`, distinguishing absent, alive, zombie, and unavailable."""
     try:
-        proc = run_cmd(
-            ["ps", "-p", str(pid), "-o", "pid=,ppid=,stat=,etime=,comm="],
-            timeout=15,
-            check=False,
-        )
+        proc = run_host_ps(["ps", "-p", str(pid), "-o", "pid=,ppid=,stat=,etime=,comm="])
     except (subprocess.TimeoutExpired, OSError) as exc:
         return {
             "status": "unavailable",
@@ -697,11 +754,7 @@ def find_matching_simulator_app_processes(
 ) -> dict[str, Any]:
     """Scan host process table for any process running this simulator's installed app binary."""
     try:
-        proc = run_cmd(
-            ["ps", "-axo", "pid=,ppid=,stat=,etime=,comm="],
-            timeout=15,
-            check=False,
-        )
+        proc = run_host_ps(["ps", "-axo", "pid=,ppid=,stat=,etime=,comm="])
     except (subprocess.TimeoutExpired, OSError) as exc:
         return {
             "status": "unavailable",
@@ -1605,6 +1658,119 @@ def find_new_app_crashes(since_epoch: float) -> list[str]:
     return crashes
 
 
+_XCODEBUILD_FAILURE_LINE = re.compile(r"^(?P<loc>\S+\.swift:\d+): error: (?P<msg>.+)$")
+
+
+def extract_xcuitest_failures(xcresult_summary: Any, xcodebuild_output: str, limit: int = 10) -> list[str]:
+    """Return human-readable XCUITest failure lines, so CI logs show *why* a run failed.
+
+    Prefers the structured `xcresulttool get test-results summary` `testFailures` list and falls
+    back to `<file>.swift:<line>: error: ...` lines in xcodebuild output. Diagnostic only: it never
+    changes the pass/fail outcome.
+    """
+    failures: list[str] = []
+    if isinstance(xcresult_summary, dict):
+        for item in xcresult_summary.get("testFailures") or []:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("failureText") or "").strip()
+            name = str(item.get("testName") or item.get("testIdentifierString") or "").strip()
+            if text:
+                failures.append(f"{name}: {text}" if name else text)
+    if not failures:
+        for line in xcodebuild_output.splitlines():
+            match = _XCODEBUILD_FAILURE_LINE.match(line.strip())
+            if match:
+                entry = f"{Path(match['loc']).name}: {match['msg'].strip()}"
+                if entry not in failures:
+                    failures.append(entry)
+    return failures[:limit]
+
+
+# An XCTest assertion reports "XCTAssert<Kind> failed" or "XCTUnwrap failed". Only that text is
+# positive evidence of an app/UI defect; screenshot, launch, runner and transport failures are not.
+_XCTEST_ASSERTION = re.compile(r"\bXCT(?:Assert[A-Za-z]*|Unwrap)\s+failed\b")
+
+
+def classify_xcuitest_failures(failures: list[str]) -> str:
+    """Classify extracted XCUITest failure text without changing the pass/fail outcome.
+
+    Returns "assertion" only when every failure is an XCTest assertion, "none" when no text was
+    found, "non-assertion" when none is, and "mixed" otherwise. Only "assertion" selects the
+    application failure class; everything else stays unknown.
+    """
+    if not failures:
+        return "none"
+    assertions = [bool(_XCTEST_ASSERTION.search(failure)) for failure in failures]
+    if all(assertions):
+        return "assertion"
+    return "mixed" if any(assertions) else "non-assertion"
+
+
+def _collect_ui_target_app_paths(node: Any) -> list[str]:
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "UITargetAppPath" and isinstance(value, str):
+                found.append(value)
+            else:
+                found.extend(_collect_ui_target_app_paths(value))
+    elif isinstance(node, list):
+        for item in node:
+            found.extend(_collect_ui_target_app_paths(item))
+    return found
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def resolve_ui_test_products(derived_data: Path, app_path: Path) -> dict[str, Any]:
+    """Prove the prebuilt AppUITests run will drive exactly the App.app the simctl phase installs.
+
+    Requires exactly one `build-for-testing` .xctestrun in DerivedData/Build/Products whose every
+    UITargetAppPath resolves to `app_path`. Raises HarnessError otherwise, before any simulator work.
+    """
+    products = derived_data / "Build" / "Products"
+    xctestruns = sorted(products.glob("*.xctestrun")) if products.is_dir() else []
+    if len(xctestruns) != 1:
+        raise HarnessError(
+            f"Expected exactly one build-for-testing .xctestrun in {products}, found "
+            f"{[p.name for p in xctestruns]}; build with `xcodebuild build-for-testing` first."
+        )
+    xctestrun = xctestruns[0]
+    try:
+        with xctestrun.open("rb") as handle:
+            plist = plistlib.load(handle)
+    except (OSError, plistlib.InvalidFileException, ValueError) as exc:
+        raise HarnessError(f"Cannot read {xctestrun}: {exc}") from exc
+
+    raw_paths = _collect_ui_target_app_paths(plist)
+    if not raw_paths:
+        raise HarnessError(f"{xctestrun.name} names no UITargetAppPath; cannot prove the UI test target app.")
+    expected = app_path.resolve()
+    resolved = [
+        Path(raw.replace("__TESTROOT__", str(xctestrun.parent))).resolve() for raw in raw_paths
+    ]
+    mismatched = [str(path) for path in resolved if path != expected]
+    if mismatched:
+        raise HarnessError(
+            f"{xctestrun.name} UI target app {mismatched} is not the simctl-verified app {expected}."
+        )
+    binary = app_path / "App"
+    if not binary.is_file():
+        raise HarnessError(f"App executable missing at {binary}.")
+    return {
+        "xctestrun": str(xctestrun),
+        "uiTargetAppPath": str(expected),
+        "appBinarySha256": sha256_file(binary),
+    }
+
+
 def _run_smoke_attempt(
     *,
     args: argparse.Namespace,
@@ -1624,7 +1790,7 @@ def _run_smoke_attempt(
     )
     run_simctl_with_retry(
         ["xcrun", "simctl", "bootstatus", udid, "-b"],
-        timeout=240,
+        timeout=BOOTSTATUS_TIMEOUT_SECONDS,
         retries=0,
         step_timings=step_timings,
         step_name="simctl_bootstatus",
@@ -1714,9 +1880,9 @@ def _run_smoke_attempt(
                 step_name="lifecycle_probe_screenshot",
             )
         if "App.then" in probe_log:
-            raise RuntimeError("Detected Capacitor App.then() Proxy trap in simulator probe PTY log.")
+            raise ApplicationAcceptanceError("Detected Capacitor App.then() Proxy trap in simulator probe PTY log.")
         if "Preferences.then" in probe_log:
-            raise RuntimeError("Detected Capacitor Preferences.then() Proxy trap in simulator probe PTY log.")
+            raise ApplicationAcceptanceError("Detected Capacitor Preferences.then() Proxy trap in simulator probe PTY log.")
         if not probe_observations["javascriptProbeMarkerObserved"]:
             raise RuntimeError(
                 "Probe-enabled JavaScript did not report execution within "
@@ -1742,7 +1908,7 @@ def _run_smoke_attempt(
         crashes = find_new_app_crashes(run_start_epoch)
         summary["newAppCrashReports"] = crashes
         if crashes:
-            raise RuntimeError(f"Detected new crash reports during lifecycle probe: {crashes}")
+            raise ApplicationAcceptanceError(f"Detected new crash reports during lifecycle probe: {crashes}")
         return
 
     # ------------------------------------------------------------------
@@ -1891,7 +2057,7 @@ def _run_smoke_attempt(
         crashes = find_new_app_crashes(run_start_epoch)
         summary["newAppCrashReports"] = crashes
         if crashes:
-            raise RuntimeError(f"Detected new crash reports during simctl-only run: {crashes}")
+            raise ApplicationAcceptanceError(f"Detected new crash reports during simctl-only run: {crashes}")
         return
 
     # Ensure pid2 is conclusively stopped before PTY capture so --console-pty launches a fresh process.
@@ -1937,7 +2103,7 @@ def _run_smoke_attempt(
         "webViewLoadedObserved": bool(re.search(r"WebView loaded", pty_log)),
     }
     if "Preferences.then" in pty_log:
-        raise RuntimeError("Detected Capacitor Preferences.then() Proxy trap in simulator PTY log.")
+        raise ApplicationAcceptanceError("Detected Capacitor Preferences.then() Proxy trap in simulator PTY log.")
     if pty_meta.get("reusedRunningProcess") or (
         pty_has_valid_numeric_pid and pty_launched_pid == pid2
     ):
@@ -1998,28 +2164,24 @@ def _run_smoke_attempt(
     # ------------------------------------------------------------------
     t2 = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     xcresult_path = evidence_dir / "AppUITests.xcresult"
+    ui_products = summary["uiTestProducts"]
+    # Reconfirm the app is byte-identical to the one the simctl phase verified.
+    if ui_products.get("appBinarySha256") != sha256_file(app_path / "App"):
+        raise HarnessError("App binary changed between the simctl phase and AppUITests.")
+    # No compile here: the run uses the exact .xctestrun verified before the simulator booted.
     xcode_test_cmd = [
         "xcodebuild",
-        "-project",
-        args.project,
-        "-scheme",
-        args.scheme,
-        "-configuration",
-        "Debug",
+        "test-without-building",
+        "-xctestrun",
+        ui_products["xctestrun"],
         "-destination",
         f"platform=iOS Simulator,id={udid}",
-        "-derivedDataPath",
-        args.derived_data,
         "-resultBundlePath",
         str(xcresult_path),
-        "CODE_SIGNING_ALLOWED=NO",
-        "CODE_SIGNING_REQUIRED=NO",
-        "CODE_SIGN_IDENTITY=",
-        "test",
     ]
     test_proc = run_cmd(
         xcode_test_cmd,
-        timeout=420,
+        timeout=XCUITEST_TIMEOUT_SECONDS,
         check=False,
         step_timings=step_timings,
         step_name="xcodebuild_xcuitest",
@@ -2028,19 +2190,28 @@ def _run_smoke_attempt(
     (evidence_dir / "03-xcuitest-stderr.log").write_text(test_proc.stderr, encoding="utf-8")
     capture_scoped_logs(udid, t2, evidence_dir / "03-xcuitest-sim-logs.txt")
 
+    xc_data: Any = None
     if xcresult_path.exists():
-        xc_summary = run_cmd(
-            ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(xcresult_path)],
-            timeout=30,
-            check=False,
-        )
-        if xc_summary.returncode == 0 and xc_summary.stdout.strip():
+        try:
+            xc_summary: subprocess.CompletedProcess[str] | None = run_cmd(
+                ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(xcresult_path)],
+                timeout=60,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            # Diagnostics only: a stalled xcresulttool must not mask the real XCUITest outcome.
+            print(f"::warning::xcresulttool summary unavailable: {exc}", file=sys.stderr, flush=True)
+            xc_summary = None
+        if xc_summary is not None and xc_summary.returncode == 0 and xc_summary.stdout.strip():
             (evidence_dir / "03-xcuitest-summary.json").write_text(
                 xc_summary.stdout, encoding="utf-8"
             )
             try:
                 xc_data = json.loads(xc_summary.stdout)
-                devices = xc_data.get("devicesAndConfigurations") or []
+            except json.JSONDecodeError:
+                xc_data = None
+            try:
+                devices = (xc_data or {}).get("devicesAndConfigurations") or []
                 if devices and isinstance(devices[0], dict):
                     dev_info = devices[0].get("device") or {}
                     if isinstance(dev_info, dict) and dev_info.get("architecture"):
@@ -2064,15 +2235,30 @@ def _run_smoke_attempt(
         )
 
     if test_proc.returncode != 0:
-        raise RuntimeError(
-            f"xcodebuild AppUITests failed with exit code {test_proc.returncode}. "
+        failures = extract_xcuitest_failures(
+            xc_data, (test_proc.stdout or "") + "\n" + (test_proc.stderr or "")
+        )
+        summary["xcuitestFailures"] = failures
+        for failure in failures:
+            print(f"::error title=AppUITests failure::{failure}", file=sys.stderr, flush=True)
+        detail = (
+            " Failures: " + " | ".join(failures)
+            if failures
+            else " No assertion text found in xcresult or xcodebuild output."
+        )
+        # Diagnostics above are kept whole; only all-assertion evidence classifies as application.
+        evidence = classify_xcuitest_failures(failures)
+        summary["xcuitestFailureEvidence"] = evidence
+        error_type = ApplicationAcceptanceError if evidence == "assertion" else RuntimeError
+        raise error_type(
+            f"xcodebuild AppUITests failed with exit code {test_proc.returncode}.{detail} "
             f"See {evidence_dir / '03-xcuitest-stdout.log'} and stderr."
         )
 
     crashes = find_new_app_crashes(run_start_epoch)
     summary["newAppCrashReports"] = crashes
     if crashes:
-        raise RuntimeError(f"Detected new crash reports during simulator run: {crashes}")
+        raise ApplicationAcceptanceError(f"Detected new crash reports during simulator run: {crashes}")
 
 
 def main() -> int:
@@ -2103,7 +2289,7 @@ def main() -> int:
     parser.add_argument(
         "--ready-timeout",
         type=float,
-        default=120.0,
+        default=DEFAULT_READY_TIMEOUT_SECONDS,
         help="Seconds to poll for simulator service readiness after bootstatus",
     )
     args = parser.parse_args()
@@ -2117,6 +2303,18 @@ def main() -> int:
 
     evidence_dir = Path(args.evidence_dir)
     evidence_dir.mkdir(parents=True, exist_ok=True)
+
+    ui_test_products: dict[str, Any] | None = None
+    if not args.lifecycle_probe_only and not args.simctl_only:
+        try:
+            ui_test_products = resolve_ui_test_products(Path(args.derived_data), app_path)
+        except HarnessError as exc:
+            write_summary_safe(
+                evidence_dir,
+                {"status": "failed", "failureClass": classify_failure(exc), "error": str(exc)},
+            )
+            print(f"::error title=iOS runtime harness failure::{exc}", file=sys.stderr, flush=True)
+            return 1
 
     step_timings: list[dict[str, Any]] = []
     host_arch = run_cmd(["uname", "-m"], timeout=10).stdout.strip()
@@ -2141,6 +2339,7 @@ def main() -> int:
         "runtimeProvisioned": os.environ.get("IOS_RUNTIME_PROVISIONED", "unknown"),
         "appBinaryArch": lipo_output,
         "bundleId": args.bundle_id,
+        "uiTestProducts": ui_test_products,
         "stepTimings": step_timings,
         "infrastructureRetries": [],
         "postconditionResolutions": [],
@@ -2195,8 +2394,15 @@ def main() -> int:
                     file=sys.stderr,
                     flush=True,
                 )
+                # Keep the first attempt's classification and evidence directory with the retry.
                 summary["infrastructureRetries"].append(
-                    {"attempt": attempt + 1, "udid": current_udid, "error": str(exc)}
+                    {
+                        "attempt": attempt + 1,
+                        "udid": current_udid,
+                        "failureClass": classify_failure(exc),
+                        "error": str(exc),
+                        "evidenceDir": attempt_evidence_dir.name,
+                    }
                 )
                 summary.setdefault("diagnosticCaptures", []).append(
                     collect_simulator_diagnostics(
@@ -2208,24 +2414,28 @@ def main() -> int:
                 continue
 
             summary["status"] = "failed"
+            # Infrastructure symptoms with new crash reports are not attributed to infrastructure.
+            summary["failureClass"] = "application" if crashes else classify_failure(exc)
             summary["error"] = str(exc)
             summary["newAppCrashReports"] = crashes
             summary.setdefault("diagnosticCaptures", []).append(
                 collect_simulator_diagnostics(current_udid, attempt_evidence_dir, "failure")
             )
             write_summary_safe(evidence_dir, summary)
-            print(f"::error::{exc}", file=sys.stderr, flush=True)
+            print(f"::error title=iOS runtime {summary['failureClass']} failure::{exc}", file=sys.stderr, flush=True)
             return 1
 
         except Exception as exc:
             summary["status"] = "failed"
+            crashes = find_new_app_crashes(run_start_epoch)
+            summary["failureClass"] = "application" if crashes else classify_failure(exc)
             summary["error"] = str(exc)
-            summary["newAppCrashReports"] = find_new_app_crashes(run_start_epoch)
+            summary["newAppCrashReports"] = crashes
             summary.setdefault("diagnosticCaptures", []).append(
                 collect_simulator_diagnostics(current_udid, attempt_evidence_dir, "failure")
             )
             write_summary_safe(evidence_dir, summary)
-            print(f"::error::{exc}", file=sys.stderr, flush=True)
+            print(f"::error title=iOS runtime {summary['failureClass']} failure::{exc}", file=sys.stderr, flush=True)
             return 1
 
         finally:

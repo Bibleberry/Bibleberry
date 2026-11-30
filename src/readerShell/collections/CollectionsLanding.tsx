@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from 'react'
 import { EarnedScriptureCardViewer } from '../../components/cards/EarnedScriptureCardViewer.tsx'
 import { EarnedCardThumbnail } from '../../components/notebook/EarnedCardThumbnail.tsx'
 import { projectValidatedEarnedAwards, type NotebookEarnedCardItem } from '../../components/notebook/fieldNotebookModel.ts'
+import { SaveScriptureControl } from '../../components/scriptureCapture/SaveScriptureControl.tsx'
 import { defaultGuestParticipationStore } from '../../participation/defaultGuestStore.ts'
 import { selectNewDiscoveryAwardIds } from '../../participation/model.ts'
 import { useReaderParticipation } from '../../participation/useReaderParticipation.ts'
@@ -82,6 +83,13 @@ export function CollectionsLanding({
           earnedOn={activeCard.earnedOn}
           kind={activeCard.kind}
           returnFocusRef={triggerRef}
+          renderScriptureCapture={scripture => (
+            <SaveScriptureControl
+              reference={scripture.reference}
+              translation={scripture.translation}
+              store={store}
+            />
+          )}
           onClose={() => setActiveAwardId(null)}
         />
       )}

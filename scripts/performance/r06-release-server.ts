@@ -206,7 +206,11 @@ export async function startR06ReleaseServer(outDir: string): Promise<StartedR06R
       }
 
       const targetPath = pathname === '/' ? '/index.html' : pathname;
-      const asset = files.get(targetPath);
+      // Match the canonical Worker asset fallback for direct document navigation.
+      // Missing scripts and styles still fail, so they cannot be mistaken for HTML.
+      const asset = files.get(targetPath) ?? (req.headers['sec-fetch-mode'] === 'navigate'
+        ? files.get('/index.html')
+        : undefined);
       if (!asset) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('Not Found');

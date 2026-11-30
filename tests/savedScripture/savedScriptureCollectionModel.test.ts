@@ -3,10 +3,14 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
 import {
+  buildSavedScriptureBookCountLabel,
   buildSavedScriptureCountLabel,
+  CANONICAL_BIBLE_BOOKS,
   filterSavedScriptures,
+  groupSavedScripturesByBook,
   projectSavedScriptureCollection,
   projectSavedScripturesFromCandidates,
+  resolveSavedScriptureBook,
 } from '../../src/components/savedScripture/savedScriptureCollectionModel.ts'
 import { createRecordEarnedAwardsCommand } from '../../src/participation/awards.ts'
 import { createWebGuestParticipationStore } from '../../src/participation/defaultGuestStore.ts'
@@ -286,6 +290,105 @@ test('durable guest store removal via setScriptureSaved preserves unrelated data
 
   storeA.dispose()
   storeB.dispose()
+})
+
+test('resolves all 66 canonical Bible books in canonical order and groups actual saved records without dropping non-canonical labels', () => {
+  assert.equal(CANONICAL_BIBLE_BOOKS.length, 66)
+  assert.equal(CANONICAL_BIBLE_BOOKS[0].name, 'Genesis')
+  assert.equal(CANONICAL_BIBLE_BOOKS[0].order, 1)
+  assert.equal(CANONICAL_BIBLE_BOOKS[38].name, 'Malachi')
+  assert.equal(CANONICAL_BIBLE_BOOKS[39].name, 'Matthew')
+  assert.equal(CANONICAL_BIBLE_BOOKS[65].name, 'Revelation')
+  assert.equal(CANONICAL_BIBLE_BOOKS[65].order, 66)
+
+  for (const book of CANONICAL_BIBLE_BOOKS) {
+    const resolved = resolveSavedScriptureBook(`${book.name} 1:1`)
+    assert.equal(resolved.bookKey, book.id, `Expected canonical key for ${book.name}`)
+    assert.equal(resolved.bookName, book.name, `Expected canonical display name for ${book.name}`)
+    assert.equal(resolved.canonicalOrder, book.order, `Expected canonical order for ${book.name}`)
+  }
+
+  // Abbreviations, singular/plural, ordinal/Roman prefixes, single-chapter books, and multi-passage citations
+  assert.deepEqual(resolveSavedScriptureBook('Ps. 23:1'), {
+    bookKey: 'psalms',
+    bookName: 'Psalms',
+    canonicalOrder: 19,
+  })
+  assert.deepEqual(resolveSavedScriptureBook('Psalm 119:105'), {
+    bookKey: 'psalms',
+    bookName: 'Psalms',
+    canonicalOrder: 19,
+  })
+  assert.deepEqual(resolveSavedScriptureBook('Song of Songs 2:1'), {
+    bookKey: 'song of solomon',
+    bookName: 'Song of Solomon',
+    canonicalOrder: 22,
+  })
+  assert.deepEqual(resolveSavedScriptureBook('1st Thess 5:16–18'), {
+    bookKey: '1 thessalonians',
+    bookName: '1 Thessalonians',
+    canonicalOrder: 52,
+  })
+  assert.deepEqual(resolveSavedScriptureBook('I John 4:8'), {
+    bookKey: '1 john',
+    bookName: '1 John',
+    canonicalOrder: 62,
+  })
+  assert.deepEqual(resolveSavedScriptureBook('John 3:16'), {
+    bookKey: 'john',
+    bookName: 'John',
+    canonicalOrder: 43,
+  })
+  assert.deepEqual(resolveSavedScriptureBook('Jude 24'), {
+    bookKey: 'jude',
+    bookName: 'Jude',
+    canonicalOrder: 65,
+  })
+  assert.deepEqual(resolveSavedScriptureBook('1 Chronicles 16:8–36; Psalm 105:1–15'), {
+    bookKey: '1 chronicles',
+    bookName: '1 Chronicles',
+    canonicalOrder: 13,
+  })
+  assert.deepEqual(resolveSavedScriptureBook('Éxodo 14:14'), {
+    bookKey: 'other:éxodo',
+    bookName: 'Éxodo',
+    canonicalOrder: null,
+  })
+
+  // Grouping uses actual saved records only, orders books canonically (non-canonical after 66),
+  // and keeps items inside each book in recent-first order.
+  assert.deepEqual(groupSavedScripturesByBook([]), [])
+  assert.equal(buildSavedScriptureBookCountLabel(0), '0 Bible books')
+  assert.equal(buildSavedScriptureBookCountLabel(1), '1 Bible book')
+  assert.equal(buildSavedScriptureBookCountLabel(4), '4 Bible books')
+
+  const projected = projectSavedScripturesFromCandidates([
+    { reference: 'Éxodo 14:14', translation: 'RVR1960', savedOn: '2026-11-12' },
+    { reference: 'Romans 8:28', translation: 'WEBP', savedOn: '2026-11-11' },
+    { reference: 'Psalm 23:1', translation: 'WEBP', savedOn: '2026-11-05' },
+    { reference: 'Psalms 119:105', translation: 'NIV', savedOn: '2026-11-10' },
+    { reference: '1 John 4:8', translation: 'WEBP', savedOn: '2026-11-09' },
+    { reference: 'John 3:16', translation: 'WEBP', savedOn: '2026-11-08' },
+    { reference: 'Song of Songs 2:1', translation: null, savedOn: '2026-11-07' },
+  ])
+
+  const groups = groupSavedScripturesByBook(projected)
+  assert.deepEqual(
+    groups.map(group => [group.bookName, group.count]),
+    [
+      ['Psalms', 2],
+      ['Song of Solomon', 1],
+      ['John', 1],
+      ['Romans', 1],
+      ['1 John', 1],
+      ['Éxodo', 1],
+    ],
+  )
+  // Within Psalms, newer save (2026-11-10) appears before older save (2026-11-05)
+  assert.deepEqual(
+    groups[0].items.map(item => item.reference),
+    ['Psalms 119:105', 'Psalm 23:1'],
+  )
 })
 
 test('Saved Scripture component boundary avoids Sanity/gateway/notebook/navigation coupling and deep-link synthesis', () => {
