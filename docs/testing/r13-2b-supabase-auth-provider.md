@@ -13,8 +13,8 @@
 | `signIn({ method: 'emailOtp', email })` | `POST /auth/v1/otp` `{ email, create_user }` | Normalizes the email (trim, lowercase), validates it locally, then issues a random 128-bit challenge ID bound to that email |
 | `verifyEmailOtp({ challengeId, code })` | `POST /auth/v1/verify` `{ type: 'email', email, token }`, then `GET /auth/v1/user` | The email comes from the bound challenge and is never taken from the caller |
 | `restoreSession()` | `GET /auth/v1/user` with the stored token. If the token is rejected or near expiry, it refreshes | Never promotes a stored record without GoTrue confirming it |
-| `recoverSession()` | `POST /auth/v1/token?grant_type=refresh_token`, then `GET /auth/v1/user` | Always an explicit refresh |
-| `signOut()` | `POST /auth/v1/logout?scope=local` with the user Bearer token | Clears local state first and unconditionally |
+| `recoverSession()` | `POST /auth/v1/token?grant_type=refresh_token`, then `GET /auth/v1/user` | Requests refresh. A concurrent rotation of the same installation can satisfy recovery after server re-verification |
+| `signOut()` | `POST /auth/v1/logout?scope=local` with the user Bearer token | Conditionally clears the observed installation before attempting remote logout |
 | `signIn({ method: 'google' \| 'apple' })` | none | `unauthorized` / `unsupportedMethod`. Nothing pretends to be authenticated |
 
 Every request sends only the publishable key as `apikey`. `Authorization: Bearer` carries only a *user* access token, and only on `/user` and `/logout`. Requests use `redirect: 'error'`, `credentials: 'omit'` and `cache: 'no-store'`, and each has a timeout (default 15 s).
@@ -28,21 +28,9 @@ Every request sends only the publishable key as `apikey`. `Authorization: Bearer
    - a legacy JWT project key with a JSON header and `role` exactly `anon`.
 
    Everything else is refused, including arbitrary strings, malformed JWTs, missing roles, `authenticated`, `service_role` and `sb_secret_…` keys. It also refuses non-HTTPS non-loopback URLs and URLs that contain credentials or query parameters. This is a format check on the configured key only; the adapter never decodes user tokens for identity.
-4. **Injected persistence only.** The `AuthTokenStore` (`load/save/clear`) is required, and there is no browser-storage default. `createInMemoryAuthTokenStore()` keeps the session in memory only and must be chosen explicitly. Stored records are versioned and validated as untrusted input; malformed records are cleared.
-5. **Fail closed:**
-   - **Discards the session (store cleared):** a rejected refresh token (expired, revoked or reused), a mismatched verified identity, or a malformed stored record.
-   - **Stays signed out but keeps the stored session for a retry:** network errors, timeouts, 5xx responses, rate limiting and malformed GoTrue responses.
-   - **Discards and revokes newly minted tokens (best effort):**
-     - an abort after GoTrue issues tokens
-     - a `signOut` that races a late verify, `/user` or refresh completion
-     - a store that cannot save
-     - an identity mismatch
-   - **Reported as failure:** a store that cannot be read or cleared.
-6. **Refresh-token rotation safety.** Refresh is single-flight per refresh token. It is *not* cancelled by the caller's signal, because abandoning it could strand a consumed rotating token. The caller still gets `aborted` immediately, and the rotated tokens are saved unless a sign-out happened meanwhile.
-
-   After GoTrue rotates the tokens, the `/user` identity check can still fail. Nothing is promoted in that case, and what happens next depends on the failure:
-   - **Transient failure** (network, timeout, 429 or 5xx): the rotated pair replaces the consumed pair in the store, under the account that was *already verified*. The caller gets a retryable error. Every later promotion re-checks `/user` against that account first, so the session stays recoverable and an account switch is refused.
-   - **Conclusive failure** (rejected token, malformed user) or a store that can't save: the session is terminal. The store is cleared, the rotated tokens are revoked best-effort, and the result is `expired` or a non-retryable error.
+4. **Injected persistence only.** The store provides a coherent snapshot, atomic `compareAndSet` and shared refresh exclusion. Callers explicitly choose `createInMemoryAuthTokenStore()` for an ephemeral session. See [Frosted Glass](#7-frosted-glass-shared-store-fencing) for the current store contract.
+5. **Fail closed.** A rejected refresh token, mismatched verified identity or malformed saved record triggers conditional clearing. Network errors, timeouts, 5xx, rate limits and malformed token responses leave the current pair available for recovery. Storage failures surface a redacted error. An OTP verification that minted a fresh session can revoke its own discarded issuance best-effort. Refresh failure and supersession rely on local discard because rotated bearers can share remote revocation scope.
+6. **Refresh-token rotation.** Providers sharing a slot serialize refresh attempts and re-read the store before sending a token. A caller can stop waiting for an exchange already in progress. After a transient `/user` failure, the rotated pair can replace the consumed pair only under the previous account binding and matching revision. Later promotion requires a fresh `/user` check. Conclusive verification failures and failed rotation writes attempt to clear only the affected revision and return without promoting identity.
 7. **No silent cross-account switch.** Restore and recover require the GoTrue identity to equal the stored account. The controller's existing `alreadyAuthenticated` guard is unchanged.
 8. **Redaction.** Results and log lines are fixed strings. A test asserts that no access token, refresh token, code, email, project key or account ID appears in any non-session result or log line. The only place the token appears is `VerifiedAuthSession.token`, because the transport needs it.
 9. **Guest-first.** The provider never touches guest storage. Guest data is cleared only by the accepted coordinator after a durable receipt. Integration tests show that guest data is preserved after a wrong code, unsupported Google sign-in and a revoked restore.
@@ -102,3 +90,23 @@ The runner checks GoTrue's effective SMTP destination, OTP length and expiry and
 Kong reads the static templates from bind mounts. If a restrictive checkout umask gives them mode `0600`, make the two HTML files readable by the Kong container user before starting the stack. GoTrue falls back to its default link email when the template fetch is denied, and the OTP suite detects that fallback.
 
 On a managed Docker host with an injected HTTP proxy, the GoTrue image's BusyBox `wget` health probe can send its container-local request through the proxy. The acceptance run used `wget -Y off` for that exact `127.0.0.1:9999/health` probe and kept Docker's health gate enabled. It also used the runner's `SB1_IMAGE_REGISTRY=ghcr.io` setting and let GoTrue reach Kong's template endpoint on the private Docker network.
+
+
+## 7. Frosted Glass shared store fencing
+
+[Frosted Glass #467](https://github.com/Bibleberry/Bibleberry/issues/467) adds a provider-neutral ownership contract for a single injected session slot. The token record remains version 1. The store controls the separate opaque revision and installation owner.
+
+| Operation | Contract |
+| --- | --- |
+| `load` | Reads one coherent snapshot, including the revision of an empty slot. An adapter must prevent callers from modifying a snapshot's backing record. |
+| `compareAndSet` | Compares the expected revision and applies the entire update atomically across all clients of that slot. An install assigns a fresh owner. A rotation preserves that owner. Clearing removes the owner and still advances the revision. Revisions can never recur, including after restart, clear or reinstall. |
+| Conflict and storage failure | A conflict returns `null` and writes nothing. A rejection also commits nothing. An adapter that might lose the acknowledgement of a successful write must resolve the outcome internally before reporting failure. Reads, writes and refresh-lock failures surface redacted results. |
+| `withRefreshLock` | Serializes refresh for all adapters pointing to the slot, from the pre-request re-read through verification and settlement. Ordinary snapshot reads and CAS remain available while a refresh is waiting on GoTrue. |
+
+After supersession, restore or recovery may adopt a newer pair only under the same installation and account binding. The provider checks its own bearer with `GET /auth/v1/user` and re-reads the revision before promotion. Clear, reinstall and account switch end the original operation's authority. Explicit sign-out follows rotations of its observed installation, clears it locally and sends `scope=local` only for the record it removed. If a fresh installation wins the race, sign-out leaves it in place and sends no revocation for it.
+
+GoTrue creates an independent session on a successful email OTP sign-in. The provider relies on that issuance boundary for best-effort cleanup of abandoned OTPs. Rotations can share one GoTrue session, so the provider sends no compensating remote logout for a failed or discarded refresh. It does not decode JWT claims to establish revocation authority. A local owner is only a fencing value. A fresh installation must originate from fresh OTP issuance through the provider. Restart restoration reads the existing installation in place. See [Supabase session behavior](https://supabase.com/docs/guides/auth/sessions) and [local sign-out scope](https://supabase.com/docs/guides/auth/signout).
+
+At accepted base `60c07459078ad9d78e385477fdc3c1a627e9c0a5`, four deferred synthetic checks failed before the source changed. They covered stale refresh success, terminal refresh after replacement, delayed write after logout and sign-in, and delayed terminal cleanup during a fresh sign-in. The focused regression suite also covers delayed commit acknowledgement, same-account reinstall, separate devices, shared-slot winner re-verification, transient rotation holds and a lost response followed by a modeled direct-parent retry. All use deterministic gates or synthetic I/O.
+
+The guarded disposable runner stopped at preflight because Docker was unavailable. The direct-parent/reuse exceptions, actual terminal GoTrue behavior and remote revocation during rotation or across devices remain unverified on the pinned stack for this assignment. The in-memory store proves coordination within a shared JavaScript realm. A future persistent adapter must provide its own cross-context atomicity, refresh exclusion and durable revision lifecycle.

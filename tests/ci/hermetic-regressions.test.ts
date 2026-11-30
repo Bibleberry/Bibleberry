@@ -15,6 +15,7 @@ const reviewedTests = [
   'tests/accountVerification/runOnce.test.ts',
   'tests/accountVerification/runtimeBoundary.test.ts',
   'tests/accountVerification/runtimeConfig.test.ts',
+  'tests/accountVerification/trustedScreenOrder.test.ts',
   'tests/accountVerification/verifierOrchestration.test.ts',
   'tests/deepLinkIngress/authorizer.test.ts',
   'tests/deepLinkIngress/controller.test.ts',
