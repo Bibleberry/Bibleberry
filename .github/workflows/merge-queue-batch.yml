@@ -161,6 +161,20 @@ jobs:
 
   advance-or-stop:
     name: Advance or reconcile active batch on PR/CI completion
+    # Patient Quill #448 admission prefilter (scheduling optimization ONLY; never authorization
+    # or verification evidence). The final `!(...)` clause skips, before any runner, credential
+    # or writer-queue slot is used, only wakeups that handleChecksCompleted /
+    # handlePullRequestSynchronize would ignore for the same state:
+    #   - workflow_run whose head_sha is not the active candidate SHA while a v2 batch is
+    #     `awaiting_checks` on a recorded non-empty activeHeadSha;
+    #   - pull_request_target synchronize for a PR other than the recorded numeric
+    #     activePrNumber while a v2 batch is `awaiting_checks`.
+    # Every other event is admitted, including PR closed, missing head_sha, every other status,
+    # legacy v1 and any state the exact JSON.stringify fragments cannot prove. Only contains()
+    # and format() are used, so no state value can make this expression error. A stale `vars`
+    # snapshot can at worst defer a wakeup to reconcile-watchdog, which keeps its own unfiltered
+    # gate. Tests in tests/ci/merge-queue-batch.test.ts check that every skip is one the runtime
+    # handler also ignores.
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'pull_request_target' || github.event_name == 'workflow_run') &&
@@ -169,7 +183,21 @@ jobs:
        contains(vars.MERGE_QUEUE_BATCH_STATE, '"status":"updating"') ||
        contains(vars.MERGE_QUEUE_BATCH_STATE, '"status":"awaiting_checks"') ||
        contains(vars.MERGE_QUEUE_BATCH_STATE, '"status":"merging"') ||
-       contains(vars.MERGE_QUEUE_BATCH_STATE, '"status":"enqueuing"'))
+       contains(vars.MERGE_QUEUE_BATCH_STATE, '"status":"enqueuing"')) &&
+      !(contains(vars.MERGE_QUEUE_BATCH_STATE, '"version":2,') &&
+        contains(vars.MERGE_QUEUE_BATCH_STATE, '"status":"awaiting_checks"') &&
+        ((github.event_name == 'workflow_run' &&
+          github.event.workflow_run.head_sha != '' &&
+          contains(vars.MERGE_QUEUE_BATCH_STATE, '"activeHeadSha":"') &&
+          !contains(vars.MERGE_QUEUE_BATCH_STATE, '"activeHeadSha":""') &&
+          !contains(vars.MERGE_QUEUE_BATCH_STATE, format('"activeHeadSha":"{0}"', github.event.workflow_run.head_sha))) ||
+         (github.event_name == 'pull_request_target' &&
+          github.event.action == 'synchronize' &&
+          github.event.pull_request.number > 0 &&
+          contains(vars.MERGE_QUEUE_BATCH_STATE, '"activePrNumber":') &&
+          !contains(vars.MERGE_QUEUE_BATCH_STATE, '"activePrNumber":null') &&
+          !contains(vars.MERGE_QUEUE_BATCH_STATE, format('"activePrNumber":{0},', github.event.pull_request.number)) &&
+          !contains(vars.MERGE_QUEUE_BATCH_STATE, format('"activePrNumber":{0}}}', github.event.pull_request.number)))))
     concurrency:
       # Single-writer FIFO serialization across all state-mutating jobs (queue: max, up to 100 pending); 15m watchdog recovers lost events.
       group: merge-queue-batch-writer
