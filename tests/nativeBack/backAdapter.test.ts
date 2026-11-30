@@ -2,12 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { attachR06NativeBack, decideR06NativeBack, type R06BackFrame } from '../../src/native/backAdapter.ts'
 import { applyNavigationAction, createBrowserNavigation, restoreBrowserLocation } from '../../src/readerShell/navigation/navigationBrowser.ts'
+import type { NavigationRouteOptions } from '../../src/readerShell/navigation/navigationHash.ts'
 import type { NavigationAction } from '../../src/readerShell/navigation/navigationModel.ts'
 
-const options = {
+const options: NavigationRouteOptions = {
   currentYearMonth: '2026-11',
   monthScreenEnabled: true,
   releasedChallengeRouteEnabled: true,
+  fieldNotebookEnabled: true,
+  savedScriptureEnabled: true,
 }
 const root = (): R06BackFrame => {
   const restored = restoreBrowserLocation(createBrowserNavigation('session'), { hash: '' }, options)
