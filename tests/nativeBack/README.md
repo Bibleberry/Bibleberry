@@ -31,7 +31,7 @@ decision.
 
 ```sh
 node --experimental-strip-types --test tests/nativeBack/*.test.ts
-npx playwright test --config tests/nativeBack/playwright.config.ts
+npx playwright test --config tests/nativeBack/playwright.local.config.ts
 ```
 
 The browser suite renders `R06ReaderShell` with its actual navigation hook,
