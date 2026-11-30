@@ -4,7 +4,11 @@ import { attachR06NativeBack, decideR06NativeBack, type R06BackFrame } from '../
 import { applyNavigationAction, createBrowserNavigation, restoreBrowserLocation } from '../../src/readerShell/navigation/navigationBrowser.ts'
 import type { NavigationAction } from '../../src/readerShell/navigation/navigationModel.ts'
 
-const options = { currentYearMonth: '2026-11' }
+const options = {
+  currentYearMonth: '2026-11',
+  monthScreenEnabled: true,
+  releasedChallengeRouteEnabled: true,
+}
 const root = (): R06BackFrame => {
   const restored = restoreBrowserLocation(createBrowserNavigation('session'), { hash: '' }, options)
   assert.equal(restored.status, 'ready')

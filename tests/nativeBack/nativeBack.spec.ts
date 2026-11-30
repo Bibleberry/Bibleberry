@@ -1,6 +1,5 @@
-import type { Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { createServer, type ViteDevServer } from 'vite'
-import { expect, test } from '../smoke/helpers/frameSafeTest.ts'
 import {
   buildReaderProfileStorageValue,
   currentThematicAwardId,
@@ -52,6 +51,7 @@ test.beforeEach(async ({ page }) => {
 
 async function open(page: Page, { firstUse = false, web = false } = {}) {
   await page.addInitScript(({ key, value, web }) => {
+    if (window !== window.top || !/^https?:$/.test(location.protocol)) return
     if (value && !localStorage.getItem(key)) localStorage.setItem(key, value)
     if (web) window.amberBack = { platform: 'web' }
   }, { key: readerProfileKey, value: firstUse ? null : buildReaderProfileStorageValue(), web })
@@ -68,7 +68,7 @@ async function press(page: Page, count = 1) {
 }
 
 async function traversals(page: Page) {
-  return page.evaluate(() => window.amberBack!.traversals)
+  return page.evaluate(() => window.amberBack!.traversals ?? 0)
 }
 
 async function selectTab(page: Page, name: string) {
