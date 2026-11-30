@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { evaluateScope } from '../../scripts/ci/check-scope.mjs'
-import { READER_CHILD_JOBS, evaluateReaderAggregate } from '../../scripts/ci/reader-aggregate.mjs'
+import { READER_CHILD_JOBS, READER_CHILD_TARGETS, evaluateReaderAggregate } from '../../scripts/ci/reader-aggregate.mjs'
 import { collectTestKeys, verifyPartition } from '../../scripts/ci/verify-playwright-shards.mjs'
 
 /**
@@ -34,12 +34,13 @@ function steps(block: string): string[] {
 
 type Child = { result: string; outputs: Record<string, string> }
 
-function needsWith(overrides: Record<string, Partial<Child> | undefined> = {}, shouldRun = 'true') {
+function needsWith(overrides: Record<string, Partial<Child> | undefined> = {}, shouldRun = 'true', coreShouldRun = shouldRun) {
   const needs: Record<string, Child> = {}
   for (const job of READER_CHILD_JOBS) {
+    const childShouldRun = READER_CHILD_TARGETS[job] === 'reader-core' ? coreShouldRun : shouldRun
     needs[job] = {
       result: 'success',
-      outputs: { should_run: shouldRun, sha: SHA, verified: shouldRun === 'true' ? 'true' : '' },
+      outputs: { should_run: childShouldRun, sha: SHA, verified: childShouldRun === 'true' ? 'true' : '' },
     }
     if (job in overrides) {
       const override = overrides[job]
@@ -50,8 +51,13 @@ function needsWith(overrides: Record<string, Partial<Child> | undefined> = {}, s
   return needs
 }
 
-const decide = (needs: unknown, scopeShouldRun: unknown = true, headSha: unknown = SHA) =>
-  evaluateReaderAggregate({ needs, scopeShouldRun: scopeShouldRun as boolean, headSha: headSha as string })
+const decide = (needs: unknown, scopeShouldRun: unknown = true, headSha: unknown = SHA, coreScopeShouldRun: unknown = scopeShouldRun) =>
+  evaluateReaderAggregate({
+    needs,
+    scopeShouldRun: scopeShouldRun as boolean,
+    coreScopeShouldRun: coreScopeShouldRun as boolean,
+    headSha: headSha as string,
+  })
 
 test('aggregate passes when every applicable child executed and verified the same commit', () => {
   const decision = decide(needsWith())
@@ -65,6 +71,44 @@ test('aggregate reports a verified scope skip as skipped, never as executed cove
   const decision = decide(needsWith({}, 'false'), false)
   assert.equal(decision.ok, true)
   assert.equal(decision.mode, 'skipped')
+})
+
+test('every reviewed child declares its scope target; only reader-core uses reader-core', () => {
+  assert.deepEqual(Object.keys(READER_CHILD_TARGETS), READER_CHILD_JOBS)
+  assert.deepEqual(
+    READER_CHILD_JOBS.filter(job => READER_CHILD_TARGETS[job as keyof typeof READER_CHILD_TARGETS] === 'reader-core'),
+    ['reader-core'],
+  )
+})
+
+test('aggregate reports reader-core execution with skipped browser lanes as core-only', () => {
+  const decision = decide(needsWith({}, 'false', 'true'), false, SHA, true)
+  assert.deepEqual(decision.errors, [])
+  assert.equal(decision.ok, true)
+  assert.equal(decision.mode, 'core-only')
+})
+
+test('aggregate fails when reader-core skipped although reader-core applies, or the scopes are inverted', () => {
+  // CI-policy-only change: reader-core must execute; a reader-core skip is not acceptable.
+  const coreSkipped = decide(needsWith({}, 'false', 'false'), false, SHA, true)
+  assert.equal(coreSkipped.ok, false)
+  assert.match(coreSkipped.errors.join('\n'), /reader-core: scope decision should_run=false disagrees/)
+
+  // A browser lane that runs when only reader-core applies disagrees too.
+  const laneRan = decide(needsWith({ 'reader-smoke': { outputs: { should_run: 'true', verified: 'true' } } }, 'false', 'true'), false, SHA, true)
+  assert.equal(laneRan.ok, false)
+  assert.match(laneRan.errors.join('\n'), /reader-smoke: scope decision should_run=true disagrees/)
+
+  // reader ⊆ reader-core: reader applying without reader-core is a classifier defect.
+  const inverted = decide(needsWith({}, 'true', 'false'), true, SHA, false)
+  assert.equal(inverted.ok, false)
+  assert.match(inverted.errors.join('\n'), /Classifier is inconsistent/)
+
+  for (const core of [null, undefined, 'true']) {
+    const missing = evaluateReaderAggregate({ needs: needsWith(), scopeShouldRun: true, coreScopeShouldRun: core as boolean, headSha: SHA })
+    assert.equal(missing.ok, false, `reader-core scope ${JSON.stringify(core)} must fail`)
+    assert.match(missing.errors.join('\n'), /Aggregate reader-core scope decision is missing or invalid/)
+  }
 })
 
 test('aggregate fails on any failed, cancelled or job-level skipped child', () => {
@@ -103,7 +147,7 @@ test('aggregate fails on missing, invalid or disagreeing scope decisions', () =>
   assert.equal(skippedButApplicable.ok, false)
 
   for (const scope of [null, undefined, 'true']) {
-    const decision = evaluateReaderAggregate({ needs: needsWith(), scopeShouldRun: scope as boolean, headSha: SHA })
+    const decision = evaluateReaderAggregate({ needs: needsWith(), scopeShouldRun: scope as boolean, coreScopeShouldRun: true, headSha: SHA })
     assert.equal(decision.ok, false, `aggregate scope ${JSON.stringify(scope)} must fail`)
     assert.match(decision.errors.join('\n'), /Aggregate scope decision is missing or invalid/)
   }
@@ -159,6 +203,7 @@ test('aggregate CLI exits 0 only for valid results and writes a step summary', (
   const pass = runAggregate({
     READER_NEEDS_JSON: JSON.stringify(needsWith()),
     READER_SCOPE_SHOULD_RUN: 'true',
+    READER_CORE_SCOPE_SHOULD_RUN: 'true',
     READER_HEAD_SHA: SHA,
   })
   assert.equal(pass.status, 0, pass.stdout)
@@ -168,25 +213,39 @@ test('aggregate CLI exits 0 only for valid results and writes a step summary', (
   const skip = runAggregate({
     READER_NEEDS_JSON: JSON.stringify(needsWith({}, 'false')),
     READER_SCOPE_SHOULD_RUN: 'false',
+    READER_CORE_SCOPE_SHOULD_RUN: 'false',
     READER_HEAD_SHA: SHA,
   })
   assert.equal(skip.status, 0, skip.stdout)
   assert.match(skip.summary, /skipped by change scope \(no executed coverage\)/)
 
+  const coreOnly = runAggregate({
+    READER_NEEDS_JSON: JSON.stringify(needsWith({}, 'false', 'true')),
+    READER_SCOPE_SHOULD_RUN: 'false',
+    READER_CORE_SCOPE_SHOULD_RUN: 'true',
+    READER_HEAD_SHA: SHA,
+  })
+  assert.equal(coreOnly.status, 0, coreOnly.stdout)
+  assert.match(coreOnly.summary, /Reader core executed .*browser lanes skipped by change scope/)
+  assert.match(coreOnly.output, /^mode=core-only$/m)
+
   const failed = runAggregate({
     READER_NEEDS_JSON: JSON.stringify(needsWith({ 'reader-core': { result: 'failure' } })),
     READER_SCOPE_SHOULD_RUN: 'true',
+    READER_CORE_SCOPE_SHOULD_RUN: 'true',
     READER_HEAD_SHA: SHA,
   })
   assert.equal(failed.status, 1)
   assert.match(failed.summary, /Reader verification failed/)
   assert.match(failed.output, /^mode=failed$/m)
 
+  const scopes = { READER_SCOPE_SHOULD_RUN: 'true', READER_CORE_SCOPE_SHOULD_RUN: 'true' }
   for (const env of [
-    { READER_NEEDS_JSON: '{not json', READER_SCOPE_SHOULD_RUN: 'true', READER_HEAD_SHA: SHA },
-    { READER_SCOPE_SHOULD_RUN: 'true', READER_HEAD_SHA: SHA },
-    { READER_NEEDS_JSON: JSON.stringify(needsWith()), READER_HEAD_SHA: SHA },
-    { READER_NEEDS_JSON: JSON.stringify(needsWith()), READER_SCOPE_SHOULD_RUN: 'true' },
+    { READER_NEEDS_JSON: '{not json', ...scopes, READER_HEAD_SHA: SHA },
+    { ...scopes, READER_HEAD_SHA: SHA },
+    { READER_NEEDS_JSON: JSON.stringify(needsWith()), READER_CORE_SCOPE_SHOULD_RUN: 'true', READER_HEAD_SHA: SHA },
+    { READER_NEEDS_JSON: JSON.stringify(needsWith()), READER_SCOPE_SHOULD_RUN: 'true', READER_HEAD_SHA: SHA },
+    { READER_NEEDS_JSON: JSON.stringify(needsWith()), ...scopes },
   ]) {
     assert.equal(runAggregate(env).status, 1, `Expected failure for ${Object.keys(env).join(',')}`)
   }
@@ -210,10 +269,20 @@ test('Build reader application aggregates exactly the reviewed child jobs with a
   assert.doesNotMatch(verify, /^ {8}if:/m, 'Aggregate verification must run for every scope decision')
   assert.match(verify, /READER_NEEDS_JSON: \$\{\{ toJSON\(needs\) \}\}/)
   assert.match(verify, /READER_SCOPE_SHOULD_RUN: \$\{\{ steps\.scope\.outputs\.should_run \}\}/)
+  assert.match(verify, /READER_CORE_SCOPE_SHOULD_RUN: \$\{\{ steps\.core_scope\.outputs\.should_run \}\}/)
   assert.match(verify, /set -euo pipefail/)
   assert.match(verify, /test "\$head_sha" = "\$GITHUB_SHA"/)
   assert.match(verify, /READER_HEAD_SHA="\$head_sha" node scripts\/ci\/reader-aggregate\.mjs/)
   assert.match(aggregate, /node scripts\/ci\/check-scope\.mjs --target reader\r?$/m)
+  assert.match(aggregate, /^ {8}id: core_scope\r?\n {8}run: node scripts\/ci\/check-scope\.mjs --target reader-core\r?$/m)
+  for (const jobId of READER_CHILD_JOBS) {
+    const target = READER_CHILD_TARGETS[jobId as keyof typeof READER_CHILD_TARGETS]
+    assert.match(
+      jobBlock(workflow, jobId),
+      new RegExp(`^ {8}run: node scripts/ci/check-scope\\.mjs --target ${target}\\r?$`, 'm'),
+      `${jobId} must evaluate the ${target} target`,
+    )
+  }
   assert.match(aggregate, /^ {10}fetch-depth: 0\r?$/m, 'Aggregate scope needs full history like the children')
 })
 
@@ -314,7 +383,11 @@ test('the real R06 reader-shell suite partitions exactly into two non-empty shar
 })
 
 test('aggregate and shard scripts are CI logic that always triggers full reader verification', () => {
-  for (const file of ['scripts/ci/reader-aggregate.mjs', 'scripts/ci/verify-playwright-shards.mjs', 'tests/ci/reader-aggregate.test.ts']) {
+  for (const file of ['scripts/ci/reader-aggregate.mjs', 'scripts/ci/verify-playwright-shards.mjs']) {
     assert.equal(evaluateScope('reader', [file], 'pull_request').shouldRun, true, file)
+    assert.equal(evaluateScope('reader-core', [file], 'pull_request').shouldRun, true, file)
   }
+  // A CI policy test edit runs the CI policy tests (reader-core), not the browser lanes.
+  assert.equal(evaluateScope('reader-core', ['tests/ci/reader-aggregate.test.ts'], 'pull_request').shouldRun, true)
+  assert.equal(evaluateScope('reader', ['tests/ci/reader-aggregate.test.ts'], 'pull_request').shouldRun, false)
 })

@@ -222,6 +222,59 @@ export interface VerificationEvidence {
   reasons: string[];
 }
 
+/**
+ * REST provenance for one check run on a commit (Distant Ember #435). GraphQL rollup nodes
+ * carry no workflow identity, so retirement or supersession is never inferred from a bare
+ * check name; it is proven from the check suite's workflow run, the workflow's GitHub-reported
+ * state, and the workflow file's presence on the observed `main` SHA.
+ */
+export interface CheckRunProvenance {
+  checkRunId: number;
+  name: string;
+  headSha: string;
+  /** Lowercase REST status (`queued`, `in_progress`, `completed`, ...). */
+  status: string;
+  /** Lowercase REST conclusion (`success`, `failure`, `cancelled`, ...), or null while incomplete. */
+  conclusion: string | null;
+  checkSuiteId: number | null;
+  appSlug: string | null;
+  workflowRunId?: number | null;
+  workflowId?: number | null;
+  workflowPath?: string | null;
+  workflowEvent?: string | null;
+  workflowRunCreatedAt?: string | null;
+  workflowRunConclusion?: string | null;
+  /** GitHub-reported workflow state (`active`, `deleted`, `disabled_manually`, ...). */
+  workflowState?: string | null;
+  /** Whether `workflowPath` exists in the tree of `observedMainSha`; null when not established. */
+  workflowPathPresentOnMain?: boolean | null;
+}
+
+export interface CommitCheckProvenance {
+  headSha: string;
+  observedMainSha: string;
+  /** True only when every check run reported for `headSha` was retrieved. */
+  complete: boolean;
+  checkRuns: CheckRunProvenance[];
+  /** Any provenance lookup that could not be established; non-empty means ambiguous. */
+  errors: string[];
+}
+
+/**
+ * Integration-only eligibility disposition (Distant Ember #435). `eligible` means ONLY that the
+ * immutable reviewed SHA may be mechanically integrated with `main` through the ordinary
+ * update-branch path; it is never a passing merge verdict. The resulting integration SHA must
+ * independently satisfy the unchanged strict `evaluateCheckVerification` (aggregate SUCCESS).
+ */
+export interface HistoricalCheckDisposition {
+  eligible: boolean;
+  /** True when eligibility still depends on runtime verification of branch protection. */
+  conditional: boolean;
+  retiredChecks: string[];
+  supersededChecks: string[];
+  reasons: string[];
+}
+
 export interface IntegrationUpdateRecord {
   prNumber: number;
   fromHeadSha: string;
@@ -260,6 +313,8 @@ export interface PreflightResult {
   verification?: VerificationEvidence;
   reviewEvidence?: IndependentReviewEvidence;
   behindMain?: boolean;
+  /** Present when the reviewed SHA is eligible for integration only (never a merge verdict). */
+  historicalDisposition?: HistoricalCheckDisposition;
 }
 
 export type BatchStatusV2 =
@@ -407,6 +462,13 @@ export interface GitHubBatchClient {
     repo: string,
     runId: string,
   ): Promise<AuthorizedBatchManifest | null>;
+  /** Read-only REST check/workflow provenance; required for any integration-only disposition. */
+  getCommitCheckProvenance?(
+    owner: string,
+    repo: string,
+    headSha: string,
+    observedMainSha: string,
+  ): Promise<CommitCheckProvenance>;
 }
 
 export function isLegacyBatchState(state: StoredBatchState | null): state is LegacyBatchStateV1 {
@@ -944,6 +1006,265 @@ export function evaluateCheckVerification(options: {
     missingChecks,
     reasons,
   };
+}
+
+const NON_BLOCKING_REST_CONCLUSIONS = new Set(['success', 'skipped', 'neutral']);
+
+function parseTime(raw: string | null | undefined): number {
+  if (!raw) return Number.NaN;
+  return Date.parse(raw);
+}
+
+/**
+ * Distant Ember (#435): decides whether a reviewed candidate whose strict verification FAILED
+ * solely because of immutable historical evidence on its own SHA may be mechanically integrated
+ * with `main` (integration only). It is deliberately narrow and fails closed:
+ *
+ * - only the immutable reviewed SHA, only when strictly behind `main` (a current candidate can
+ *   never obtain fresh evidence, and an integration SHA must pass on its own);
+ * - no pending, missing, skipped-only, stale, or commit-status evidence; every required check passed;
+ * - aggregate rollup exactly FAILURE, with REST inventory complete, SHA-bound, and name-consistent
+ *   with the rollup;
+ * - every non-success run is proven either RETIRED (GitHub reports the workflow `deleted`, its
+ *   file is absent on the observed `main` SHA, the name is not required, and no live workflow
+ *   produced the same name) or SUPERSEDED (the latest run of the same workflow and event on the
+ *   same SHA concluded success and contains the same check name as success).
+ *
+ * The disposition never changes a merge verdict: the integration SHA is verified by the
+ * unchanged strict `evaluateCheckVerification`, including aggregate SUCCESS.
+ */
+export function evaluateHistoricalCheckDisposition(options: {
+  pr: PullRequestSnapshot;
+  verification: VerificationEvidence;
+  reviewedHeadSha: string;
+  candidateHeadSha: string;
+  behindMain: boolean;
+  requiredChecks: string[];
+  provenance: CommitCheckProvenance | null;
+  protectionAccessible: boolean;
+  requireVerifiedProtection: boolean;
+}): HistoricalCheckDisposition {
+  const {
+    pr,
+    verification,
+    reviewedHeadSha,
+    candidateHeadSha,
+    behindMain,
+    requiredChecks,
+    provenance,
+    protectionAccessible,
+    requireVerifiedProtection,
+  } = options;
+  const candidate = candidateHeadSha.toLowerCase();
+  const reasons: string[] = [];
+  const retired = new Set<string>();
+  const superseded = new Set<string>();
+  const result = (): HistoricalCheckDisposition => ({
+    eligible: reasons.length === 0,
+    conditional: reasons.length === 0 && !protectionAccessible,
+    retiredChecks: [...retired].sort(),
+    supersededChecks: [...superseded].sort(),
+    reasons,
+  });
+
+  if (verification.verdict !== 'failed') {
+    reasons.push(`Verification verdict is ${verification.verdict}; integration-only applies only to failed historical evidence.`);
+    return result();
+  }
+  if (candidate !== reviewedHeadSha.toLowerCase() || verification.candidateHeadSha.toLowerCase() !== candidate) {
+    reasons.push('Integration-only applies only to the immutable reviewed SHA, never to an integration or substituted SHA.');
+    return result();
+  }
+  if (!behindMain) {
+    reasons.push('Candidate is not behind main; without integration no fresh exact-HEAD evidence can supersede its historical checks.');
+    return result();
+  }
+  if (requireVerifiedProtection && !protectionAccessible) {
+    reasons.push('Branch protection could not be verified; integration-only requires verified protection before any write.');
+    return result();
+  }
+
+  const blockingCategories: Array<[string, string[]]> = [
+    ['pending', verification.pendingChecks],
+    ['missing', verification.missingChecks],
+    ['skipped-only', verification.skippedOnlyChecks],
+    ['stale', verification.staleChecks],
+  ];
+  for (const [label, names] of blockingCategories) {
+    if (names.length > 0) {
+      reasons.push(`Current ${label} check evidence (${names.join(', ')}) cannot be treated as historical.`);
+    }
+  }
+
+  const requiredSet = new Set(requiredChecks);
+  const passingSet = new Set(verification.passingChecks);
+  for (const req of requiredChecks) {
+    if (!passingSet.has(req)) {
+      reasons.push(`Required check "${req}" has no passing latest execution on ${candidate.slice(0, 12)}.`);
+    }
+  }
+
+  const rollup = pr.statusCheckRollup;
+  if (!rollup || rollup.contexts.pageInfo?.hasNextPage) {
+    reasons.push('Status check rollup is missing or truncated; historical evidence cannot be attributed.');
+    return result();
+  }
+  if ((rollup.state ?? '').toUpperCase() !== 'FAILURE') {
+    reasons.push(`Aggregate rollup is ${rollup.state}; only a FAILURE rollup fully attributable to historical evidence qualifies.`);
+  }
+  const rollupCheckNames = new Set<string>();
+  for (const node of rollup.contexts.nodes) {
+    if (node.__typename === 'StatusContext' || (!node.name && node.context)) {
+      if ((node.state ?? '').toUpperCase() !== 'SUCCESS') {
+        reasons.push(`Commit status "${node.context ?? '(unnamed)'}" is ${node.state}; commit statuses carry no workflow provenance.`);
+      }
+      continue;
+    }
+    if (node.headSha && node.headSha.toLowerCase() !== candidate) {
+      reasons.push(`Rollup check "${node.name}" is bound to ${node.headSha.slice(0, 12)}, not ${candidate.slice(0, 12)}.`);
+    }
+    rollupCheckNames.add(node.name ?? '(unnamed check)');
+  }
+
+  if (!provenance) {
+    reasons.push('REST check/workflow provenance is unavailable; historical evidence cannot be proven.');
+    return result();
+  }
+  if (provenance.headSha.toLowerCase() !== candidate) {
+    reasons.push(`Provenance was read for ${provenance.headSha.slice(0, 12)}, not ${candidate.slice(0, 12)}.`);
+    return result();
+  }
+  if (!provenance.complete) {
+    reasons.push('REST check-run inventory is incomplete; refusing to infer historical evidence.');
+  }
+  if (provenance.errors.length > 0) {
+    reasons.push(`Provenance is ambiguous: ${provenance.errors.join(' ')}`);
+  }
+  const restNames = new Set(provenance.checkRuns.map((r) => r.name));
+  const rollupOnly = [...rollupCheckNames].filter((n) => !restNames.has(n));
+  const restOnly = [...restNames].filter((n) => !rollupCheckNames.has(n));
+  if (rollupOnly.length > 0 || restOnly.length > 0) {
+    reasons.push(
+      `Rollup and REST check inventories disagree (rollup-only: ${rollupOnly.join(', ') || 'none'}; REST-only: ${restOnly.join(', ') || 'none'}).`,
+    );
+  }
+  if (reasons.length > 0) return result();
+
+  const runsByWorkflowEvent = new Map<string, Map<number, CheckRunProvenance[]>>();
+  for (const run of provenance.checkRuns) {
+    if (run.workflowId == null || run.workflowRunId == null || !run.workflowEvent) continue;
+    const key = `${run.workflowId}:${run.workflowEvent}`;
+    const byRun = runsByWorkflowEvent.get(key) ?? new Map<number, CheckRunProvenance[]>();
+    const list = byRun.get(run.workflowRunId) ?? [];
+    list.push(run);
+    byRun.set(run.workflowRunId, list);
+    runsByWorkflowEvent.set(key, byRun);
+  }
+
+  const explainedNames = new Set<string>();
+  const unexplainedNames = new Set<string>();
+  for (const run of provenance.checkRuns) {
+    const label = `"${run.name}" (check run ${run.checkRunId})`;
+    if (run.headSha.toLowerCase() !== candidate) {
+      reasons.push(`Check run ${label} is bound to ${run.headSha.slice(0, 12)}, not ${candidate.slice(0, 12)}.`);
+      unexplainedNames.add(run.name);
+      continue;
+    }
+    if (run.status !== 'completed') {
+      reasons.push(`Check run ${label} is ${run.status}; current pending evidence is never historical.`);
+      unexplainedNames.add(run.name);
+      continue;
+    }
+    if (NON_BLOCKING_REST_CONCLUSIONS.has(run.conclusion ?? '')) continue;
+
+    if (
+      run.appSlug !== 'github-actions' ||
+      run.workflowId == null ||
+      run.workflowRunId == null ||
+      !run.workflowPath ||
+      !run.workflowEvent
+    ) {
+      reasons.push(`Check run ${label} concluded ${run.conclusion} without verifiable GitHub Actions workflow provenance.`);
+      unexplainedNames.add(run.name);
+      continue;
+    }
+
+    if (run.workflowState === 'deleted') {
+      if (requiredSet.has(run.name)) {
+        reasons.push(`Check run ${label} is from deleted workflow ${run.workflowPath} but its name is a currently required check.`);
+        unexplainedNames.add(run.name);
+        continue;
+      }
+      if (run.workflowPathPresentOnMain !== false) {
+        reasons.push(
+          `Check run ${label} is from workflow ${run.workflowPath} reported deleted, but its absence on main@${provenance.observedMainSha.slice(0, 12)} was not proven.`,
+        );
+        unexplainedNames.add(run.name);
+        continue;
+      }
+      const liveSameName = provenance.checkRuns.find(
+        (other) => other.name === run.name && other.workflowState !== 'deleted',
+      );
+      if (liveSameName) {
+        reasons.push(
+          `Check name "${run.name}" is also produced by live workflow ${liveSameName.workflowPath ?? `(${liveSameName.appSlug ?? 'unknown app'})`}; retirement is ambiguous.`,
+        );
+        unexplainedNames.add(run.name);
+        continue;
+      }
+      retired.add(run.name);
+      explainedNames.add(run.name);
+      continue;
+    }
+
+    const byRun = runsByWorkflowEvent.get(`${run.workflowId}:${run.workflowEvent}`);
+    let latestRunId: number | null = null;
+    let latestCreated = Number.NEGATIVE_INFINITY;
+    for (const [runId, list] of byRun ?? []) {
+      const created = parseTime(list[0]?.workflowRunCreatedAt);
+      if (Number.isNaN(created)) {
+        latestRunId = null;
+        latestCreated = Number.NaN;
+        break;
+      }
+      if (created > latestCreated || (created === latestCreated && runId > (latestRunId ?? -1))) {
+        latestCreated = created;
+        latestRunId = runId;
+      }
+    }
+    const thisCreated = parseTime(run.workflowRunCreatedAt);
+    const latestList = latestRunId != null ? byRun?.get(latestRunId) ?? [] : [];
+    const supersedes =
+      latestRunId != null &&
+      latestRunId !== run.workflowRunId &&
+      !Number.isNaN(thisCreated) &&
+      latestCreated > thisCreated &&
+      latestList[0]?.workflowRunConclusion === 'success' &&
+      latestList.some((r) => r.name === run.name && r.conclusion === 'success');
+    if (!supersedes) {
+      reasons.push(
+        `Check run ${label} from live workflow ${run.workflowPath} (${run.workflowEvent}) concluded ${run.conclusion} and is not superseded by a later successful run of the same workflow on ${candidate.slice(0, 12)}.`,
+      );
+      unexplainedNames.add(run.name);
+      continue;
+    }
+    superseded.add(run.name);
+    explainedNames.add(run.name);
+  }
+
+  for (const name of [...verification.failingChecks, ...verification.canceledChecks]) {
+    if (!explainedNames.has(name) && !unexplainedNames.has(name)) {
+      reasons.push(`Check "${name}" failed in the rollup without matching REST historical evidence.`);
+    }
+    if (requiredSet.has(name)) {
+      reasons.push(`Required check "${name}" is failing on its latest execution; never historical.`);
+    }
+  }
+  if (explainedNames.size === 0 && reasons.length === 0) {
+    reasons.push('Aggregate rollup FAILURE is not attributable to any proven retired or superseded check run.');
+  }
+
+  return result();
 }
 
 // Strict top-level Line-1 Independent Review header matching real Bibleberry dispositions:
@@ -1588,6 +1909,69 @@ export function evaluatePullRequestPreflight(
   };
 }
 
+/**
+ * Read-only resolution of the Distant Ember integration-only disposition: confirms Git
+ * "behind main" from a live compare and reads REST provenance only when the strict verdict
+ * failed for the immutable reviewed SHA. Any lookup failure fails closed.
+ */
+async function resolveIntegrationOnlyDisposition(
+  client: GitHubBatchClient,
+  params: {
+    owner: string;
+    repo: string;
+    pr: PullRequestSnapshot;
+    verification: VerificationEvidence;
+    reviewedHeadSha: string;
+    candidateHeadSha: string;
+    observedMainSha: string;
+    requiredChecks: string[];
+    policy: RepositoryPolicy;
+    requireVerifiedProtection: boolean;
+  },
+): Promise<HistoricalCheckDisposition> {
+  const blocked = (reason: string): HistoricalCheckDisposition => ({
+    eligible: false,
+    conditional: false,
+    retiredChecks: [],
+    supersededChecks: [],
+    reasons: [reason],
+  });
+  const { owner, repo, pr, verification, reviewedHeadSha, candidateHeadSha, observedMainSha, policy } = params;
+  if (verification.verdict !== 'failed') {
+    return blocked(`Verification verdict is ${verification.verdict}; integration-only applies only to failed historical evidence.`);
+  }
+  if (candidateHeadSha.toLowerCase() !== reviewedHeadSha.toLowerCase()) {
+    return blocked('Integration-only applies only to the immutable reviewed SHA, never to an integration or substituted SHA.');
+  }
+  if (!client.getCommitCheckProvenance) {
+    return blocked('This client cannot read REST check/workflow provenance.');
+  }
+  let behindMain: boolean;
+  try {
+    const comparison = await client.compareCommits(owner, repo, observedMainSha, candidateHeadSha);
+    behindMain = comparison.behindBy > 0;
+  } catch (err) {
+    return blocked(`Unable to compare main@${observedMainSha.slice(0, 12)} with ${candidateHeadSha.slice(0, 12)}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  let provenance: CommitCheckProvenance;
+  try {
+    provenance = await client.getCommitCheckProvenance(owner, repo, candidateHeadSha, observedMainSha);
+  } catch (err) {
+    return blocked(`Unable to read REST check/workflow provenance: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return evaluateHistoricalCheckDisposition({
+    pr,
+    verification,
+    reviewedHeadSha,
+    candidateHeadSha,
+    behindMain,
+    requiredChecks: resolveEffectiveRequiredChecks(policy, params.requiredChecks),
+    provenance,
+    protectionAccessible: policy.protectionAccessible,
+    requireVerifiedProtection: params.requireVerifiedProtection,
+  });
+}
+
 export async function runPreflight(
   client: GitHubBatchClient,
   owner: string,
@@ -1638,16 +2022,42 @@ export async function runPreflight(
   const results: PreflightResult[] = [];
   for (const entry of entries) {
     const pr = await client.getPullRequest(owner, repo, entry.prNumber);
-    results.push(
-      evaluatePullRequestPreflight(pr, entry, expectedRepo, requiredChecks, {
-        policy,
-        observedBaseSha: observedMainSha,
-        requireCommentDigest: options?.requireCommentDigest,
-        authorizedNativeReviewers: options?.authorizedNativeReviewers,
-        trustedCommentPosters: options?.trustedCommentPosters,
-        now: options?.now,
-      }),
-    );
+    let result = evaluatePullRequestPreflight(pr, entry, expectedRepo, requiredChecks, {
+      policy,
+      observedBaseSha: observedMainSha,
+      requireCommentDigest: options?.requireCommentDigest,
+      authorizedNativeReviewers: options?.authorizedNativeReviewers,
+      trustedCommentPosters: options?.trustedCommentPosters,
+      now: options?.now,
+    });
+
+    // Distant Ember (#435): a reviewed SHA blocked ONLY by check evidence may be eligible for
+    // integration only. Every structural/review reason still blocks, and the merge verdict is unchanged.
+    const verification = result.verification;
+    if (!result.ok && result.pr && verification?.verdict === 'failed') {
+      const nonCheckReasons = result.reasons.filter((r) => !verification.reasons.includes(r));
+      if (nonCheckReasons.length === 0) {
+        const disposition = await resolveIntegrationOnlyDisposition(client, {
+          owner,
+          repo,
+          pr: result.pr,
+          verification,
+          reviewedHeadSha: entry.expectedHeadSha,
+          candidateHeadSha: entry.expectedHeadSha,
+          observedMainSha,
+          requiredChecks,
+          policy,
+          requireVerifiedProtection: options?.requireVerifiedProtection === true,
+        });
+        result = disposition.eligible
+          ? { ...result, ok: true, reasons: [], behindMain: true, historicalDisposition: disposition }
+          : {
+              ...result,
+              reasons: [...result.reasons, `Integration-only disposition unavailable: ${disposition.reasons.join(' ')}`],
+            };
+      }
+    }
+    results.push(result);
   }
 
   return {
@@ -3364,17 +3774,37 @@ async function driveBatchProgress(
         return { action: 'held', state: held, message: holdReason, preflightResult: structuralCheck };
       }
 
+      let integrationOnly: HistoricalCheckDisposition | null = null;
       if (state.status !== 'awaiting_checks' && structuralCheck.verification?.verdict === 'failed') {
-        const stopped = await stopBatchState(
-          client,
+        // Distant Ember (#435): independently re-prove, with verified protection, that the
+        // immutable reviewed SHA is blocked solely by retired/superseded historical evidence.
+        // Only then may the ordinary update-branch write proceed; the integration SHA must pass
+        // the unchanged strict verification (step 8) before any merge.
+        const disposition = await resolveIntegrationOnlyDisposition(client, {
           owner,
           repo,
-          state,
-          `PR #${entry.prNumber} failed verification before branch update: ${structuralCheck.verification.reasons.join(' ')}`,
-          now,
-          { observedMainSha: currentMainSha, lastVerification: structuralCheck.verification },
-        );
-        return { action: 'stopped', state: stopped, message: stopped.stopReason!, preflightResult: structuralCheck };
+          pr,
+          verification: structuralCheck.verification,
+          reviewedHeadSha: entry.expectedHeadSha,
+          candidateHeadSha: trackedHeadSha,
+          observedMainSha: currentMainSha,
+          requiredChecks,
+          policy,
+          requireVerifiedProtection: true,
+        });
+        if (!disposition.eligible) {
+          const stopped = await stopBatchState(
+            client,
+            owner,
+            repo,
+            state,
+            `PR #${entry.prNumber} failed verification before branch update: ${structuralCheck.verification.reasons.join(' ')} Integration-only disposition unavailable: ${disposition.reasons.join(' ')}`,
+            now,
+            { observedMainSha: currentMainSha, lastVerification: structuralCheck.verification },
+          );
+          return { action: 'stopped', state: stopped, message: stopped.stopReason!, preflightResult: structuralCheck };
+        }
+        integrationOnly = disposition;
       }
 
       const guardBeforeWrite = await checkConcurrentStateGuard(client, owner, repo, state.batchId, state.revision);
@@ -3399,7 +3829,9 @@ async function driveBatchProgress(
         },
         lastVerification: structuralCheck.verification,
         lastReviewEvidence: structuralCheck.reviewEvidence ?? null,
-        nextAction: `Updating behind PR #${entry.prNumber}@${trackedHeadSha.slice(0, 12)} against main@${currentMainSha.slice(0, 12)}.`,
+        nextAction: integrationOnly
+          ? `Updating behind PR #${entry.prNumber}@${trackedHeadSha.slice(0, 12)} against main@${currentMainSha.slice(0, 12)} (integration only: ${formatDispositionEvidence(integrationOnly)}; merge requires fresh exact-HEAD verification).`
+          : `Updating behind PR #${entry.prNumber}@${trackedHeadSha.slice(0, 12)} against main@${currentMainSha.slice(0, 12)}.`,
       };
       await client.saveBatchState(owner, repo, updatingState);
 
@@ -4528,6 +4960,13 @@ export async function abortBatch(
   };
 }
 
+export function formatDispositionEvidence(d: HistoricalCheckDisposition): string {
+  const parts: string[] = [];
+  if (d.retiredChecks.length > 0) parts.push(`retired workflow: ${d.retiredChecks.join(', ')}`);
+  if (d.supersededChecks.length > 0) parts.push(`superseded: ${d.supersededChecks.join(', ')}`);
+  return parts.join('; ') || 'historical evidence';
+}
+
 export function formatSummaryMarkdown(options: {
   title: string;
   preflightResults?: PreflightResult[];
@@ -4545,13 +4984,15 @@ export function formatSummaryMarkdown(options: {
     lines.push('| PR | Reviewed SHA | Independent Review | Status | Behind `main` | Details |');
     lines.push('| --- | --- | --- | --- | --- | --- |');
     for (const res of options.preflightResults) {
-      const status = res.ok ? 'PASS' : 'FAIL';
+      const status = res.ok ? (res.historicalDisposition ? 'PASS (integration only)' : 'PASS') : 'FAIL';
       const reviewCol = res.reviewEvidence
         ? `${res.reviewEvidence.source} (${res.reviewEvidence.reviewer})`
         : 'Missing / Blocked';
       const behind = res.behindMain ? 'Yes (auto-update when active)' : 'No (current)';
       const details = res.ok
-        ? res.behindMain
+        ? res.historicalDisposition
+          ? `Eligible for integration only (${formatDispositionEvidence(res.historicalDisposition)}); reviewed SHA is never merged as-is, and the integrated SHA must pass fresh exact-HEAD CI with aggregate SUCCESS${res.historicalDisposition.conditional ? '; conditional on runtime branch-protection verification' : ''}`
+          : res.behindMain
           ? 'Eligible; will update branch & await ordinary PR CI when active'
           : 'Eligible for direct protected merge without branch update'
         : res.reasons.join('; ');

@@ -181,7 +181,7 @@ function matchEntry(navigation: BrowserNavigation, address: BrowserAddress) {
 }
 
 /**
- * The future shell is the single history owner under the existing BrowserRouter wrapper.
+ * The shell is the single history owner for browser navigation.
  * Apply returned effects through window.history and preserve unrelated history.state
  * fields on replacement. Feed the actual URL and state back on mount (including reload) and on POP or
  * hash changes. The same managed address is safe to resolve twice. Let the browser own

@@ -17,6 +17,8 @@ import {
   startBatch,
   type ApprovalVerificationResult,
   type AuthorizedBatchManifest,
+  type CheckRunProvenance,
+  type CommitCheckProvenance,
   type CommitComparison,
   type CommitDetails,
   type GitHubBatchClient,
@@ -32,6 +34,7 @@ import {
 const STATE_VARIABLE_NAME = 'MERGE_QUEUE_BATCH_STATE';
 const GITHUB_API_BASE = 'https://api.github.com';
 const MAX_COMMENT_PAGES = 10;
+const MAX_CHECK_RUN_PAGES = 3;
 const MANIFEST_FILENAME = 'copper-turnstile-auth-manifest.json';
 
 /**
@@ -377,6 +380,144 @@ export function createGitHubClient(
               },
             }
           : null,
+      };
+    },
+
+    async getCommitCheckProvenance(owner, repo, headSha, observedMainSha): Promise<CommitCheckProvenance> {
+      // Read-only REST provenance (Distant Ember #435). Uses the job's GITHUB_TOKEN when supplied
+      // (actions/checks/contents: read) and never writes. Any missing link is recorded in `errors`
+      // so the pure evaluator fails closed instead of guessing.
+      const sha = headSha.toLowerCase();
+      const errors: string[] = [];
+      const checkRuns: CheckRunProvenance[] = [];
+      let totalCount = 0;
+      for (let page = 1; page <= MAX_CHECK_RUN_PAGES; page += 1) {
+        const data = await restJson<{
+          total_count?: number;
+          check_runs?: Array<{
+            id: number;
+            name?: string;
+            head_sha?: string;
+            status?: string;
+            conclusion?: string | null;
+            check_suite?: { id?: number } | null;
+            app?: { slug?: string } | null;
+          }>;
+        }>(
+          'GET',
+          `/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}/check-runs?filter=latest&per_page=100&page=${page}`,
+          undefined,
+          approvalHeaders,
+        );
+        totalCount = data.total_count ?? 0;
+        const batch = data.check_runs ?? [];
+        for (const run of batch) {
+          checkRuns.push({
+            checkRunId: run.id,
+            name: run.name ?? '(unnamed check)',
+            headSha: (run.head_sha ?? '').toLowerCase(),
+            status: (run.status ?? '').toLowerCase(),
+            conclusion: run.conclusion ? run.conclusion.toLowerCase() : null,
+            checkSuiteId: run.check_suite?.id ?? null,
+            appSlug: run.app?.slug ?? null,
+          });
+        }
+        if (batch.length < 100 || checkRuns.length >= totalCount) break;
+      }
+
+      const suiteIds = [
+        ...new Set(
+          checkRuns.filter((r) => r.appSlug === 'github-actions' && r.checkSuiteId != null).map((r) => r.checkSuiteId!),
+        ),
+      ];
+      const suiteRuns = new Map<
+        number,
+        { id: number; workflowId: number; path: string; event: string; createdAt: string; conclusion: string | null }
+      >();
+      for (const suiteId of suiteIds) {
+        const data = await restJson<{
+          workflow_runs?: Array<{
+            id: number;
+            workflow_id?: number;
+            path?: string;
+            event?: string;
+            head_sha?: string;
+            created_at?: string;
+            conclusion?: string | null;
+            check_suite_id?: number;
+          }>;
+        }>('GET', `/repos/${owner}/${repo}/actions/runs?check_suite_id=${suiteId}&per_page=5`, undefined, approvalHeaders);
+        const matches = (data.workflow_runs ?? []).filter((r) => r.check_suite_id === undefined || r.check_suite_id === suiteId);
+        if (matches.length !== 1) {
+          errors.push(`Check suite ${suiteId} maps to ${matches.length} workflow runs (expected exactly 1).`);
+          continue;
+        }
+        const wr = matches[0];
+        if ((wr.head_sha ?? '').toLowerCase() !== sha || wr.workflow_id == null || !wr.path || !wr.event || !wr.created_at) {
+          errors.push(`Workflow run ${wr.id} for check suite ${suiteId} lacks matching SHA/workflow/path/event metadata.`);
+          continue;
+        }
+        suiteRuns.set(suiteId, {
+          id: wr.id,
+          workflowId: wr.workflow_id,
+          path: wr.path,
+          event: wr.event,
+          createdAt: wr.created_at,
+          conclusion: wr.conclusion ? wr.conclusion.toLowerCase() : null,
+        });
+      }
+
+      const workflowStates = new Map<number, string>();
+      for (const workflowId of new Set([...suiteRuns.values()].map((r) => r.workflowId))) {
+        const wf = await restJson<{ state?: string }>(
+          'GET',
+          `/repos/${owner}/${repo}/actions/workflows/${workflowId}`,
+          undefined,
+          approvalHeaders,
+        );
+        if (!wf.state) {
+          errors.push(`Workflow ${workflowId} state is unavailable.`);
+          continue;
+        }
+        workflowStates.set(workflowId, wf.state.toLowerCase());
+      }
+
+      const pathPresence = new Map<string, boolean>();
+      for (const run of suiteRuns.values()) {
+        if (workflowStates.get(run.workflowId) !== 'deleted' || pathPresence.has(run.path)) continue;
+        const encodedPath = run.path.split('/').map(encodeURIComponent).join('/');
+        const response = await fetch(
+          `${GITHUB_API_BASE}/repos/${owner}/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(observedMainSha)}`,
+          { method: 'GET', headers: approvalHeaders },
+        );
+        if (response.status === 404) {
+          pathPresence.set(run.path, false);
+        } else if (response.ok) {
+          pathPresence.set(run.path, true);
+        } else {
+          errors.push(`Unable to verify ${run.path} on main@${observedMainSha.slice(0, 12)} (HTTP ${response.status}).`);
+        }
+      }
+
+      for (const run of checkRuns) {
+        const wr = run.checkSuiteId != null ? suiteRuns.get(run.checkSuiteId) : undefined;
+        if (!wr) continue;
+        run.workflowRunId = wr.id;
+        run.workflowId = wr.workflowId;
+        run.workflowPath = wr.path;
+        run.workflowEvent = wr.event;
+        run.workflowRunCreatedAt = wr.createdAt;
+        run.workflowRunConclusion = wr.conclusion;
+        run.workflowState = workflowStates.get(wr.workflowId) ?? null;
+        run.workflowPathPresentOnMain = pathPresence.has(wr.path) ? pathPresence.get(wr.path)! : null;
+      }
+
+      return {
+        headSha: sha,
+        observedMainSha: observedMainSha.toLowerCase(),
+        complete: checkRuns.length === totalCount,
+        checkRuns,
+        errors,
       };
     },
 
