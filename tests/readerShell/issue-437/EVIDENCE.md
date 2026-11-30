@@ -11,7 +11,7 @@
 | 320 px | 0.06093 | 0.00082 | Header 40.3 px → 62.8 px baseline; candidate 62.8 px in both states. Card 112 px → 212 px baseline; candidate 224 px in both states. | unavailable → available; no horizontal overflow |
 | 375 px | 0.06084 | 0.00081 | Same behavior as 320 px | unavailable → available; no horizontal overflow |
 | 768 px tablet | 0.04603 | 0.00155 | Baseline header 40.3 px; candidate 62.8 px. Candidate card 224 px while loading and 202 px authorized. | unavailable → available; no horizontal overflow |
-| 320 px, 200% text | 0.06093 | 0.00025 | Candidate expands naturally to 457 px loading and 732 px with full authorized teaching; no clipping. | unavailable → available; no horizontal overflow |
+| 320 px, 200% text | 0.02159 | 0.00025 | Candidate expands naturally to 457 px loading and 732 px with full authorized teaching; no clipping. | unavailable → available; no horizontal overflow |
 | 375 px, Arial fallback on teaching title | 0.06084 | 0.00081 | Candidate title uses Arial, retains flow and full content. | unavailable → available; no horizontal overflow |
 | 320 px, long authorized title | 0.11867 | 0.00878 | Candidate card grows to 287 px; title wraps to 100 px. | unavailable → available; no horizontal overflow |
 
@@ -23,11 +23,13 @@ Both baseline and candidate reported `document.fonts.status === "loaded"` at the
 
 ## Retry and checks
 
-- `npx playwright test --config tests/readerShell/issue-437/playwright.config.ts --grep 'prevents a stale in-flight Today gateway response'` — passed (1 test), exercising retry/re-entry and stale-response protection.
+- Focused stale-response retry/re-entry test through the existing reader-shell config — passed twice serially. An earlier run launched alongside build/lint/tests failed to reach its expected error heading; the isolated run and two-repeat serial run passed. The local-only wrapper imports `tests/readerShell/playwright.config.ts` and overrides the system Chromium executable; it is not checked in.
 - `npm run test:reader-shell` — passed (93 tests).
 - `npm run build` — passed. Vite emitted existing dependency annotation, chunk-size, and mixed static/dynamic import warnings.
+- `npm run lint` — passed.
+- `node --experimental-strip-types --test tests/ci/ci-coverage-repair.test.ts` — passed (6 tests), including verification that every checked-in Playwright suite config is invoked by a hosted workflow. The redundant Issue #437 config was removed.
 - `node --experimental-strip-types tests/readerShell/issue-437/measure.mjs` — six layout scenarios above passed observationally; it is a measurement script, not a CI test.
 
 ## Limitations
 
-The test is deterministic synthetic gateway data in local Chromium, not a production network profile or real font CDN delay. The tablet shell-startup shift remains outside this TodayHost/CSS scope. Retry uses the existing stale request / re-entry browser test; a dedicated delayed-retry CLS trace was not collected. No production data, services, or external state were changed.
+The tests use deterministic synthetic gateway data in local Chromium, not a production network profile or real font CDN delay. The initial concurrent focused-test attempt failed to reach its expected error heading; the subsequent isolated test and two serial repetitions passed, so a transient timing sensitivity remains possible. The tablet shell-startup shift remains outside this TodayHost/CSS scope. Retry uses the existing stale request / re-entry browser test; a dedicated delayed-retry CLS trace was not collected. No production data, services, or external state were changed.
