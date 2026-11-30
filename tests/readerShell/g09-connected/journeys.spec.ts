@@ -968,7 +968,7 @@ test('G09 J6 F3 — full earned Card shares across R06 and exports the original 
   await startProfile(context, gateway)
   await seedOnboarded(context)
   const errors = watchErrors(page)
-  const artwork = await readFile(new URL('../../../docs/testing/assets/drifting-comet-2027-01-thematic-v1.png', import.meta.url))
+  const artwork = await readFile(new URL('../../cardSharing/fixtures/drifting-comet-2027-01-thematic-v1.png', import.meta.url))
   const artworkRequests: string[] = []
   await page.route(shareFixture.imageUrl, route => {
     artworkRequests.push(route.request().resourceType())

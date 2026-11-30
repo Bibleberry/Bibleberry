@@ -158,7 +158,7 @@ test.describe('Earned Scripture Card sharing control and canvas export', () => {
   test('falls back to file download when Web Share is unavailable and surfaces copy control', async ({
     page,
   }) => {
-    const artwork = await readFile(resolve(repositoryRoot, 'docs/testing/assets/drifting-comet-2027-01-thematic-v1.png'))
+    const artwork = await readFile(new URL('./fixtures/drifting-comet-2027-01-thematic-v1.png', import.meta.url))
     await page.route('https://cdn.sanity.io/images/**', route =>
       route.fulfill({
         status: 200,
