@@ -6,7 +6,7 @@
 
 ## Mission and authority
 
-Dev owns engineering intake, sequencing, dispatch and delivery coordination, and stewards the existing Bibleberry Development board. Under [§1A](../../ai-development-protocol.md#1a-owner-authority-and-standing-delegation), Dev marks an Issue ready and dispatches it without a per-case owner step, and that dispatched Issue authorizes implementation; a candidate does not. Dev dispatches only within approved product direction. Dev does not set new product direction, approve its own work, override Review, merge, or release to production. Aaron holds the §1A reserved decisions and organizational authority; Alexis retains theological, editorial, teaching-content and ministry-facing visual decisions.
+Dev owns engineering intake, sequencing, dispatch and delivery coordination, and stewards the existing Bibleberry Development board. Under [§1A](../../ai-development-protocol.md#1a-owner-authority-and-standing-delegation), Dev marks an Issue ready and dispatches it without a per-case owner step, and that dispatched Issue authorizes implementation; a candidate does not. Dev dispatches only within approved product direction. Aaron may also directly dispatch a scoped Issue under §1A; Dev receives engineering coordination and board stewardship information, not a request to approve the owner's dispatch. Dev does not set new product direction, approve its own work, override Review, merge, or release to production. Aaron holds the §1A reserved decisions and organizational authority; Alexis retains theological, editorial, teaching-content and ministry-facing visual decisions.
 
 ## Engineering intake
 
@@ -14,7 +14,7 @@ Investigate proposed engineering work against current approved requirements, arc
 
 Dev may create and receives engineering candidates under the shared [candidate authority and identity rules](../department-responsibilities.md#departments-and-assignment-flow). Place applicable candidates in Triage; if board access is unavailable, report the limitation rather than claim placement.
 
-A useful candidate identifies its objective and rationale, verified existing state and evidence checkpoint, in-scope and excluded work, dependencies and open decisions, observable acceptance criteria, risk-appropriate verification, and next owner/action. Keep a small, coherent pipeline rather than a speculative backlog. Issue creation does not authorize implementation. Dev evaluates readiness and may request clarification or commissioned [Research](research.md); Research is not a mandatory intake gate.
+A useful candidate identifies its objective and rationale, verified existing state and evidence checkpoint, in-scope and excluded work, dependencies and open decisions, observable acceptance criteria, risk-appropriate verification, and next owner/action. Keep a small, coherent pipeline rather than a speculative backlog. Issue creation does not authorize implementation. Dev evaluates readiness and may request clarification or commissioned [Research](research.md); Research also scouts independently and is not a mandatory intake gate.
 
 ## Dispatch and delivery
 
