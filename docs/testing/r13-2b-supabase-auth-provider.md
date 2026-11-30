@@ -47,15 +47,15 @@ Every request sends only the publishable key as `apikey`. `Authorization: Bearer
 8. **Redaction.** Results and log lines are fixed strings. A test asserts that no access token, refresh token, code, email, project key or account ID appears in any non-session result or log line. The only place the token appears is `VerifiedAuthSession.token`, because the transport needs it.
 9. **Guest-first.** The provider never touches guest storage. Guest data is cleared only by the accepted coordinator after a durable receipt. Integration tests show that guest data is preserved after a wrong code, unsupported Google sign-in and a revoked restore.
 
-## 3. GoTrue email-OTP configuration: discrepancy to resolve (no config change made)
+## 3. GoTrue email-OTP configuration at PR #255
 
-`/auth/v1/otp` sends whatever the **Magic Link** template contains. For a user who does not exist yet, the **Confirm signup** template applies when confirmations are enabled. A six-digit code reaches the reader only if the template renders `{{ .Token }}`. Supabase's default hosted Magic Link template renders only a link (`{{ .ConfirmationURL }}`). The current `supabase/config.toml` has:
+`/auth/v1/otp` sends whatever the **Magic Link** template contains. For a user who does not exist yet, the **Confirm signup** template applies when confirmations are enabled. A six-digit code reaches the reader only if the template renders `{{ .Token }}`. Supabase's default hosted Magic Link template renders only a link (`{{ .ConfirmationURL }}`). At #255, `supabase/config.toml` had:
 
 - no `[auth.email.template.*]` overrides, so built-in templates are used. Whether the bundled local template includes `{{ .Token }}` was **not** verified in this session.
 - no explicit `otp_length` / `otp_expiry`, so GoTrue defaults apply (6 digits, 3600 s). The adapter's client TTL (10 min) is shorter than the server TTL, which is the safe direction.
 - `[local_smtp] enabled = false` and no SMTP, so a local `/otp` call has no mail sink and no way to observe the code. GoTrue may answer 5xx, which this adapter maps to a retryable `networkError` ("Email sign-in is not available right now"), never to success.
 
-**Proposed separately approved step:** under Aaron's approval, a later config-only change should:
+The [continuation dispatch](https://github.com/Bibleberry/Bibleberry/issues/251#issuecomment-7265699200) authorizes the local configuration work described in §6. The original proposal was to:
 
 1. set `[auth.email] otp_length = 6` and a deliberate `otp_expiry`, for example 600;
 2. add `[auth.email.template.magic_link]` and `[auth.email.template.confirmation]` content files that present `{{ .Token }}` (and optionally drop the link);
@@ -63,7 +63,7 @@ Every request sends only the publishable key as `apikey`. `Authorization: Bearer
 
 A hosted project needs the same template and length settings, plus a real SMTP provider and rate limits. Those are launch decisions and outside this scope.
 
-## 4. Verification actually executed (this PR)
+## 4. Verification executed for PR #255
 
 ```sh
 node --experimental-strip-types --test tests/accountAuth/*.test.ts      # 75 pass, 0 fail (58 R13-2B + 17 R13-2A)
@@ -77,7 +77,7 @@ The new test file also type-checks cleanly under `tsc --strict --noEmit` (tests 
 - **Fake GoTrue coverage:** request shapes and headers; the project-key allowlist; parallel OTP requests completing out of order; transient and conclusive `/user` failures after rotation, plus a sign-out racing them; sign-in for new and existing users; wrong, expired, exhausted, replayed, superseded, malformed and concurrent codes; identity mismatches; anonymous, wrong-role and malformed users; malformed and non-JSON bodies; store save, load and clear failures; network errors, 5xx, 429, timeouts and aborts before and after token issue; restore, refresh, rotation and single-flight; revoked sessions; sign-out revoke and failure; sign-out racing late verify, `/user` and refresh; redaction.
 - **Controller and transport coverage:** `AccountSessionController` OTP sign-in → guest sync → sign-out; unsupported Google; revoked restore → `expired`; `SupabasePostgrestTransport` sending the provider's access token as its Bearer credential.
 
-**Real GoTrue OTP was not tested.** This container had no running Docker daemon or Supabase CLI. Fetching the CLI binary was not permitted in this session, and the local config has no mail sink anyway (§3), so an honest real-stack OTP test is gated on the config step above. A passing fake is **not** production or email-delivery proof.
+PR #255 verified the adapter with fake GoTrue responses. Its container lacked a running Docker daemon and the Supabase CLI, and the checkout had no mail sink (§3).
 
 ## 5. Remaining limitations and future decisions
 
@@ -86,3 +86,15 @@ The new test file also type-checks cleanly under `tsc --strict --noEmit` (tests 
 - **Proactive refresh:** there is no refresh timer. Callers drive `restoreSession`/`recoverSession`, and `SupabasePostgrestTransport` still expects a current token for each operation.
 - **Rate limits:** server-side abuse controls (rate limits, CAPTCHA) are hosted configuration decisions, not client behaviour.
 - **`isNewAccount`:** the hint is not populated. Sync mode keeps relying on authoritative remote account state.
+
+## 6. Local email-code acceptance continuation
+
+The disposable Supabase config sets `otp_length = 6` and `otp_expiry = 600`. The local Magic Link and Confirm signup templates render `{{ .Token }}`. The CLI starts Mailpit on the existing runner-owned network and publishes its HTTP inbox on `127.0.0.1:55424`. GoTrue sends to Mailpit over the Docker network, with no host SMTP or POP3 port. Signup confirmations stay disabled for the existing password-grant suites, so the OTP suite exercises the Magic Link template for both new and returning accounts.
+
+Run with Supabase CLI 3.2.0, Docker, `psql`, Node, and the checkout's installed dependencies:
+
+```sh
+SB1_RUN_EMAIL_OTP=1 ./scripts/accountSupabase/run-local-supabase-acceptance.sh
+```
+
+The runner checks GoTrue's effective SMTP destination, OTP length and expiry and verifies that the inbox URL matches the published loopback endpoint. It retains the existing migration, RLS, password-grant and cross-client suites and their pass gates. The opt-in suite adds about ten minutes for GoTrue's actual expiry window. It submits delivered codes through the accepted provider and controller, reads the transferred progress through the production PostgREST transport, and checks guest retention, rejected codes and session lifecycle. Captured mail and tokens stay out of test output.
