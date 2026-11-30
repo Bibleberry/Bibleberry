@@ -126,7 +126,7 @@ describe('R13-2B real local email OTP', {
     const wrongCode = code === '000000' ? '000001' : '000000'
     const wrong = await controller.verifyEmailOtp({ challengeId: id, code: wrongCode })
     check(!wrong.ok && wrong.error?.reason === 'invalidOtpCode', 'wrong code did not fail closed')
-    check(wrong.state.status === 'awaitingEmailOtp' && (await tokenStore.load()) === null, 'wrong code promoted a session')
+    check(wrong.state.status === 'awaitingEmailOtp' && (await tokenStore.load()).record === null, 'wrong code promoted a session')
     check(JSON.stringify(guest) === original, 'wrong code changed guest storage')
 
     const verified = await controller.verifyEmailOtp({ challengeId: id, code })
@@ -151,9 +151,11 @@ describe('R13-2B real local email OTP', {
     check(rotated, 'refresh did not persist a session')
     const signedOut = await recoveredController.signOut()
     check(signedOut.ok && signedOut.state.status === 'guest' && !signedOut.error, 'sign-out did not complete')
-    check((await tokenStore.load()) === null, 'sign-out retained local tokens')
+    check((await tokenStore.load()).record === null, 'sign-out retained local tokens')
     const staleStore = createInMemoryAuthTokenStore()
-    await staleStore.save(rotated)
+    const empty = await staleStore.load()
+    check(await staleStore.compareAndSet(empty.revision, { kind: 'install', tokens: rotated }) !== null,
+      'could not seed the stale-session assertion')
     check((await makeProvider(staleStore).recoverSession()).status === 'expired', 'signed-out refresh token was still usable')
   })
 
@@ -191,6 +193,6 @@ describe('R13-2B real local email OTP', {
     const expired = await provider.verifyEmailOtp({ challengeId: id, code })
     check(expired.status === 'unauthorized' && expired.reason === 'challengeExpired', 'provider accepted a timed out challenge')
     await expectServerRejection(email, code)
-    check((await tokenStore.load()) === null, 'expiry left a stored session')
+    check((await tokenStore.load()).record === null, 'expiry left a stored session')
   })
 })

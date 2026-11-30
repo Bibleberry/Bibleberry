@@ -10,6 +10,8 @@ import {
 } from '../../src/accountAuth/index.ts'
 import type {
   AuthTokenStore,
+  AuthTokenStoreSnapshot,
+  AuthTokenStoreUpdate,
   StoredAuthTokens,
   SupabaseGoTrueAuthProviderOptions,
 } from '../../src/accountAuth/index.ts'
@@ -184,25 +186,53 @@ class FakeGoTrue {
 }
 
 class RecordingStore implements AuthTokenStore {
-  record: unknown = null
+  private readonly backing = createInMemoryAuthTokenStore()
+  private currentRecord: unknown = null
+  malformedRecord?: unknown
+  get record(): unknown { return this.malformedRecord ?? this.currentRecord }
   saves = 0
   clears = 0
   failLoad = false
   failSave = false
   failClear = false
-  async load(): Promise<unknown> {
+
+  async load(): Promise<AuthTokenStoreSnapshot> {
     if (this.failLoad) throw new Error('store load failed')
-    return this.record
+    const snapshot = await this.backing.load()
+    return this.malformedRecord === undefined ? snapshot : { ...snapshot, record: this.malformedRecord }
   }
-  async save(tokens: StoredAuthTokens): Promise<void> {
-    if (this.failSave) throw new Error('store save failed')
-    this.saves += 1
-    this.record = { ...tokens }
+
+  async compareAndSet(revision: string, update: AuthTokenStoreUpdate): Promise<AuthTokenStoreSnapshot | null> {
+    if (update.kind === 'clear' ? this.failClear : this.failSave) throw new Error('store update failed')
+    const updated = await this.backing.compareAndSet(revision, update)
+    if (updated) {
+      if (update.kind === 'clear') this.clears += 1
+      else this.saves += 1
+      this.currentRecord = updated.record
+      this.malformedRecord = undefined
+    }
+    return updated
   }
-  async clear(): Promise<void> {
-    if (this.failClear) throw new Error('store clear failed')
-    this.clears += 1
-    this.record = null
+
+  withRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
+    return this.backing.withRefreshLock(operation)
+  }
+}
+
+function deferUpdate(
+  store: AuthTokenStore,
+  kind: AuthTokenStoreUpdate['kind'],
+  started: ReturnType<typeof deferred<void>>,
+  release: ReturnType<typeof deferred<void>>,
+): void {
+  const commit = store.compareAndSet.bind(store)
+  store.compareAndSet = async (revision, update) => {
+    if (update.kind === kind) {
+      store.compareAndSet = commit
+      started.resolve()
+      await release.promise
+    }
+    return commit(revision, update)
   }
 }
 
@@ -496,7 +526,9 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
       const ctx = setup()
       const challengeId = await challengeFor(ctx.provider)
       const gate = deferred<void>()
+      const started = deferred<void>()
       ctx.gotrue.override('/auth/v1/verify', async (req) => {
+        started.resolve()
         await gate.promise
         return (ctx.gotrue as unknown as { handle(r: RecordedRequest): Response }).handle(req)
       })
@@ -705,7 +737,7 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
       ]
       for (const record of records) {
         const ctx = setup()
-        ctx.store.record = record
+        ctx.store.malformedRecord = record
         const restored = await ctx.provider.restoreSession()
         assert.equal(restored.status === 'unauthorized' && restored.reason, 'invalidToken', JSON.stringify(record))
         assert.equal(ctx.store.record, null)
@@ -835,7 +867,7 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
         if (result.status === 'networkError') assert.equal(result.retryable, c.retryable, c.name)
         assert.equal(ctx.store.record, null, c.name)
         await new Promise((r) => setImmediate(r))
-        assert.equal([...ctx.gotrue.sessions.values()].every((s) => s.revoked), true, `${c.name}: rotated session revoked`)
+        assert.equal(ctx.gotrue.count('/auth/v1/logout'), 0, `${c.name}: uncertain refresh bearer was not revoked`)
       }
     })
 
@@ -894,6 +926,76 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
     })
   })
 
+  describe('Frosted Glass shared store fencing', () => {
+    test('a successful old refresh cannot replace a newly signed-in account', async () => {
+      const ctx = setup()
+      const other = setup({ tokenStore: ctx.store, fetch: ctx.gotrue.fetch, now: () => ctx.gotrue.nowMs })
+      await signedIn(ctx)
+      const started = deferred<void>()
+      const release = deferred<void>()
+      ctx.gotrue.override('/auth/v1/token', async () => {
+        started.resolve()
+        await release.promise
+        return json(200, ctx.gotrue.issue(EMAIL_A))
+      })
+      const stale = ctx.provider.recoverSession()
+      await started.promise
+      const winner = await signedIn(other, EMAIL_B)
+      release.resolve()
+      assert.equal((await stale).status, 'guest')
+      assert.equal((ctx.store.record as StoredAuthTokens).accessToken, winner.token)
+    })
+
+    test('a terminal old refresh cannot clear a newly signed-in account', async () => {
+      const ctx = setup()
+      const other = setup({ tokenStore: ctx.store, fetch: ctx.gotrue.fetch, now: () => ctx.gotrue.nowMs })
+      await signedIn(ctx)
+      const started = deferred<void>()
+      const release = deferred<void>()
+      ctx.gotrue.override('/auth/v1/token', async () => {
+        started.resolve()
+        await release.promise
+        return json(400, { error_code: 'refresh_token_not_found' })
+      })
+      const stale = ctx.provider.recoverSession()
+      await started.promise
+      const winner = await signedIn(other, EMAIL_B)
+      release.resolve()
+      assert.equal((await stale).status, 'guest')
+      assert.equal((ctx.store.record as StoredAuthTokens).accessToken, winner.token)
+    })
+
+    test('late write after sign-out cannot overwrite a fresh sign-in on the same provider', async () => {
+      const ctx = setup()
+      await signedIn(ctx)
+      const started = deferred<void>()
+      const release = deferred<void>()
+      deferUpdate(ctx.store, 'rotate', started, release)
+      const stale = ctx.provider.recoverSession()
+      await started.promise
+      assert.equal((await ctx.provider.signOut()).status, 'signedOut')
+      const winner = await signedIn(ctx, EMAIL_B)
+      release.resolve()
+      assert.equal((await stale).status, 'guest')
+      assert.equal((ctx.store.record as StoredAuthTokens | null)?.accessToken, winner.token)
+    })
+
+    test('delayed terminal cleanup cannot erase a fresh sign-in on the same provider', async () => {
+      const ctx = setup()
+      await signedIn(ctx)
+      const started = deferred<void>()
+      const release = deferred<void>()
+      deferUpdate(ctx.store, 'clear', started, release)
+      ctx.gotrue.override('/auth/v1/token', () => json(400, { error_code: 'refresh_token_not_found' }))
+      const stale = ctx.provider.recoverSession()
+      await started.promise
+      const winner = await signedIn(ctx, EMAIL_B)
+      release.resolve()
+      assert.equal((await stale).status, 'guest')
+      assert.equal((ctx.store.record as StoredAuthTokens | null)?.accessToken, winner.token)
+    })
+  })
+
   describe('sign-out', () => {
     test('revokes remotely with the user bearer and clears local tokens', async () => {
       const ctx = setup()
@@ -943,11 +1045,14 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
       const ctx = setup()
       const challengeId = await challengeFor(ctx.provider)
       const gate = deferred<void>()
+      const started = deferred<void>()
       ctx.gotrue.override('/auth/v1/verify', async (req) => {
+        started.resolve()
         await gate.promise
         return (ctx.gotrue as unknown as { handle(r: RecordedRequest): Response }).handle(req)
       })
       const pending = ctx.provider.verifyEmailOtp({ challengeId, code: GOOD_CODE })
+      await started.promise
       await ctx.provider.signOut()
       gate.resolve()
       const result = await pending
