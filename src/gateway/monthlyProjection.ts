@@ -7,6 +7,7 @@ import {
   parseYearMonth,
 } from './localRelease.ts'
 import {
+  hasNamespaceDelimiter,
   isPlainObject,
   sanitizeBlock,
   sanitizePortableText,
@@ -274,13 +275,11 @@ function validateMonthlyBase(
   }
   const finalizedChallengeIds = new Set<string>()
   for (const id of rf.finalizedChallengeIds) {
-    if (
-      typeof id !== 'string' ||
-      id.trim().length === 0 ||
-      id.startsWith('drafts.') ||
-      finalizedChallengeIds.has(id)
-    ) {
+    if (typeof id !== 'string' || id.trim().length === 0 || finalizedChallengeIds.has(id)) {
       return { ok: false, reason: 'invalidCalendarAssignment' }
+    }
+    if (hasNamespaceDelimiter(id)) {
+      return { ok: false, reason: 'draftDocument' }
     }
     finalizedChallengeIds.add(id)
   }
@@ -323,7 +322,7 @@ function validateMonthlyBase(
           ? rawSlot.challenge._ref.trim()
           : undefined
 
-    if (rawChallengeRef && rawChallengeRef.startsWith('drafts.')) {
+    if (rawChallengeRef && hasNamespaceDelimiter(rawChallengeRef)) {
       return { ok: false, reason: 'draftDocument' }
     }
 
@@ -333,7 +332,7 @@ function validateMonthlyBase(
       }
       let withdrawnId = rawChallengeRef
       if (isPlainObject(rawSlot.challenge) && typeof rawSlot.challenge._id === 'string') {
-        if (rawSlot.challenge._id.startsWith('drafts.')) {
+        if (hasNamespaceDelimiter(rawSlot.challenge._id)) {
           return { ok: false, reason: 'draftDocument' }
         }
         withdrawnId = rawSlot.challenge._id
@@ -359,7 +358,7 @@ function validateMonthlyBase(
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
     const ch = rawSlot.challenge
-    if (typeof ch._id !== 'string' || ch._id.trim().length === 0 || ch._id.startsWith('drafts.')) {
+    if (typeof ch._id !== 'string' || ch._id.trim().length === 0 || hasNamespaceDelimiter(ch._id)) {
       return { ok: false, reason: 'draftDocument' }
     }
     if (rawChallengeRef && rawChallengeRef !== ch._id) {
@@ -824,7 +823,7 @@ function validateDiscoveriesAndFullMonth(
           : isPlainObject(entry) && typeof entry._ref === 'string'
             ? entry._ref.trim()
             : ''
-      if (!ref || ref.startsWith('drafts.') || seenRefs.has(ref)) {
+      if (!ref || hasNamespaceDelimiter(ref) || seenRefs.has(ref)) {
         return { ok: false, reason: 'invalidCalendarAssignment' }
       }
       seenRefs.add(ref)
@@ -1261,7 +1260,7 @@ export function validateAndProjectNewsArticle(
 
   const doc = rawDoc
   const id = doc._id
-  if (typeof id !== 'string' || id.trim().length === 0 || id.startsWith('drafts.')) {
+  if (typeof id !== 'string' || id.trim().length === 0 || hasNamespaceDelimiter(id)) {
     return { ok: false, reason: 'draftDocument' }
   }
 
@@ -1384,10 +1383,6 @@ export function validateAndProjectNewsArticle(
       ...(coverCheck.coverImage ? { coverImage: coverCheck.coverImage } : {}),
     },
   }
-}
-
-function hasNamespaceDelimiter(value: unknown): boolean {
-  return typeof value === 'string' && value.includes('.')
 }
 
 /**

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, RotateCcw } from 'lucide-react'
+import '../components/challenge/challengePlayerAccessibility.css'
 import {
   formatChallengeOriginLabel,
   parseChallengeOrigin,
@@ -67,6 +68,7 @@ export type PersistedChallengeHostProps = {
   banner?: ReactNode
   footer?: ReactNode
   labels?: ChallengePlayerProps['labels']
+  renderScriptureSave?: ChallengePlayerProps['renderScriptureSave']
 }
 
 type ReadyPersistedChallengeHostProps = Omit<
@@ -92,12 +94,15 @@ function ReadyPersistedChallengeHost({
   banner,
   footer,
   labels,
+  renderScriptureSave,
 }: ReadyPersistedChallengeHostProps) {
   const snapshot = useReaderParticipation(store)
   const [rereadScreenId, setRereadScreenId] = useState<string | undefined>(undefined)
   const [finishStatus, setFinishStatus] = useState<'saving' | 'failed' | null>(null)
   const recordedOpenKey = useRef<string>('')
   const finishControllerRef = useRef(createPersistedChallengeFinishController())
+  const finishStatusRef = useRef<HTMLDivElement>(null)
+  const finishRecoveryRef = useRef<HTMLDivElement>(null)
 
   const challengeId = admittedChallenge.challengeId
   const view = selectChallengeParticipationView(snapshot.data, challengeId)
@@ -114,6 +119,14 @@ function ReadyPersistedChallengeHost({
   useEffect(() => {
     finishControllerRef.current.reset()
   }, [challengeId])
+
+  useEffect(() => {
+    if (finishStatus === 'saving') {
+      finishStatusRef.current?.focus()
+    } else if (finishStatus === 'failed') {
+      finishRecoveryRef.current?.focus()
+    }
+  }, [finishStatus])
 
   useEffect(() => {
     const today = getToday()
@@ -170,16 +183,62 @@ function ReadyPersistedChallengeHost({
     setFinishStatus('failed')
   }
 
-  if (finishStatus) {
+  if (finishStatus === 'saving') {
     return (
       <div className="standard-page challenge-reader-page">
-        <p role="status">{finishStatus === 'saving' ? 'Saving completion…' : 'Unable to save completion.'}</p>
-        {finishStatus === 'failed' && (
-          <>
-            <button type="button" onClick={() => void returnAfterWrite(store.flushPending())}>Retry Finish</button>
-            <button type="button" onClick={invokeReturnOnce}>{exitLabel}</button>
-          </>
-        )}
+        {banner}
+        <div
+          ref={finishStatusRef}
+          tabIndex={-1}
+          className="challenge-player__finish-status"
+          role="status"
+          aria-live="polite"
+        >
+          <p>Saving completion…</p>
+        </div>
+        {footer}
+      </div>
+    )
+  }
+
+  if (finishStatus === 'failed') {
+    return (
+      <div className="standard-page challenge-reader-page">
+        {banner}
+        <div
+          ref={finishRecoveryRef}
+          tabIndex={-1}
+          className="error-panel challenge-player__finish-recovery"
+          role="alert"
+          aria-labelledby="challenge-finish-failure-heading"
+          data-testid="challenge-finish-failure"
+        >
+          <h1 id="challenge-finish-failure-heading">Unable to save completion.</h1>
+          <p>
+            Your Challenge completion could not be saved to device storage yet. Check available
+            storage space and retry
+            {onExit ? `, or select ${exitLabel} to return without waiting` : ''}.
+          </p>
+          <div className="challenge-player__finish-actions">
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={() => void returnAfterWrite(store.flushPending())}
+            >
+              <RotateCcw size={16} aria-hidden="true" /> Retry Finish
+            </button>
+            {onExit && (
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={invokeReturnOnce}
+              >
+                <ArrowLeft size={16} aria-hidden="true" /> {exitLabel}
+              </button>
+            )}
+          </div>
+        </div>
+        {footer}
       </div>
     )
   }
@@ -196,6 +255,7 @@ function ReadyPersistedChallengeHost({
       banner={banner}
       footer={footer}
       labels={labels}
+      renderScriptureSave={renderScriptureSave}
       viewState={{
         screenId: effectiveScreenId,
         isSaved: view.isSaved,
@@ -311,6 +371,7 @@ export function PersistedChallengeHost({
   banner,
   footer,
   labels,
+  renderScriptureSave,
 }: PersistedChallengeHostProps) {
   assertValidAdmittedChallengeForHost(admittedChallenge, challenge, expectedNamespace)
   const resolvedOrigin = parseChallengeOrigin(origin)
@@ -369,6 +430,7 @@ export function PersistedChallengeHost({
       banner={banner}
       footer={footer}
       labels={labels}
+      renderScriptureSave={renderScriptureSave}
     />
   )
 }

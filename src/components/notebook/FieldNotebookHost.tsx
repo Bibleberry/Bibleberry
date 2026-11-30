@@ -5,6 +5,7 @@ import { parsePublicationYearMonth } from '../../participation/identity.ts'
 import { acknowledgeNotebookEntry, type ReaderParticipationStore } from '../../participation/store.ts'
 import type { CanonicalAwardId } from '../../participation/types.ts'
 import { useReaderParticipation } from '../../participation/useReaderParticipation.ts'
+import { SaveScriptureControl } from '../scriptureCapture/SaveScriptureControl.tsx'
 import { FieldNotebookView } from './FieldNotebookView.tsx'
 import {
   buildNotebookCollectionProjection,
@@ -176,6 +177,13 @@ export function FieldNotebookHost({
       onSelectTheme={setSelectedTheme}
       onOpenCard={handleOpenCard}
       onCloseCard={handleCloseCard}
+      renderCardScriptureCapture={scripture => (
+        <SaveScriptureControl
+          reference={scripture.reference}
+          translation={scripture.translation}
+          store={store}
+        />
+      )}
       onExit={onExit}
       exitLabel={exitLabel}
     />

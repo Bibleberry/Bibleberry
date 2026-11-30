@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BookOpen, X } from 'lucide-react'
 import type {
   EarnedScriptureCardSnapshot,
@@ -19,6 +19,10 @@ export interface EarnedScriptureCardViewerProps {
   readonly kind?: MonthlyAwardKind
   readonly discoveryTitle?: string
   readonly returnFocusRef?: { readonly current: HTMLElement | null }
+  /** Optional host-supplied store-connected capture renderer for the validated Card Scripture citation. */
+  readonly renderScriptureCapture?: (
+    scripture: EarnedScriptureCardSnapshot['scripture'],
+  ) => ReactNode
   readonly onClose: () => void
 }
 
@@ -43,6 +47,7 @@ export function EarnedScriptureCardViewer({
   kind,
   discoveryTitle,
   returnFocusRef,
+  renderScriptureCapture,
   onClose,
 }: EarnedScriptureCardViewerProps) {
   const validatedCard = useMemo(() => resolveValidatedCardSnapshot(card), [card])
@@ -189,13 +194,20 @@ export function EarnedScriptureCardViewer({
         </figure>
 
         <section className="earned-card-viewer__body" aria-label="Scripture and transcription">
-          <p className="earned-card-viewer__reference">
-            <BookOpen size={16} aria-hidden="true" />
-            <strong>{validatedCard.scripture.reference}</strong>
-            <span>
-              ({validatedCard.scripture.translation} · {validatedCard.scripture.book})
-            </span>
-          </p>
+          <div className="earned-card-viewer__scripture-row">
+            <p className="earned-card-viewer__reference">
+              <BookOpen size={16} aria-hidden="true" />
+              <strong>{validatedCard.scripture.reference}</strong>
+              <span>
+                ({validatedCard.scripture.translation} · {validatedCard.scripture.book})
+              </span>
+            </p>
+            {renderScriptureCapture && (
+              <div className="earned-card-viewer__capture">
+                {renderScriptureCapture(validatedCard.scripture)}
+              </div>
+            )}
+          </div>
 
           <div className="earned-card-viewer__transcription-group">
             <h3 className="earned-card-viewer__section-label">Accessible Transcription</h3>
