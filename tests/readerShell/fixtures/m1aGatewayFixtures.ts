@@ -415,6 +415,7 @@ export function buildDefaultCurrentMonthPayload(context: SyntheticServerContext 
 export function buildCurrentMonthProgressPayload(
   completedChallengeIds: readonly string[],
   context: SyntheticServerContext = serverContext,
+  thematicCard: GatewayEarnedScriptureCardInput | null = currentThematicEarnedCard,
 ) {
   const uniqueIds = Array.from(new Set(completedChallengeIds))
   const qualifyingCompleted = uniqueIds.filter(
@@ -443,7 +444,7 @@ export function buildCurrentMonthProgressPayload(
           ? {
               awardId: currentThematicAwardId,
               reservedCardId: currentThematicEarnedCard.cardDocumentId,
-              earnedCard: currentThematicEarnedCard,
+              ...(thematicCard ? { earnedCard: thematicCard } : {}),
             }
           : {}),
       },

@@ -91,6 +91,7 @@ test('reader browser suites run every newly wired suite after Chromium provision
 
   const expectedCommands = [
     'npm run test:performance',
+    'npx playwright test --config tests/accountSignIn/playwright.config.ts',
     'npx playwright test --config tests/appIntegration/playwright.config.ts',
     'npx playwright test --config tests/cardSharing/playwright.config.ts',
     'npx playwright test --config tests/challenge/playwright.config.ts',

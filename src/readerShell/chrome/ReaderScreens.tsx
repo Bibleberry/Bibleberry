@@ -411,7 +411,7 @@ export function ReaderScreens({
             <Activity mode={hidden ? 'hidden' : 'visible'}>
               <Suspense fallback={<ReaderRouteLoading />}>
                 {screen === 'collections:notebook'
-                  ? <FieldNotebookHost onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />
+                  ? <FieldNotebookHost showEarnedCardSharing onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />
                   : <SavedScriptureHost onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />}
               </Suspense>
             </Activity>

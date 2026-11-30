@@ -1,5 +1,5 @@
-import { useId, useMemo, useState } from 'react'
-import { Check, Copy, Share2 } from 'lucide-react'
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Check, Copy, Download, Share2 } from 'lucide-react'
 import {
   createCardSharingService,
   type CardShareOutcome,
@@ -13,28 +13,33 @@ export interface EarnedCardShareControlProps {
   readonly award: EarnedAwardRecord
   readonly participationData: ReaderParticipationData
   readonly shareService?: CardSharingService
+  readonly isCurrent?: () => boolean
   readonly onShareComplete?: (outcome: CardShareOutcome) => void
   readonly className?: string
 }
 
 const defaultShareService = createCardSharingService()
 
-/**
- * Accessible standalone Share control for an earned Scripture Card (R14-9).
- *
- * Designed for future integration into the Field Notebook and Month Screen without
- * mutating awards, `cardViewed`, `hubAnnouncementAcked`, or challenge progress.
- */
 export function EarnedCardShareControl({
   award,
   participationData,
   shareService = defaultShareService,
+  isCurrent = () => true,
   onShareComplete,
   className,
 }: EarnedCardShareControlProps) {
   const [isSharing, setIsSharing] = useState(false)
   const [lastOutcome, setLastOutcome] = useState<CardShareOutcome | null>(null)
   const [copiedText, setCopiedText] = useState(false)
+  const sharePending = useRef(false)
+  const activeView = useRef<AbortSignal | null>(null)
+  const shareButtonRef = useRef<HTMLButtonElement>(null)
+
+  useLayoutEffect(() => {
+    const lifetime = new AbortController()
+    activeView.current = lifetime.signal
+    return () => lifetime.abort()
+  }, [])
 
   const statusId = useId()
   const ineligibleId = useId()
@@ -53,17 +58,35 @@ export function EarnedCardShareControl({
     [lastOutcome],
   )
 
-  async function handleShare() {
-    if (isSharing || !eligibility.eligible) return
+  const continueShare = lastOutcome?.status === 'awaiting-activation' ? lastOutcome.continueShare : undefined
+  const download = lastOutcome?.status === 'awaiting-activation' || lastOutcome?.status === 'failed'
+    ? lastOutcome.download
+    : undefined
+
+  async function runAction(action: () => Promise<CardShareOutcome>) {
+    const view = activeView.current
+    if (!view || view.aborted || sharePending.current || !eligibility.eligible) return
+    sharePending.current = true
     setIsSharing(true)
+    setLastOutcome(null)
     setCopiedText(false)
     try {
-      const outcome = await shareService.shareEarnedCard({ award, participationData })
+      const outcome = await action()
+      if (view.aborted) return
       setLastOutcome(outcome)
-      onShareComplete?.(outcome)
+      if (outcome.status !== 'awaiting-activation') onShareComplete?.(outcome)
     } finally {
+      sharePending.current = false
       setIsSharing(false)
     }
+  }
+
+  function startShare() {
+    const view = activeView.current
+    void runAction(continueShare ?? (() => shareService.shareEarnedCard(
+      { award, participationData },
+      () => view?.aborted === false && isCurrent(),
+    )))
   }
 
   async function handleCopyText(shareText: string) {
@@ -79,7 +102,7 @@ export function EarnedCardShareControl({
   }
 
   const canCopyText =
-    lastOutcome?.status === 'downloaded'
+    eligibility.eligible && lastOutcome?.status === 'downloaded'
     && typeof navigator !== 'undefined'
     && typeof navigator.clipboard?.writeText === 'function'
 
@@ -93,19 +116,33 @@ export function EarnedCardShareControl({
     >
       <div className="earned-card-share-control__actions">
         <button
+          ref={shareButtonRef}
           type="button"
           className="button button--secondary button--small earned-card-share-control__button"
-          disabled={!eligibility.eligible || isSharing}
+          disabled={!eligibility.eligible}
+          aria-disabled={isSharing || undefined}
           aria-busy={isSharing || undefined}
-          aria-label={`Share ${cardTitle}`}
-          aria-describedby={!eligibility.eligible ? ineligibleId : outcomePresentation ? statusId : undefined}
-          onClick={() => {
-            void handleShare()
-          }}
+          aria-label={continueShare ? `Share prepared card: ${cardTitle}` : `Share ${cardTitle}`}
+          aria-describedby={!eligibility.eligible ? ineligibleId : isSharing || outcomePresentation ? statusId : undefined}
+          onClick={startShare}
         >
           <Share2 size={16} aria-hidden="true" />
-          <span>{isSharing ? 'Preparing card…' : 'Share card'}</span>
+          <span>{isSharing ? 'Preparing card…' : continueShare ? 'Share prepared card' : 'Share card'}</span>
         </button>
+
+        {eligibility.eligible && download && (
+          <button
+            type="button"
+            className="button button--secondary button--small earned-card-share-control__button"
+            onClick={() => {
+              shareButtonRef.current?.focus()
+              void runAction(download)
+            }}
+          >
+            <Download size={16} aria-hidden="true" />
+            <span>Download card</span>
+          </button>
+        )}
 
         {canCopyText && outcomePresentation?.shareText && (
           <button
@@ -133,6 +170,12 @@ export function EarnedCardShareControl({
       {!eligibility.eligible && (
         <p id={ineligibleId} className="earned-card-share-control__reason">
           {eligibility.message}
+        </p>
+      )}
+
+      {eligibility.eligible && isSharing && (
+        <p id={statusId} role="status" className="earned-card-share-control__status">
+          Preparing card for sharing…
         </p>
       )}
 
