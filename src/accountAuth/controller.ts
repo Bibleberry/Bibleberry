@@ -99,6 +99,8 @@ export class AccountSessionController {
   private lifecycleCheck: AuthSessionCheck | null | undefined
   private lifecycleEpoch?: number
   private lastVerifiedState?: AuthenticatedState
+  // An exhausted or lost installation cannot fall back to unbound restoration.
+  private hasLifecycleInstallation = false
 
   constructor(provider: AuthProvider, options: AccountSessionControllerOptions = {}) {
     this.provider = provider
@@ -182,7 +184,11 @@ export class AccountSessionController {
     | { ok: false; nextState: AccountSessionState; error: AuthControllerError } {
     const validation = validateVerifiedAuthSession(rawSession, this.now())
     if (validation.valid) {
-      this.lifecycleCheck = this.provider.sessionLifecycle?.createCheck(rawSession)
+      const lifecycle = this.provider.sessionLifecycle
+      if (lifecycle) {
+        this.lifecycleCheck = lifecycle.createCheck(rawSession)
+        this.hasLifecycleInstallation = true
+      }
       return { ok: true, session: validation.session }
     }
 
@@ -309,6 +315,10 @@ export class AccountSessionController {
       if (!isSessionExpired(this.state.session, this.now())) {
         return { ok: true, state: this.state }
       }
+    }
+    if (this.hasLifecycleInstallation) return this.recoverBoundSession(options)
+
+    if (this.state.status === 'authenticated') {
       const expiredError = makeError('expired', 'Authenticated session has expired.', true, 'sessionExpired')
       this.setState({
         status: 'expired',
@@ -390,6 +400,7 @@ export class AccountSessionController {
 
     const previousState =
       this.state.status === 'expired' ? this.state : ({ status: 'guest' } as AccountSessionState)
+    this.hasLifecycleInstallation = false
     this.clearLifecycleSession()
     this.returnStateOnCancel = previousState
     const { epoch, signal, cleanup } = this.beginOperation(options?.signal)
@@ -639,6 +650,8 @@ export class AccountSessionController {
       return { ok: false, state: this.state, error }
     }
 
+    if (this.hasLifecycleInstallation) return this.recoverBoundSession(options)
+
     const previousState = this.state
     this.returnStateOnCancel = previousState
     const { epoch, signal, cleanup } = this.beginOperation(options?.signal)
@@ -681,6 +694,15 @@ export class AccountSessionController {
       cleanup()
       this.clearActiveAbort(epoch)
     }
+  }
+
+  private async recoverBoundSession(options?: AuthOperationOptions): Promise<AuthActionOutcome> {
+    if (this.lifecycleCheck) {
+      const outcome = await this.maintainSession(options)
+      if (!outcome.ok || outcome.state.status !== 'guest') return outcome
+    }
+    const error = makeError('invalidSession', 'The prior account session is unavailable. Sign in to continue.', false)
+    return { ok: false, state: this.state, error }
   }
 
   private clearLifecycleSession(): void {
@@ -792,6 +814,7 @@ export class AccountSessionController {
   }
 
   async signOut(options?: AuthOperationOptions): Promise<AuthActionOutcome> {
+    this.hasLifecycleInstallation = false
     this.clearLifecycleSession()
     const { epoch, signal, cleanup } = this.beginOperation(options?.signal)
     this.setState({ status: 'signingOut' })

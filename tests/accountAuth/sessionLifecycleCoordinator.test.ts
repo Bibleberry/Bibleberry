@@ -627,3 +627,109 @@ test('an explicitly cancelled transfer releases its state and lets deferred fore
   assert.deepEqual(run.commits, [])
   assert.equal(run.clearances, 0)
 })
+
+for (const method of ['restoreSession', 'recoverSession'] as const) {
+  test(method + ' after retry exhaustion preserves the successful receipt and G08 claim', async t => {
+    const run = await setup({ retry: { maxRetries: 0, delayMs: () => 1 } })
+    t.after(run.coordinator.dispose)
+    let claims = 0
+    let confirmations = 0
+    const feedback = createMergeFeedbackModel({
+      controller: run.controller,
+      getEvidence: run.getEvidence,
+      acknowledgements: {
+        async isAcknowledged() { return claims > 0 },
+        async claim() { claims++; return true },
+      },
+    })
+    t.after(feedback.dispose)
+    feedback.subscribe(() => { if (feedback.getState().status === 'success') confirmations++ })
+    await run.emit('coldStart')
+    const first = run.controller.getState()
+    assert.equal(first.status === 'authenticated' && first.syncStatus, 'synced')
+    assert.equal(claims, 1)
+
+    run.intercept.set(userPath, () => json({}, 503))
+    await run.advance(240_000)
+    assert.equal(run.controller.getState().status, 'expired')
+    run.intercept.delete(userPath)
+    run.setOnline(false)
+    run.setOnline(true)
+    await flush()
+    assert.equal(run.controller.getState().status, 'expired')
+
+    const restored = await run.controller[method]()
+    await flush()
+    assert.equal(restored.ok, true)
+    assert.equal(restored.state.status === 'authenticated' && restored.state.syncStatus, 'synced')
+    if (first.status !== 'authenticated' || restored.state.status !== 'authenticated') return assert.fail()
+    assert.strictEqual(restored.state.lastSyncOutcome, first.lastSyncOutcome)
+    assert.deepEqual(run.requests, [userPath, refreshPath, userPath, userPath])
+    assert.deepEqual(run.reads, [accountA])
+    assert.deepEqual(run.commits, [accountA])
+    assert.equal(run.clearances, 1)
+    assert.equal(claims, 1)
+    assert.equal(confirmations, 1)
+    assert.equal(run.pendingTimers, 1)
+    await run.advance(240_000)
+    assert.deepEqual(run.requests.slice(-2), [refreshPath, userPath])
+  })
+
+  test(method + ' after retryable verification preserves the failed transfer for explicit retry', async t => {
+    const run = await setup()
+    t.after(run.coordinator.dispose)
+    run.failCommit(true)
+    await run.emit('coldStart')
+    const original = run.controller.getState()
+    assert.equal(original.status === 'authenticated' && original.syncStatus, 'syncFailed')
+    run.intercept.set(userPath, () => json({}, 503))
+    await run.advance(240_000)
+    assert.equal(run.controller.getState().status, 'expired')
+
+    run.intercept.delete(userPath)
+    run.failCommit(false)
+    const restored = await run.controller[method]()
+    await flush()
+    assert.equal(restored.ok, true)
+    assert.equal(restored.state.status === 'authenticated' && restored.state.syncStatus, 'syncFailed')
+    if (original.status !== 'authenticated' || restored.state.status !== 'authenticated') return assert.fail()
+    assert.strictEqual(restored.state.lastSyncOutcome, original.lastSyncOutcome)
+    assert.strictEqual(restored.state.lastError, original.lastError)
+    assert.deepEqual(run.reads, [accountA])
+    assert.deepEqual(run.commits, [accountA])
+    assert.equal(run.clearances, 0)
+    assert.equal((await run.controller.retrySync()).ok, true)
+    assert.deepEqual(run.keys, ['synthetic-existing-attempt', 'synthetic-existing-attempt'])
+    assert.equal(run.clearances, 1)
+  })
+
+  for (const replacement of [accountA, accountB]) {
+    const replacementKind = replacement === accountA ? 'same-account reinstall' : 'different-account replacement'
+    test(method + ' rejects a ' + replacementKind + ' after suspension', async t => {
+      const run = await setup()
+      t.after(run.coordinator.dispose)
+      await run.emit('coldStart')
+      run.intercept.set(userPath, () => json({}, 503))
+      await run.advance(240_000)
+      assert.equal(run.controller.getState().status, 'expired')
+      await run.install(replacement)
+      const winner = await run.slot.load()
+      run.intercept.delete(userPath)
+
+      for (const operation of [method, 'restoreSession', 'recoverSession'] as const) {
+        const outcome = await run.controller[operation]()
+        assert.equal(outcome.state.status, 'guest')
+        assert.equal(outcome.ok, false)
+      }
+      assert.equal((await run.controller.retrySync()).ok, false)
+      assert.strictEqual(await run.slot.load(), winner)
+      assert.deepEqual(run.requests, [userPath, refreshPath, userPath])
+      assert.deepEqual(run.reads, [accountA])
+      assert.deepEqual(run.commits, [accountA])
+      assert.equal(run.clearances, 1)
+
+      const signedIn = await run.verify(emailB)
+      assert.equal(signedIn.state.status === 'authenticated' && signedIn.state.session.accountId, accountB)
+    })
+  }
+}
