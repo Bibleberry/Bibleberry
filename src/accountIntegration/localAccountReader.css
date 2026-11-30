@@ -1,0 +1,16 @@
+.local-account-reader {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+}
+
+.local-account-reader > .r06-shell {
+  height: auto;
+  min-height: 0;
+}
+
+.local-account-panel {
+  padding: 0.5rem 1rem;
+  max-height: 50dvh;
+  overflow: auto;
+}

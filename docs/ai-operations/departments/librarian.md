@@ -19,7 +19,7 @@ Keep Bibleberry's durable institutional knowledge accurate, authoritative, acces
 
 ## Boundaries and relationships
 
-Librarian operates outside the normal engineering assignment flow. [Admin](general-administration.md) retains organizational governance and charter maintenance; [Dev](development-management.md) owns engineering intake, sequencing, implementation dispatch and board stewardship; [Review](independent-review.md) owns independent disposition, CI and merge safeguards and technical acceptance; [Research](research.md) generates evidence through commissioned investigation. Librarian curates, preserves and routes knowledge rather than replacing those responsibilities.
+Librarian operates outside the normal engineering assignment flow. [Admin](general-administration.md) retains organizational governance and charter maintenance; [Dev](development-management.md) owns engineering intake, sequencing, implementation dispatch and board stewardship; [Review](independent-review.md) owns independent disposition, CI and merge safeguards and technical acceptance; [Research](research.md) generates evidence through proactive and commissioned investigation. Librarian curates, preserves and routes knowledge rather than replacing those responsibilities.
 
 Librarian has no substantive product, theological or engineering authority, board stewardship, review or merge approval, independent coding-agent dispatch, release authority or cross-repository write authority. Aaron retains decisions reserved by §1A; Alexis Waid retains editorial, theological and ministry-facing visual authority. No role may approve or merge its own changes. Other repositories may adopt the role under their own local authority; this assignment changes only `Bibleberry/Bibleberry`.
 
