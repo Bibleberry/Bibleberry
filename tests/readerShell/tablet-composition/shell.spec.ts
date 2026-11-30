@@ -13,11 +13,12 @@ test.describe.configure({ timeout: 180_000 })
 
 test.beforeAll(async () => {
   test.setTimeout(300_000)
-  await mkdir(evidenceDir, { recursive: true })
+  if (!artifactDir) await mkdir(evidenceDir, { recursive: true })
   r06 = await serveProductionBundle('r06')
   if (artifactDir && !r06.source.startsWith('artifact ')) {
     throw new Error(`Expected the configured prebuilt R06 artifact; got ${r06.source}`)
   }
+  console.log(`Tablet R06 source: ${r06.source}`)
 })
 
 test.afterAll(async () => { await r06?.close() })
@@ -71,7 +72,8 @@ async function measureComposition(page: Page) {
 }
 
 async function saveEvidence(page: Page, name: string) {
-  await page.screenshot({ path: `${evidenceDir}/${name}.png`, fullPage: true })
+  const path = artifactDir ? test.info().outputPath(`${name}.png`) : `${evidenceDir}/${name}.png`
+  await page.screenshot({ path, fullPage: true })
 }
 
 for (const orientation of [

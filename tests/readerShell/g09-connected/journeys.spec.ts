@@ -49,6 +49,7 @@ let legacy: ServedBundle
 test.beforeAll(async () => {
   test.setTimeout(300_000)
   ;[r06, legacy] = await Promise.all([serveProductionBundle('r06'), serveProductionBundle('legacy')])
+  console.log(`G09 R06 source: ${r06.source}; legacy source: ${legacy.source}`)
 })
 
 test.afterAll(async () => {

@@ -561,7 +561,7 @@ jobs:
   r06-release-artifact:
     name: Build and verify R06 release artifact
     # Claude Says (#367): builds the shipped R06 staging artifact (not the ordinary legacy build)
-    # with the reviewed preflight tooling, then verifies it and runs smoke and G09. No deployment.
+    # with the reviewed preflight tooling, then verifies it and runs browser acceptance. No deployment.
     runs-on: ubuntu-24.04
 
     steps:
@@ -618,7 +618,7 @@ jobs:
             echo "| Artifact SHA-256 | \`$artifact_sha256\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Run connected G09 against the verified R06 artifact
+      - name: Run G09, Notebook and tablet against the verified R06 artifact
         if: steps.scope.outputs.should_run == 'true'
         env:
           R06_ARTIFACT_COMMIT: ${{ steps.preflight.outputs.commit }}
@@ -630,10 +630,11 @@ jobs:
           node scripts/release/r06-preflight.mjs verify "$R06_ARTIFACT_COMMIT" "$R06_MANIFEST_SHA256" "$RUNNER_TEMP/r06-artifact" 2>&1 | tee "$RUNNER_TEMP/r06-g09.log"
           test -s "$R06_G09_ARTIFACT_DIR/index.html"
           {
-            echo "G09 R06 artifact: $R06_G09_ARTIFACT_DIR (manifest SHA-256 $R06_MANIFEST_SHA256)"
-            echo "The flag-off case builds the ordinary legacy bundle. Any expected failures are unresolved findings."
+            echo "R06 browser acceptance: $R06_G09_ARTIFACT_DIR (manifest SHA-256 $R06_MANIFEST_SHA256)"
+            echo "The separate G09 flag-off case builds the ordinary legacy bundle."
           } | tee -a "$RUNNER_TEMP/r06-g09.log"
-          npx --no-install playwright test --config tests/readerShell/playwright.config.ts g09-connected/journeys.spec.ts 2>&1 | tee -a "$RUNNER_TEMP/r06-g09.log"
+          npx --no-install playwright test --config tests/readerShell/playwright.config.ts \
+            '(g09-connected/journeys|notebook-journeys/shell|tablet-composition/shell)\.spec\.ts$' 2>&1 | tee -a "$RUNNER_TEMP/r06-g09.log"
 
       - name: Upload R06 artifact CI diagnostics
         if: always() && steps.scope.outputs.should_run == 'true'
