@@ -79,6 +79,12 @@ export function createGatewayChallengeProvider(
       const base = rawBase.replace(/\/+$/, '')
       const url = `${base}/api/challenges/${encodeURIComponent(cleanSlug)}`
       const fetchFn = options?.fetchImpl ?? config?.fetchImpl ?? fetch
+      const signal = options?.signal
+      signal?.throwIfAborted()
+
+      // Only a detail request needs the mapper. Fetch its code alongside the
+      // gateway response, then keep HTTP and envelope checks ahead of mapping.
+      const pendingMapper = import('../sanity/mapChallenge.ts').catch(() => undefined)
 
       let response: Response
       try {
@@ -87,7 +93,7 @@ export function createGatewayChallengeProvider(
           headers: {
             Accept: 'application/json',
           },
-          signal: options?.signal,
+          signal,
         })
       } catch (err: unknown) {
         if (err instanceof DOMException && err.name === 'AbortError') {
@@ -165,11 +171,8 @@ export function createGatewayChallengeProvider(
         }
       }
 
-      // Today and navigation share this provider. Load the full document mapper
-      // only for a successful detail envelope, before any Challenge can be admitted.
-      const signal = options?.signal
       signal?.throwIfAborted()
-      const mapper = await import('../sanity/mapChallenge.ts').catch(() => undefined)
+      const mapper = await pendingMapper
       signal?.throwIfAborted()
       if (!mapper) {
         return {
