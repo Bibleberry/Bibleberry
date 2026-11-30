@@ -46,32 +46,56 @@ export interface StoredAuthTokens {
   readonly expiresAt: number
 }
 
-/**
- * Caller-injected secure session persistence (for example, a future native Keychain/Keystore
- * adapter). `load()` returns `unknown` because persisted data is untrusted and is validated by the
- * provider before use. Implementations must never log the record.
- */
-export interface AuthTokenStore {
-  load(): Promise<unknown>
-  save(tokens: StoredAuthTokens): Promise<void>
-  clear(): Promise<void>
+export interface AuthTokenStoreSnapshot {
+  /** Opaque revision of the entire slot, including an empty slot. */
+  readonly revision: string
+  /** Identifies one local installation across rotations, even when the same account signs in again. */
+  readonly owner: string | null
+  /** Persisted tokens are untrusted until parsed and verified by the provider. */
+  readonly record: unknown
 }
 
+export type AuthTokenStoreUpdate =
+  | { readonly kind: 'install' | 'rotate'; readonly tokens: StoredAuthTokens }
+  | { readonly kind: 'clear' }
+
 /**
- * Non-persistent token store. The session lives only for this JS realm; it is suitable for tests
- * and for an explicitly ephemeral session. It is never used implicitly.
+ * One secure session slot. All clients of the same backing slot must share its atomic updates
+ * and refresh exclusion. Reads observe a coherent snapshot. A successful update issues a
+ * never-reused revision, including on clear; install also issues a new owner, rotate preserves
+ * its owner and clear resets it. A conflict returns null. A rejected update committed nothing.
+ * Implementations must never log the snapshot or its contents.
  */
+export interface AuthTokenStore {
+  load(): Promise<AuthTokenStoreSnapshot>
+  compareAndSet(revision: string, update: AuthTokenStoreUpdate): Promise<AuthTokenStoreSnapshot | null>
+  /** Serialize refresh attempts across all clients of this slot. Reads and writes remain independent. */
+  withRefreshLock<T>(operation: () => Promise<T>): Promise<T>
+}
+
+/** Non-persistent token store explicitly shared by callers in one JS realm. */
 export function createInMemoryAuthTokenStore(): AuthTokenStore {
-  let record: StoredAuthTokens | null = null
+  let revision = 0n
+  let snapshot: AuthTokenStoreSnapshot = Object.freeze({ revision: '0', owner: null, record: null })
+  let refreshQueue = Promise.resolve()
   return {
     async load() {
-      return record
+      return snapshot
     },
-    async save(tokens) {
-      record = { ...tokens }
+    async compareAndSet(expectedRevision, update) {
+      if (snapshot.revision !== expectedRevision) return null
+      const nextRevision = String(++revision)
+      snapshot = Object.freeze({
+        revision: nextRevision,
+        owner: update.kind === 'install' ? nextRevision : update.kind === 'clear' ? null : snapshot.owner,
+        record: update.kind === 'clear' ? null : Object.freeze({ ...update.tokens }),
+      })
+      return snapshot
     },
-    async clear() {
-      record = null
+    withRefreshLock(operation) {
+      const result = refreshQueue.then(operation)
+      refreshQueue = result.then(() => undefined, () => undefined)
+      return result
     },
   }
 }
@@ -275,9 +299,10 @@ type VerifiedUserResult =
   | { readonly ok: true; readonly accountId: AccountId; readonly email?: string }
   | { readonly ok: false; readonly failure: 'unauthorized' | 'rateLimited' | 'network' | 'malformed' | 'aborted'; readonly retryable: boolean }
 
-type RefreshOutcome =
-  | { readonly kind: 'session'; readonly session: VerifiedAuthSession }
-  | { readonly kind: 'result'; readonly result: AuthProviderRestoreResult }
+type StoredSession = { snapshot: AuthTokenStoreSnapshot; tokens: StoredAuthTokens }
+type LoadedSession =
+  | { kind: 'tokens'; stored: StoredSession }
+  | { kind: 'result'; result: AuthProviderRestoreResult }
 
 interface PendingChallenge {
   readonly challengeId: string
@@ -303,6 +328,7 @@ const MSG = {
   identityMismatch: 'The verified account did not match this sign-in.',
   supersededBySignOut: 'Sign-in was cancelled because the session was signed out.',
   supersededByNewerRequest: 'A newer verification code was requested.',
+  supersededSession: 'Sign-in was cancelled because the saved session changed.',
   storeRead: 'The saved session could not be read.',
   storeWrite: 'The session could not be saved securely.',
   storeClear: 'The saved session could not be cleared on this device.',
@@ -334,14 +360,13 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
   /** Incremented by every OTP request; only the newest request may install a challenge. */
   private otpSequence = 0
   private pending: PendingChallenge | null = null
-  private refreshInFlight: { refreshToken: string; generation: number; promise: Promise<RefreshOutcome> } | null = null
 
   constructor(options: SupabaseGoTrueAuthProviderOptions) {
     if (!options || !isPublishableSupabaseKey(options.apiKey)) {
       throw new TypeError('A Supabase publishable/anon project key is required')
     }
     if (!options.tokenStore || typeof options.tokenStore.load !== 'function' ||
-        typeof options.tokenStore.save !== 'function' || typeof options.tokenStore.clear !== 'function') {
+        typeof options.tokenStore.compareAndSet !== 'function' || typeof options.tokenStore.withRefreshLock !== 'function') {
       throw new TypeError('An injected AuthTokenStore is required')
     }
     this.baseUrl = validateBaseUrl(options.url)
@@ -453,10 +478,21 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     }
     if (options?.signal?.aborted) return { status: 'aborted', message: MSG.aborted }
 
+    const sequence = this.otpSequence
     pending.inFlight = true
-    pending.attempts += 1
+    let snapshot: AuthTokenStoreSnapshot
     let result: HttpResult
     try {
+      try {
+        snapshot = await this.tokenStore.load()
+      } catch {
+        return this.nonRetryableError(MSG.storeRead)
+      }
+      if (pending.generation !== this.generation || this.pending !== pending) {
+        return { status: 'cancelled', message: MSG.supersededSession }
+      }
+      if (options?.signal?.aborted) return { status: 'aborted', message: MSG.aborted }
+      pending.attempts += 1
       result = await this.request('/auth/v1/verify', {
         method: 'POST',
         body: { type: 'email', email: pending.email, token: request.code.trim() },
@@ -466,8 +502,11 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     }
 
     if (pending.generation !== this.generation || this.pending !== pending) {
-      if (result.kind === 'ok') this.revokeQuietly(parseTokenResponse(result.body, this.now())?.accessToken)
-      return { status: 'cancelled', message: MSG.supersededBySignOut }
+      if (result.kind === 'ok') this.revokeUnpublishedSignIn(parseTokenResponse(result.body, this.now())?.accessToken)
+      return {
+        status: 'cancelled',
+        message: pending.generation !== this.generation ? MSG.supersededBySignOut : MSG.supersededByNewerRequest,
+      }
     }
 
     switch (result.kind) {
@@ -503,83 +542,65 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
       return { status: 'networkError', retryable: false, message: MSG.malformed }
     }
     if (options?.signal?.aborted) {
-      this.revokeQuietly(tokens.accessToken)
+      this.revokeUnpublishedSignIn(tokens.accessToken)
       return { status: 'aborted', message: MSG.aborted }
     }
 
-    const promoted = await this.promote(tokens, {
-      expectedEmail: pending.email,
-      generation: pending.generation,
-      signal: options?.signal,
-    })
-    if (promoted.kind === 'result') return this.restoreResultToSignIn(promoted.result)
-    this.log('GoTrue email OTP verified.')
-    return { status: 'authenticated', session: promoted.session }
+    return this.promoteSignIn(tokens, snapshot, pending, sequence, options?.signal)
   }
 
   async restoreSession(options?: AuthOperationOptions): Promise<AuthProviderRestoreResult> {
     if (options?.signal?.aborted) return { status: 'aborted', message: MSG.aborted }
     const generation = this.generation
-    const loaded = await this.loadStored()
-    if (loaded.kind === 'error') return loaded.result
-    if (loaded.kind === 'empty') return { status: 'guest' }
-    const stored = loaded.tokens
-
-    if (stored.expiresAt - this.refreshLeewayMs <= this.now()) {
+    const loaded = await this.loadStored(generation)
+    if (loaded.kind === 'result') return loaded.result
+    const stored = loaded.stored
+    if (stored.tokens.expiresAt - this.refreshLeewayMs <= this.now()) {
       return this.refreshAndPromote(stored, generation, options?.signal)
     }
 
-    const verified = await this.fetchVerifiedUser(stored.accessToken, options?.signal)
+    const verified = await this.fetchVerifiedUser(stored.tokens.accessToken, options?.signal)
+    if (options?.signal?.aborted) return { status: 'aborted', message: MSG.aborted }
     if (generation !== this.generation) return { status: 'guest' }
-    if (!verified.ok) {
-      switch (verified.failure) {
-        case 'aborted':
-          return { status: 'aborted', message: MSG.aborted }
-        case 'rateLimited':
-          return { status: 'unauthorized', reason: 'rateLimited', message: MSG.rateLimited }
-        case 'network':
-          return { status: 'networkError', retryable: true, message: MSG.network }
-        case 'malformed':
-          return { status: 'networkError', retryable: false, message: MSG.malformed }
-        case 'unauthorized':
-          // Access token rejected (revoked/expired early): one explicit refresh attempt.
-          return this.refreshAndPromote(stored, generation, options?.signal)
-      }
+    if (!verified.ok && verified.failure === 'unauthorized') {
+      // Access token rejected (revoked/expired early): one explicit refresh attempt.
+      return this.refreshAndPromote(stored, generation, options?.signal)
     }
-    if (verified.accountId !== stored.accountId) {
-      await this.clearStoreQuietly()
-      this.log('GoTrue restored identity did not match stored account; session discarded.')
-      return { status: 'unauthorized', reason: 'invalidToken', message: MSG.identityMismatch }
+    if (verified.ok && verified.accountId !== stored.tokens.accountId) {
+      return this.discardStored(stored, generation, this.identityMismatch(), options?.signal)
     }
-    return { status: 'authenticated', session: this.toSession(stored) }
+    return this.confirmCurrent(stored, generation,
+      verified.ok ? this.authenticated(stored.tokens) : this.verificationFailure(verified.failure), options?.signal)
   }
 
   async recoverSession(options?: AuthOperationOptions): Promise<AuthProviderRestoreResult> {
     if (options?.signal?.aborted) return { status: 'aborted', message: MSG.aborted }
     const generation = this.generation
-    const loaded = await this.loadStored()
-    if (loaded.kind === 'error') return loaded.result
-    if (loaded.kind === 'empty') return { status: 'guest' }
-    return this.refreshAndPromote(loaded.tokens, generation, options?.signal)
+    const loaded = await this.loadStored(generation)
+    if (loaded.kind === 'result') return loaded.result
+    return this.refreshAndPromote(loaded.stored, generation, options?.signal)
   }
 
   async signOut(options?: AuthOperationOptions): Promise<AuthProviderSignOutResult> {
-    // Local state is invalidated first and unconditionally, so any late completion is discarded.
     this.generation += 1
     this.pending = null
-    this.refreshInFlight = null
 
     let stored: StoredAuthTokens | null = null
     try {
-      stored = parseStoredTokens(await this.tokenStore.load())
+      let current = await this.tokenStore.load()
+      const owner = current.owner
+      for (;;) {
+        const cleared = await this.tokenStore.compareAndSet(current.revision, { kind: 'clear' })
+        if (cleared) {
+          stored = parseStoredTokens(current.record)
+          break
+        }
+        current = await this.tokenStore.load()
+        // Follow rotations of the session being signed out, never a fresh installation.
+        if (owner === null || current.owner !== owner) break
+      }
     } catch {
-      stored = null
-    }
-    let localClearFailed = false
-    try {
-      await this.tokenStore.clear()
-    } catch {
-      localClearFailed = true
+      return this.nonRetryableError(MSG.storeClear)
     }
 
     let remote: AuthProviderSignOutResult = { status: 'signedOut' }
@@ -593,9 +614,6 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
         remote = { status: 'networkError', retryable: true, message: 'Remote sign-out could not be confirmed; this device is signed out.' }
       }
       // 2xx, and 401/403/404 (session already gone), are a completed sign-out.
-    }
-    if (localClearFailed) {
-      return { status: 'networkError', retryable: false, message: MSG.storeClear }
     }
     this.log('GoTrue session signed out.')
     return remote
@@ -650,7 +668,7 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
       case 'aborted':
         return result
       case 'guest':
-        return { status: 'cancelled', message: MSG.supersededBySignOut }
+        return { status: 'cancelled', message: MSG.supersededSession }
       case 'expired':
         return { status: 'unauthorized', reason: 'invalidToken', message: result.message }
     }
@@ -667,222 +685,266 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     }
   }
 
-  private async loadStored(): Promise<
-    | { kind: 'empty' }
-    | { kind: 'tokens'; tokens: StoredAuthTokens }
-    | { kind: 'error'; result: AuthProviderRestoreResult }
-  > {
-    let raw: unknown
+  private nonRetryableError(message: string): { status: 'networkError'; retryable: false; message: string } {
+    return { status: 'networkError', retryable: false, message }
+  }
+
+  private identityMismatch(): AuthProviderRestoreResult {
+    return { status: 'unauthorized', reason: 'invalidToken', message: MSG.identityMismatch }
+  }
+
+  private expiredRefresh(): AuthProviderRestoreResult {
+    return { status: 'expired', reason: 'refreshFailed', method: 'emailOtp', message: MSG.refreshFailed }
+  }
+
+  private authenticated(tokens: StoredAuthTokens): AuthProviderRestoreResult {
+    return { status: 'authenticated', session: this.toSession(tokens) }
+  }
+
+  private verificationFailure(failure: Extract<VerifiedUserResult, { ok: false }>['failure']): AuthProviderRestoreResult {
+    switch (failure) {
+      case 'aborted':
+        return { status: 'aborted', message: MSG.aborted }
+      case 'rateLimited':
+        return { status: 'unauthorized', reason: 'rateLimited', message: MSG.rateLimited }
+      case 'network':
+        return { status: 'networkError', retryable: true, message: MSG.network }
+      case 'malformed':
+        return this.nonRetryableError(MSG.malformed)
+      case 'unauthorized':
+        return this.identityMismatch()
+    }
+  }
+
+  private async loadStored(generation: number): Promise<LoadedSession> {
+    let snapshot: AuthTokenStoreSnapshot
     try {
-      raw = await this.tokenStore.load()
+      snapshot = await this.tokenStore.load()
     } catch {
-      return { kind: 'error', result: { status: 'networkError', retryable: false, message: MSG.storeRead } }
+      return { kind: 'result', result: this.nonRetryableError(MSG.storeRead) }
     }
-    if (raw === null || raw === undefined) return { kind: 'empty' }
-    const tokens = parseStoredTokens(raw)
-    if (!tokens) {
-      await this.clearStoreQuietly()
-      return { kind: 'error', result: { status: 'unauthorized', reason: 'invalidToken', message: MSG.invalidStored } }
+    if (generation !== this.generation || snapshot.record == null) {
+      return { kind: 'result', result: { status: 'guest' } }
     }
-    return { kind: 'tokens', tokens }
+    const tokens = parseStoredTokens(snapshot.record)
+    if (tokens && snapshot.owner !== null) return { kind: 'tokens', stored: { snapshot, tokens } }
+    let cleared: AuthTokenStoreSnapshot | null
+    try {
+      cleared = await this.tokenStore.compareAndSet(snapshot.revision, { kind: 'clear' })
+    } catch {
+      return { kind: 'result', result: this.nonRetryableError(MSG.storeClear) }
+    }
+    if (!cleared) return { kind: 'result', result: { status: 'guest' } }
+    try {
+      const current = await this.tokenStore.load()
+      const stillCleared = generation === this.generation && current.revision === cleared.revision
+      return { kind: 'result', result: stillCleared
+        ? { status: 'unauthorized', reason: 'invalidToken', message: MSG.invalidStored }
+        : { status: 'guest' } }
+    } catch {
+      return { kind: 'result', result: this.nonRetryableError(MSG.storeRead) }
+    }
   }
 
   /**
-   * Refresh is single-flight per refresh token and is deliberately *not* cancelled by the caller's
-   * signal: GoTrue rotates refresh tokens, so abandoning a request mid-flight could strand the
-   * device with a consumed token. The caller still gets a prompt `aborted` result.
+   * A replacement can be adopted only within the original installation and account. Verify its
+   * own bearer with GoTrue, then check that the verified revision still owns the slot.
    */
-  private async refreshAndPromote(
-    stored: StoredAuthTokens,
+  private async verifyWinner(
+    original: StoredSession,
+    winner: AuthTokenStoreSnapshot,
     generation: number,
     signal?: AbortSignal,
   ): Promise<AuthProviderRestoreResult> {
-    let flight = this.refreshInFlight
-    if (!flight || flight.refreshToken !== stored.refreshToken || flight.generation !== generation) {
-      const promise = this.performRefresh(stored, generation)
-      flight = { refreshToken: stored.refreshToken, generation, promise }
-      this.refreshInFlight = flight
-      const current = flight
-      void promise.finally(() => {
-        if (this.refreshInFlight === current) this.refreshInFlight = null
-      })
-    }
-    const outcome = await raceAbort(flight.promise, signal)
-    if (outcome === 'aborted') return { status: 'aborted', message: MSG.aborted }
-    return outcome.kind === 'session' ? { status: 'authenticated', session: outcome.session } : outcome.result
+    const tokens = parseStoredTokens(winner.record)
+    if (generation !== this.generation || winner.owner !== original.snapshot.owner ||
+        !tokens || tokens.accountId !== original.tokens.accountId) return { status: 'guest' }
+    const verified = await this.fetchVerifiedUser(tokens.accessToken, signal)
+    if (signal?.aborted) return { status: 'aborted', message: MSG.aborted }
+    const current = await this.tokenStore.load()
+    if (generation !== this.generation || current.revision !== winner.revision) return { status: 'guest' }
+    if (!verified.ok) return this.verificationFailure(verified.failure)
+    return verified.accountId === tokens.accountId ? this.authenticated(tokens) : this.identityMismatch()
   }
 
-  private async performRefresh(stored: StoredAuthTokens, generation: number): Promise<RefreshOutcome> {
+  private async confirmCurrent(
+    stored: StoredSession,
+    generation: number,
+    result: AuthProviderRestoreResult,
+    signal?: AbortSignal,
+    expectedRevision = stored.snapshot.revision,
+  ): Promise<AuthProviderRestoreResult> {
+    try {
+      const current = await this.tokenStore.load()
+      if (signal?.aborted) return { status: 'aborted', message: MSG.aborted }
+      if (generation !== this.generation) return { status: 'guest' }
+      return current.revision === expectedRevision
+        ? result
+        : await this.verifyWinner(stored, current, generation, signal)
+    } catch {
+      return this.nonRetryableError(MSG.storeRead)
+    }
+  }
+
+  private async discardStored(
+    stored: StoredSession,
+    generation: number,
+    result: AuthProviderRestoreResult,
+    signal?: AbortSignal,
+  ): Promise<AuthProviderRestoreResult> {
+    if (generation !== this.generation) return { status: 'guest' }
+    let cleared: AuthTokenStoreSnapshot | null
+    try {
+      cleared = await this.tokenStore.compareAndSet(stored.snapshot.revision, { kind: 'clear' })
+    } catch {
+      return this.nonRetryableError(MSG.storeClear)
+    }
+    return this.confirmCurrent(stored, generation, cleared ? result : { status: 'guest' }, signal, cleared?.revision)
+  }
+
+  /**
+   * A caller can stop waiting without abandoning the shared refresh, whose request may already
+   * have consumed a token. Each waiter re-reads the store after taking the shared lock.
+   */
+  private async refreshAndPromote(
+    stored: StoredSession,
+    generation: number,
+    signal?: AbortSignal,
+  ): Promise<AuthProviderRestoreResult> {
+    if (signal?.aborted) return { status: 'aborted', message: MSG.aborted }
+    const operation = this.tokenStore.withRefreshLock(async () => {
+      if (generation !== this.generation) return { status: 'guest' } as const
+      const current = await this.tokenStore.load()
+      if (generation !== this.generation) return { status: 'guest' } as const
+      if (signal?.aborted) return { status: 'aborted', message: MSG.aborted } as const
+      if (current.revision !== stored.snapshot.revision) return this.verifyWinner(stored, current, generation)
+      return this.performRefresh(stored, generation)
+    }).catch(() => this.nonRetryableError(MSG.storeRead))
+    const outcome = await raceAbort(operation, signal)
+    if (outcome === 'aborted' || signal?.aborted) return { status: 'aborted', message: MSG.aborted }
+    if (generation !== this.generation) return { status: 'guest' }
+    return outcome
+  }
+
+  private async performRefresh(stored: StoredSession, generation: number): Promise<AuthProviderRestoreResult> {
     const result = await this.request('/auth/v1/token?grant_type=refresh_token', {
       method: 'POST',
-      body: { refresh_token: stored.refreshToken },
+      body: { refresh_token: stored.tokens.refreshToken },
     })
-    if (generation !== this.generation) {
-      if (result.kind === 'ok') this.revokeQuietly(parseTokenResponse(result.body, this.now())?.accessToken)
-      return { kind: 'result', result: { status: 'guest' } }
-    }
+    if (generation !== this.generation) return { status: 'guest' }
     switch (result.kind) {
       case 'aborted':
-        return { kind: 'result', result: { status: 'aborted', message: MSG.aborted } }
+        return this.confirmCurrent(stored, generation, { status: 'aborted', message: MSG.aborted })
       case 'network':
-        return { kind: 'result', result: { status: 'networkError', retryable: true, message: result.timedOut ? MSG.timeout : MSG.network } }
+        return this.confirmCurrent(stored, generation, {
+          status: 'networkError', retryable: true, message: result.timedOut ? MSG.timeout : MSG.network,
+        })
       case 'malformed':
-        return { kind: 'result', result: { status: 'networkError', retryable: false, message: MSG.malformed } }
+        return this.confirmCurrent(stored, generation, this.nonRetryableError(MSG.malformed))
       case 'http':
         if (result.status === 429) {
-          return { kind: 'result', result: { status: 'unauthorized', reason: 'rateLimited', message: MSG.rateLimited } }
+          return this.confirmCurrent(stored, generation, this.verificationFailure('rateLimited'))
         }
         if (result.status >= 500) {
-          return { kind: 'result', result: { status: 'networkError', retryable: true, message: MSG.network } }
+          return this.confirmCurrent(stored, generation, this.verificationFailure('network'))
         }
-        // Missing, revoked, reused or expired refresh token: fail closed and forget the session.
-        await this.clearStoreQuietly()
-        this.log('GoTrue session refresh was rejected; session discarded.')
-        return {
-          kind: 'result',
-          result: { status: 'expired', reason: 'refreshFailed', method: 'emailOtp', message: MSG.refreshFailed },
-        }
+        return this.discardStored(stored, generation, this.expiredRefresh())
       case 'ok':
         break
     }
     const tokens = parseTokenResponse(result.body, this.now())
-    if (!tokens) {
-      return { kind: 'result', result: { status: 'networkError', retryable: false, message: MSG.malformed } }
+    if (!tokens) return this.confirmCurrent(stored, generation, this.nonRetryableError(MSG.malformed))
+
+    const verified = await this.fetchVerifiedUser(tokens.accessToken)
+    if (generation !== this.generation) return { status: 'guest' }
+    const accountId = stored.tokens.accountId
+    if ((verified.ok && verified.accountId !== accountId) ||
+        (tokens.echoedUserId !== undefined && tokens.echoedUserId !== accountId)) {
+      return this.discardStored(stored, generation, this.identityMismatch())
     }
-    return this.promote(tokens, { expectedAccountId: stored.accountId, generation, rotated: true })
+    if (!verified.ok && (verified.failure === 'unauthorized' || verified.failure === 'malformed')) {
+      return this.discardStored(stored, generation,
+        verified.failure === 'unauthorized' ? this.expiredRefresh() : this.verificationFailure(verified.failure))
+    }
+
+    // A transient /user failure may leave this rotation as the only usable pair. Keep it
+    // under the previous binding and require server re-verification before promotion.
+    const record = this.makeRecord(tokens, accountId)
+    let rotated: AuthTokenStoreSnapshot | null
+    try {
+      rotated = await this.tokenStore.compareAndSet(stored.snapshot.revision, { kind: 'rotate', tokens: record })
+    } catch {
+      return this.discardStored(stored, generation, this.nonRetryableError(MSG.storeWrite))
+    }
+    if (!rotated) return this.confirmCurrent(stored, generation, { status: 'guest' })
+    return this.confirmCurrent({ snapshot: rotated, tokens: record }, generation,
+      verified.ok ? this.authenticated(record) : this.verificationFailure(verified.failure))
   }
 
-  /**
-   * Converts freshly issued GoTrue tokens into a server-verified session by asking GoTrue for the
-   * authenticated user, cross-checking every expected identity binding, and persisting the
-   * result. Any failure revokes the new tokens best-effort and fails closed.
-   */
-  private async promote(
-    tokens: ParsedTokenResponse,
-    expect: {
-      expectedAccountId?: AccountId
-      expectedEmail?: string
-      generation: number
-      signal?: AbortSignal
-      /**
-       * True when `tokens` came from a refresh-token rotation. GoTrue has then already consumed the
-       * stored refresh token, so the rotated pair is the only way back into this session.
-       */
-      rotated?: boolean
-    },
-  ): Promise<RefreshOutcome> {
-    const fail = (result: AuthProviderRestoreResult, revoke = true): RefreshOutcome => {
-      if (revoke) this.revokeQuietly(tokens.accessToken)
-      return { kind: 'result', result }
-    }
-
-    const verified = await this.fetchVerifiedUser(tokens.accessToken, expect.signal)
-    if (expect.generation !== this.generation) return fail({ status: 'guest' })
-    if (!verified.ok) {
-      if (expect.rotated && expect.expectedAccountId !== undefined) {
-        return this.holdRotatedTokens(tokens, expect.expectedAccountId, expect.generation, verified.failure)
-      }
-      switch (verified.failure) {
-        case 'aborted':
-          return fail({ status: 'aborted', message: MSG.aborted })
-        case 'rateLimited':
-          return fail({ status: 'unauthorized', reason: 'rateLimited', message: MSG.rateLimited })
-        case 'network':
-          return fail({ status: 'networkError', retryable: true, message: MSG.network })
-        case 'malformed':
-          return fail({ status: 'networkError', retryable: false, message: MSG.malformed })
-        case 'unauthorized':
-          return fail({ status: 'unauthorized', reason: 'invalidToken', message: MSG.identityMismatch })
-      }
-    }
-    const mismatch =
-      (tokens.echoedUserId !== undefined && tokens.echoedUserId !== verified.accountId) ||
-      (expect.expectedAccountId !== undefined && expect.expectedAccountId !== verified.accountId) ||
-      (expect.expectedEmail !== undefined && (verified.email === undefined || normalizeEmail(verified.email) !== expect.expectedEmail))
-    if (mismatch) {
-      if (expect.expectedAccountId !== undefined) await this.clearStoreQuietly()
-      this.log('GoTrue verified identity did not match the expected binding; session refused.')
-      return fail({ status: 'unauthorized', reason: 'invalidToken', message: MSG.identityMismatch })
-    }
-
-    const record: StoredAuthTokens = {
+  private makeRecord(tokens: ParsedTokenResponse, accountId: AccountId): StoredAuthTokens {
+    return {
       version: 1,
-      accountId: verified.accountId,
+      accountId,
       method: 'emailOtp',
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       expiresAt: tokens.expiresAt,
     }
-    try {
-      await this.tokenStore.save(record)
-    } catch {
-      return fail({ status: 'networkError', retryable: false, message: MSG.storeWrite })
-    }
-    if (expect.generation !== this.generation) {
-      await this.clearStoreQuietly()
-      return fail({ status: 'guest' })
-    }
-    return { kind: 'session', session: this.toSession(record) }
   }
 
-  /**
-   * Post-rotation, pre-verification state: GoTrue rotated the refresh token but identity
-   * confirmation via `/user` did not succeed. Nothing is promoted.
-   *
-   * - Transient failure (network, timeout, 429, 5xx): the rotated pair replaces the consumed pair in
-   *   the store under the *previously verified* account binding, and a retryable error is returned.
-   *   Every later promotion path (`restoreSession` → `/user`, `recoverSession` → refresh → `/user`)
-   *   re-verifies identity against that binding before anything reaches the controller.
-   * - Conclusive failure (rejected token, malformed user) or a store that cannot save: the session
-   *   cannot be recovered, so the store is cleared, the rotated tokens are revoked best-effort and a
-   *   terminal, non-retryable result is returned.
-   */
-  private async holdRotatedTokens(
+  private async promoteSignIn(
     tokens: ParsedTokenResponse,
-    accountId: AccountId,
-    generation: number,
-    failure: 'unauthorized' | 'rateLimited' | 'network' | 'malformed' | 'aborted',
-  ): Promise<RefreshOutcome> {
-    const terminal = async (result: AuthProviderRestoreResult): Promise<RefreshOutcome> => {
-      await this.clearStoreQuietly()
-      this.revokeQuietly(tokens.accessToken)
-      this.log('GoTrue rotated session could not be verified; session discarded.')
-      return { kind: 'result', result }
+    snapshot: AuthTokenStoreSnapshot,
+    pending: PendingChallenge,
+    sequence: number,
+    signal?: AbortSignal,
+  ): Promise<AuthProviderSignInResult> {
+    const fail = (result: AuthProviderRestoreResult): AuthProviderSignInResult => {
+      this.revokeUnpublishedSignIn(tokens.accessToken)
+      return this.restoreResultToSignIn(result)
     }
-    if (failure === 'unauthorized') {
-      return terminal({ status: 'expired', reason: 'refreshFailed', method: 'emailOtp', message: MSG.refreshFailed })
+    const isSuperseded = () => pending.generation !== this.generation || sequence !== this.otpSequence
+    const isAbandoned = () => isSuperseded() || signal?.aborted === true
+    const verified = await this.fetchVerifiedUser(tokens.accessToken, signal)
+    if (isSuperseded()) return fail({ status: 'guest' })
+    if (signal?.aborted) return fail({ status: 'aborted', message: MSG.aborted })
+    if (!verified.ok) return fail(this.verificationFailure(verified.failure))
+    if ((tokens.echoedUserId !== undefined && tokens.echoedUserId !== verified.accountId) ||
+        verified.email === undefined || normalizeEmail(verified.email) !== pending.email) {
+      return fail(this.identityMismatch())
     }
-    if (failure === 'malformed') {
-      return terminal({ status: 'networkError', retryable: false, message: MSG.malformed })
-    }
-    if (tokens.echoedUserId !== undefined && tokens.echoedUserId !== accountId) {
-      return terminal({ status: 'unauthorized', reason: 'invalidToken', message: MSG.identityMismatch })
-    }
+
+    const record = this.makeRecord(tokens, verified.accountId)
+    let installed: AuthTokenStoreSnapshot | null
     try {
-      await this.tokenStore.save({
-        version: 1,
-        accountId,
-        method: 'emailOtp',
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshToken,
-        expiresAt: tokens.expiresAt,
-      })
+      installed = await this.tokenStore.compareAndSet(snapshot.revision, { kind: 'install', tokens: record })
     } catch {
-      return terminal({ status: 'networkError', retryable: false, message: MSG.storeWrite })
+      return fail(this.nonRetryableError(MSG.storeWrite))
     }
-    if (generation !== this.generation) {
-      await this.clearStoreQuietly()
-      this.revokeQuietly(tokens.accessToken)
-      return { kind: 'result', result: { status: 'guest' } }
+    if (!installed) return fail({ status: 'guest' })
+
+    if (!isAbandoned()) {
+      const confirmed = await this.confirmCurrent(
+        { snapshot: installed, tokens: record }, pending.generation, this.authenticated(record), signal,
+      )
+      if (!isAbandoned()) {
+        if (confirmed.status === 'authenticated') this.log('GoTrue email OTP verified.')
+        return this.restoreResultToSignIn(confirmed)
+      }
     }
-    this.log('GoTrue session rotated; identity confirmation deferred to the next restore.')
-    if (failure === 'rateLimited') {
-      return { kind: 'result', result: { status: 'unauthorized', reason: 'rateLimited', message: MSG.rateLimited } }
+
+    // Cancellation can arrive during the install acknowledgement or the final confirmation.
+    // Only revoke if this exact write is still ours to undo.
+    try {
+      if (await this.tokenStore.compareAndSet(installed.revision, { kind: 'clear' })) {
+        this.revokeUnpublishedSignIn(tokens.accessToken)
+      }
+    } catch {
+      return this.nonRetryableError(MSG.storeClear)
     }
-    if (failure === 'aborted') {
-      return { kind: 'result', result: { status: 'aborted', message: MSG.aborted } }
-    }
-    return { kind: 'result', result: { status: 'networkError', retryable: true, message: MSG.network } }
+    return signal?.aborted
+      ? { status: 'aborted', message: MSG.aborted }
+      : { status: 'cancelled', message: MSG.supersededSession }
   }
 
   private async fetchVerifiedUser(accessToken: string, signal?: AbortSignal): Promise<VerifiedUserResult> {
@@ -914,17 +976,10 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     return { ok: true, accountId, ...(typeof user.email === 'string' ? { email: user.email } : {}) }
   }
 
-  private revokeQuietly(accessToken: string | undefined): void {
+  /** Only fresh OTP issuance is known to create an independent GoTrue session. */
+  private revokeUnpublishedSignIn(accessToken: string | undefined): void {
     if (!accessToken) return
     void this.request('/auth/v1/logout?scope=local', { method: 'POST', accessToken }).catch(() => undefined)
-  }
-
-  private async clearStoreQuietly(): Promise<void> {
-    try {
-      await this.tokenStore.clear()
-    } catch {
-      this.log('GoTrue token store could not be cleared.')
-    }
   }
 
   private log(message: string): void {

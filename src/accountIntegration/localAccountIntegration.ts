@@ -153,7 +153,7 @@ export function createLocalAccountIntegration(options: LocalAccountOptions) {
       attempt.evidence = undefined
       attempt.guest = undefined
       controller.cancelSignIn()
-      void tokenStore.clear()
+      void provider.signOut({ signal: lifetime.signal })
     },
   }
 }
