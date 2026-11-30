@@ -14,6 +14,13 @@ const categoryList = new Intl.ListFormat('en', { style: 'long', type: 'conjuncti
 function Confirmation({ confirmation }: { confirmation: MergeConfirmation }) {
   const { categories, shelfConflict } = confirmation
   const activity = categoryList.format(categories.map(category => categoryLabels[category]))
+  const history = []
+  if (categories.includes('completions') || categories.includes('resumableReading')) {
+    history.push('your reading history is available in Library')
+  }
+  if (categories.includes('earnedCards') || categories.includes('savedScripture')) {
+    history.push('your saved items are available in Collections')
+  }
   return <>
     <p>{activity
       ? <>Your guest activity has been combined with your account, including {activity}.</>
@@ -21,11 +28,7 @@ function Confirmation({ confirmation }: { confirmation: MergeConfirmation }) {
         ? 'Your guest transfer is complete.'
         : 'Your guest activity has been combined with your account.'}</p>
     {shelfConflict && <p>
-      Your account’s existing Shelf was kept.
-      {(categories.includes('completions') || categories.includes('resumableReading')) &&
-        ' Your reading history is available in Library.'}
-      {(categories.includes('earnedCards') || categories.includes('savedScripture')) &&
-        ' Your saved items are available in Collections.'}
+      Your account’s existing Shelf was kept{history.length > 0 && `, while ${categoryList.format(history)}`}.
     </p>}
   </>
 }

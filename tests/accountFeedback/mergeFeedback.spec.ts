@@ -14,9 +14,9 @@ test('announces confirmed activity once, leaves normal focus and navigation avai
   await expect(status).toContainText(
     'Your guest activity has been combined with your account, including completed Challenges, Saved Scripture, earned Scripture Cards with their dates, and resumable reading.',
   )
-  await expect(status).toContainText('Your account’s existing Shelf was kept.')
-  await expect(status).toContainText('Your reading history is available in Library.')
-  await expect(status).toContainText('Your saved items are available in Collections.')
+  await expect(status).toContainText(
+    'Your account’s existing Shelf was kept, while your reading history is available in Library and your saved items are available in Collections.',
+  )
   expect(await status.ariaSnapshot()).toContain('- status:')
   await expect(signIn).toBeFocused()
   await expect(page.getByRole('dialog')).toHaveCount(0)
