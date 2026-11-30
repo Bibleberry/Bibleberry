@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react'
+import { CommittedEarnedCardShare } from '../../components/cardSharing/CommittedEarnedCardShare.tsx'
 import { EarnedScriptureCardViewer } from '../../components/cards/EarnedScriptureCardViewer.tsx'
 import { EarnedCardThumbnail } from '../../components/notebook/EarnedCardThumbnail.tsx'
 import { projectValidatedEarnedAwards, type NotebookEarnedCardItem } from '../../components/notebook/fieldNotebookModel.ts'
@@ -83,6 +84,9 @@ export function CollectionsLanding({
           earnedOn={activeCard.earnedOn}
           kind={activeCard.kind}
           returnFocusRef={triggerRef}
+          renderShare={card => (
+            <CommittedEarnedCardShare awardId={activeCard.awardId} card={card} store={store} />
+          )}
           renderScriptureCapture={scripture => (
             <SaveScriptureControl
               reference={scripture.reference}

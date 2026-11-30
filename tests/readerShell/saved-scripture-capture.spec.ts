@@ -451,13 +451,14 @@ test('captures Scripture across R06 teaching, Month Intro/Welcome, and Earned Ca
   ])
   const awardsBeforeCardSave = (await readParticipationData(page)).earnedAwards
 
-  // Open earned Card from Collections Landing -> save Proverbs 3:5–6 (WEB), verify no Share button (F3 out of scope)
+  // The cleared Scripture citation remains saveable when the Card artwork cannot be shared.
   await selectTab(page, 'Collections')
   const cardTrigger = page.getByRole('button', { name: /Open Scripture Card: November Reading Card/ }).first()
   await cardTrigger.click()
   const cardDialog = page.getByRole('dialog', { name: cardWithDistinctScripture.title })
   await expect(cardDialog).toBeVisible()
-  await expect(cardDialog.getByRole('button', { name: /Share/i })).toHaveCount(0)
+  await expect(cardDialog.getByRole('button', { name: `Share ${cardWithDistinctScripture.title}` })).toBeDisabled()
+  await expect(cardDialog).toContainText('artwork rights are not cleared for export')
   const saveProverbs = cardDialog.getByRole('button', {
     name: `Save ${CARD_SCRIPTURE_REF} (${CARD_SCRIPTURE_TRANSLATION}) to Saved Scripture`,
   })

@@ -40,6 +40,7 @@ export interface FieldNotebookViewProps {
   readonly onOpenCard: (item: NotebookEarnedCardItem, triggerElement: HTMLButtonElement) => void
   readonly onCloseCard: () => void
   readonly renderCardScriptureCapture?: EarnedScriptureCardViewerProps['renderScriptureCapture']
+  readonly renderCardShare?: EarnedScriptureCardViewerProps['renderShare']
   readonly onExit?: () => void
   readonly exitLabel?: string
 }
@@ -122,6 +123,7 @@ export function FieldNotebookView({
   onOpenCard,
   onCloseCard,
   renderCardScriptureCapture,
+  renderCardShare,
   onExit,
   exitLabel = 'Return',
 }: FieldNotebookViewProps) {
@@ -443,6 +445,7 @@ export function FieldNotebookView({
           kind={activeCard.kind}
           returnFocusRef={lastCardTriggerRef}
           renderScriptureCapture={renderCardScriptureCapture}
+          renderShare={renderCardShare}
           onClose={onCloseCard}
         />
       )}

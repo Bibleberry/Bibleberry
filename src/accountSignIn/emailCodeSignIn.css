@@ -1,0 +1,53 @@
+.email-code-sign-in {
+  max-inline-size: 32rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.email-code-sign-in form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.email-code-sign-in form p {
+  margin: 0;
+}
+
+.email-code-sign-in form p:empty {
+  margin-block-end: -0.5rem;
+}
+
+.email-code-sign-in input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 3rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--input-bg);
+  color: var(--ink);
+}
+
+.email-code-sign-in input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.email-code-sign-in__error {
+  color: var(--danger);
+}
+
+.email-code-sign-in__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.email-code-sign-in .button {
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
+.email-code-sign-in .button[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}

@@ -8,6 +8,11 @@ export interface ShareOutcomePresentation {
 
 export function formatShareOutcomeMessage(outcome: CardShareOutcome): ShareOutcomePresentation {
   switch (outcome.status) {
+    case 'awaiting-activation':
+      return {
+        role: 'status',
+        message: 'Your card is ready. Choose Share prepared card or Download card.',
+      }
     case 'shared':
       return {
         role: 'status',
@@ -17,7 +22,7 @@ export function formatShareOutcomeMessage(outcome: CardShareOutcome): ShareOutco
     case 'downloaded':
       return {
         role: 'status',
-        message: `Downloaded ${outcome.payload.fileName} with the original illustration, complete Scripture reference, explanation, and attribution.`,
+        message: `Download requested for ${outcome.payload.fileName} with the original illustration, complete Scripture reference, explanation, and attribution.`,
         shareText: outcome.payload.shareText,
       }
     case 'cancelled':
