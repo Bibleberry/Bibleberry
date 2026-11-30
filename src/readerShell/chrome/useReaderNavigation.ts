@@ -409,7 +409,9 @@ export function useReaderNavigation(
         if (traversal?.phase === 'returning') {
           // The browser is temporarily on the stale entry. Wait to apply
           // further outcomes so their history writes use the right entry.
-          traversal.onSettled.push(() => commitWarmIngress(outcome, verifiedProvider))
+          traversal.onSettled.push(() => {
+            if (ingressBridge.isCurrentOutcome(outcome)) commitWarmIngress(outcome, verifiedProvider)
+          })
           return
         }
         commitWarmIngress(outcome, verifiedProvider)

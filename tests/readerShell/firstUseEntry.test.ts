@@ -441,6 +441,40 @@ test('createR06ExternalIngressBridge enforces gateway capability checks, strips 
   bridge.stop()
 })
 
+test('deferred warm outcomes remain current only until the next admitted ingress request or stop', async () => {
+  const pending = Promise.withResolvers<void>()
+  const bridge = createR06ExternalIngressBridge({
+    destinationOptions: routeOptions,
+    policy: { allowedHttpsHosts: ['reader.example.test'] },
+    challengeProvider: {
+      async loadChallenge(slug) {
+        if (slug === 'second-teaching') await pending.promise
+        return { status: 'ready', source: 'gateway', challenge: makeGatewayChallenge(slug) }
+      },
+    },
+  })
+  await bridge.start()
+  const firstUrl = 'https://reader.example.test/challenge/first-teaching'
+  const secondUrl = 'https://reader.example.test/challenge/second-teaching'
+  const first = (await bridge.handleExternalUrl(firstUrl)).outcome
+  assert.equal(first.status, 'navigated')
+  assert.equal(bridge.isCurrentOutcome(first), true)
+  const duplicate = (await bridge.handleExternalUrl(firstUrl)).outcome
+  assert.equal(duplicate.status, 'ignoredDuplicate')
+  assert.equal(bridge.isCurrentOutcome(duplicate), false)
+  assert.equal(bridge.isCurrentOutcome(first), true)
+
+  const second = bridge.handleExternalUrl(secondUrl)
+  assert.equal(bridge.isCurrentOutcome(first), false)
+  const rejected = (await bridge.handleExternalUrl('invalid warm URL')).outcome
+  assert.equal(rejected.status, 'unavailable')
+  pending.resolve()
+  assert.equal(bridge.isCurrentOutcome((await second).outcome), false)
+  assert.equal(bridge.isCurrentOutcome(rejected), true)
+  bridge.stop()
+  assert.equal(bridge.isCurrentOutcome(rejected), false)
+})
+
 test('same-origin cold browser path links validate through parser + gateway and never expose internal host to external sources', async () => {
   const provider: ChallengeDetailProvider = {
     async loadChallenge(slug) {
