@@ -1,6 +1,6 @@
 import type { AccountId } from '../accountSync/index.ts'
 import { parseAccountId } from '../accountSync/index.ts'
-import type { AuthProvider } from './provider.ts'
+import type { AuthProvider, AuthSessionCheck, AuthSessionLifecycle } from './provider.ts'
 import { isValidEmailInput, isValidSixDigitOtpCode } from './provider.ts'
 import type {
   AuthOperationOptions,
@@ -342,6 +342,8 @@ const MSG = {
 // ---------------------------------------------------------------------------
 
 export class SupabaseGoTrueAuthProvider implements AuthProvider {
+  readonly sessionLifecycle: AuthSessionLifecycle
+
   private readonly baseUrl: string
   private readonly apiKey: string
   private readonly tokenStore: AuthTokenStore
@@ -360,6 +362,7 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
   /** Incremented by every OTP request; only the newest request may install a challenge. */
   private otpSequence = 0
   private pending: PendingChallenge | null = null
+  private readonly sessionOwners = new WeakMap<VerifiedAuthSession, string>()
 
   constructor(options: SupabaseGoTrueAuthProviderOptions) {
     if (!options || !isPublishableSupabaseKey(options.apiKey)) {
@@ -381,6 +384,10 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     this.challengeTtlMs = options.challengeTtlMs ?? 10 * 60_000
     this.maxOtpAttempts = options.maxOtpAttempts ?? 5
     this.refreshLeewayMs = options.refreshLeewayMs ?? 60_000
+    this.sessionLifecycle = {
+      renewalLeewayMs: this.refreshLeewayMs,
+      createCheck: session => this.createLifecycleCheck(session),
+    }
     this.allowAccountCreation = options.allowAccountCreation ?? true
     this.generateChallengeId = options.generateChallengeId ?? defaultChallengeIdGenerator()
   }
@@ -554,23 +561,49 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     const generation = this.generation
     const loaded = await this.loadStored(generation)
     if (loaded.kind === 'result') return loaded.result
-    const stored = loaded.stored
+    return this.restoreStored(loaded.stored, generation, options?.signal)
+  }
+
+  private createLifecycleCheck(session?: VerifiedAuthSession): AuthSessionCheck {
+    const generation = this.generation
+    let owner = session ? this.sessionOwners.get(session) ?? null : undefined
+    return async options => {
+      const signal = options?.signal
+      if (signal?.aborted) return { status: 'aborted', message: MSG.aborted }
+      if (generation !== this.generation || owner === null) return { status: 'guest' }
+      const loaded = await this.loadStored(generation, {
+        signal,
+        acceptOwner: current => {
+          if (owner === undefined) owner = current
+          return current === owner
+        },
+      })
+      if (loaded.kind === 'result') return loaded.result
+      return this.restoreStored(loaded.stored, generation, signal)
+    }
+  }
+
+  private async restoreStored(
+    stored: StoredSession,
+    generation: number,
+    signal?: AbortSignal,
+  ): Promise<AuthProviderRestoreResult> {
     if (stored.tokens.expiresAt - this.refreshLeewayMs <= this.now()) {
-      return this.refreshAndPromote(stored, generation, options?.signal)
+      return this.refreshAndPromote(stored, generation, signal)
     }
 
-    const verified = await this.fetchVerifiedUser(stored.tokens.accessToken, options?.signal)
-    if (options?.signal?.aborted) return { status: 'aborted', message: MSG.aborted }
+    const verified = await this.fetchVerifiedUser(stored.tokens.accessToken, signal)
+    if (signal?.aborted) return { status: 'aborted', message: MSG.aborted }
     if (generation !== this.generation) return { status: 'guest' }
     if (!verified.ok && verified.failure === 'unauthorized') {
       // Access token rejected (revoked/expired early): one explicit refresh attempt.
-      return this.refreshAndPromote(stored, generation, options?.signal)
+      return this.refreshAndPromote(stored, generation, signal)
     }
     if (verified.ok && verified.accountId !== stored.tokens.accountId) {
-      return this.discardStored(stored, generation, this.identityMismatch(), options?.signal)
+      return this.discardStored(stored, generation, this.identityMismatch(), signal)
     }
     return this.confirmCurrent(stored, generation,
-      verified.ok ? this.authenticated(stored.tokens) : this.verificationFailure(verified.failure), options?.signal)
+      verified.ok ? this.authenticated(stored) : this.verificationFailure(verified.failure), signal)
   }
 
   async recoverSession(options?: AuthOperationOptions): Promise<AuthProviderRestoreResult> {
@@ -697,8 +730,10 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     return { status: 'expired', reason: 'refreshFailed', method: 'emailOtp', message: MSG.refreshFailed }
   }
 
-  private authenticated(tokens: StoredAuthTokens): AuthProviderRestoreResult {
-    return { status: 'authenticated', session: this.toSession(tokens) }
+  private authenticated(stored: StoredSession): AuthProviderRestoreResult {
+    const session = this.toSession(stored.tokens)
+    if (stored.snapshot.owner !== null) this.sessionOwners.set(session, stored.snapshot.owner)
+    return { status: 'authenticated', session }
   }
 
   private verificationFailure(failure: Extract<VerifiedUserResult, { ok: false }>['failure']): AuthProviderRestoreResult {
@@ -716,14 +751,21 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     }
   }
 
-  private async loadStored(generation: number): Promise<LoadedSession> {
+  private async loadStored(
+    generation: number,
+    lifecycle?: { signal?: AbortSignal; acceptOwner: (owner: string | null) => boolean },
+  ): Promise<LoadedSession> {
     let snapshot: AuthTokenStoreSnapshot
     try {
       snapshot = await this.tokenStore.load()
     } catch {
       return { kind: 'result', result: this.nonRetryableError(MSG.storeRead) }
     }
-    if (generation !== this.generation || snapshot.record == null) {
+    if (lifecycle?.signal?.aborted) {
+      return { kind: 'result', result: { status: 'aborted', message: MSG.aborted } }
+    }
+    if (generation !== this.generation ||
+        (lifecycle && !lifecycle.acceptOwner(snapshot.owner)) || snapshot.record == null) {
       return { kind: 'result', result: { status: 'guest' } }
     }
     const tokens = parseStoredTokens(snapshot.record)
@@ -764,7 +806,9 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     const current = await this.tokenStore.load()
     if (generation !== this.generation || current.revision !== winner.revision) return { status: 'guest' }
     if (!verified.ok) return this.verificationFailure(verified.failure)
-    return verified.accountId === tokens.accountId ? this.authenticated(tokens) : this.identityMismatch()
+    return verified.accountId === tokens.accountId
+      ? this.authenticated({ snapshot: winner, tokens })
+      : this.identityMismatch()
   }
 
   private async confirmCurrent(
@@ -878,7 +922,7 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     }
     if (!rotated) return this.confirmCurrent(stored, generation, { status: 'guest' })
     return this.confirmCurrent({ snapshot: rotated, tokens: record }, generation,
-      verified.ok ? this.authenticated(record) : this.verificationFailure(verified.failure))
+      verified.ok ? this.authenticated({ snapshot: rotated, tokens: record }) : this.verificationFailure(verified.failure))
   }
 
   private makeRecord(tokens: ParsedTokenResponse, accountId: AccountId): StoredAuthTokens {
@@ -925,7 +969,8 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
 
     if (!isAbandoned()) {
       const confirmed = await this.confirmCurrent(
-        { snapshot: installed, tokens: record }, pending.generation, this.authenticated(record), signal,
+        { snapshot: installed, tokens: record }, pending.generation,
+        this.authenticated({ snapshot: installed, tokens: record }), signal,
       )
       if (!isAbandoned()) {
         if (confirmed.status === 'authenticated') this.log('GoTrue email OTP verified.')
