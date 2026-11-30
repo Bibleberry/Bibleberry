@@ -17,4 +17,4 @@ Claim precedes display to prevent repeats across reloads or concurrent observers
 
 ## Local verification
 
-Run `node --experimental-strip-types --test tests/accountFeedback/*.test.ts` and `npx playwright test --config tests/accountFeedback/playwright.config.ts`. The browser harness uses synthetic accounts, an in-memory account transport, and fixture acknowledgement keys. Its desktop and mobile Chromium projects exercise keyboard focus, accessible status semantics, pending/error/retry, Shelf copy and duplicate delivery.
+Run `node --experimental-strip-types --test tests/accountFeedback/*.test.ts` and `npx playwright test --config tests/readerShell/playwright.config.ts tests/readerShell/account-feedback/shell.spec.ts`. The browser harness uses synthetic accounts, an in-memory account transport, and fixture acknowledgement keys. Its desktop and mobile Chromium cases exercise keyboard focus, accessible status semantics, pending/error/retry, Shelf copy and duplicate delivery.

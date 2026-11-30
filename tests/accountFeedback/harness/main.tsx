@@ -4,6 +4,7 @@ import {
   createMergeFeedbackModel,
   type MergeAcknowledgements,
 } from '../../../src/accountFeedback/mergeFeedbackModel.ts'
+import { parseLocalCalendarDate } from '../../../src/participation/identity.ts'
 import { accountA, makeController, makeGuest } from '../fixtures.ts'
 
 const params = new URLSearchParams(window.location.search)
@@ -18,6 +19,20 @@ if (scenario === 'unverified') {
   setup.modifyCommit(result => result.status === 'committed'
     ? { ...result, receipt: { ...result.receipt, idempotencyKey: 'mismatched-synthetic-receipt' } }
     : result)
+}
+
+if (scenario === 'differentEarnedDate') {
+  setup.modifyCommit(result => {
+    if (result.status !== 'committed') return result
+    const { committedEnvelope } = result
+    const earnedOn = parseLocalCalendarDate('2026-10-19')!
+    const earnedAwards = Object.fromEntries(Object.entries(committedEnvelope.data.earnedAwards)
+      .map(([id, award]) => [id, { ...award, earnedOn }]))
+    return { ...result, committedEnvelope: {
+      ...committedEnvelope,
+      data: { ...committedEnvelope.data, earnedAwards },
+    } }
+  })
 }
 
 const key = (receipt: Parameters<MergeAcknowledgements['claim']>[0]) =>

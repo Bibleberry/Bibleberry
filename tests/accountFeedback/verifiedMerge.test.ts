@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { parseLocalCalendarDate } from '../../src/participation/identity.ts'
 import { deriveMergeConfirmation, verifyMergeReceipt } from '../../src/accountFeedback/verifiedMerge.ts'
 import { accountA, accountB, completedId, day, makeController, makeGuest, resumeId } from './fixtures.ts'
 
@@ -142,4 +143,49 @@ test('rejects malformed durable records even when their keys match the guest act
     const malformed = { ...committedEnvelope, data } as typeof committedEnvelope
     assert.equal(deriveMergeConfirmation(verified, { ...evidence, committedEnvelope: malformed }), 'partial')
   }
+})
+
+
+test('requires the canonical earned date and Card content on fresh and duplicate receipts', async () => {
+  const setup = makeController()
+  const { outcome, verified, evidence } = await successfulTransfer(setup)
+  const { committedEnvelope } = evidence
+  const [[awardId, award]] = Object.entries(committedEnvelope.data.earnedAwards)
+  const duplicate = await setup.controller.retrySync()
+  const verifiedDuplicate = verifyMergeReceipt(accountA, duplicate.syncOutcome!)
+  if (typeof verifiedDuplicate === 'string') assert.fail(verifiedDuplicate)
+  for (const changed of [
+    { ...award, earnedOn: parseLocalCalendarDate('2026-10-19')! },
+    { ...award, earnedCard: { ...award.earnedCard!, title: 'Different Card content' } },
+  ]) {
+    const mismatched = {
+      ...evidence,
+      committedEnvelope: {
+        ...committedEnvelope,
+        data: { ...committedEnvelope.data, earnedAwards: { [awardId]: changed } },
+      },
+    }
+    assert.equal(deriveMergeConfirmation(verified, mismatched), 'partial')
+    assert.equal(deriveMergeConfirmation(verifiedDuplicate, { ...mismatched, originalOutcome: outcome }), 'partial')
+  }
+})
+
+test('accepts the earlier credible account date chosen by reconciliation', async () => {
+  const { evidence: previous } = await successfulTransfer()
+  const { committedEnvelope } = previous
+  const [[awardId, award]] = Object.entries(committedEnvelope.data.earnedAwards)
+  const earlier = parseLocalCalendarDate('2026-10-17')!
+  const { verified, evidence } = await successfulTransfer(makeController({
+    initialEnvelope: {
+      ...committedEnvelope,
+      data: {
+        ...committedEnvelope.data,
+        earnedAwards: { [awardId]: { ...award, earnedOn: earlier, dateProvenance: 'serverVerified' } },
+      },
+    },
+  }))
+  assert.equal(evidence.committedEnvelope.data.earnedAwards[awardId].earnedOn, earlier)
+  const confirmation = deriveMergeConfirmation(verified, evidence)
+  if (typeof confirmation === 'string') assert.fail(confirmation)
+  assert.ok(confirmation.categories.includes('earnedCards'))
 })

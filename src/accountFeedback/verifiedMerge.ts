@@ -2,6 +2,7 @@ import type {
   CommitAckReceipt,
   CoordinateGuestSyncOutcome,
   GuestReconciliationInput,
+  ProposedAccountEarnedAwardRecord,
   ProposedAccountParticipationEnvelope,
   ReconciliationContext,
   ReconciliationResult,
@@ -92,6 +93,23 @@ export function verifyMergeReceipt(
   return { reconciliation, receipt, duplicate: status === 'alreadyCommittedDuplicate' }
 }
 
+function matchesEarnedAward(
+  durable: ProposedAccountEarnedAwardRecord | undefined,
+  expected: ProposedAccountEarnedAwardRecord | undefined,
+): boolean {
+  if (!durable || !expected ||
+      durable.awardId !== expected.awardId || durable.kind !== expected.kind ||
+      durable.publicationYearMonth !== expected.publicationYearMonth ||
+      durable.discoveryId !== expected.discoveryId || !parseLocalCalendarDate(durable.earnedOn) ||
+      durable.earnedOn !== expected.earnedOn ||
+      (durable.cardDocumentId ?? undefined) !== (expected.cardDocumentId ?? undefined)) return false
+
+  if (!expected.earnedCard) return !durable.earnedCard
+  const card = validateEarnedCardSnapshot(durable.earnedCard, expected.publicationYearMonth)
+  // Validation produces the same fixed field order for both snapshots.
+  return card !== null && JSON.stringify(card) === JSON.stringify(expected.earnedCard)
+}
+
 export function deriveMergeConfirmation(
   verified: VerifiedMergeReceipt,
   evidence: CommittedMergeEvidence,
@@ -131,11 +149,15 @@ export function deriveMergeConfirmation(
   const committed = committedEnvelope.data
   const expected = reconciliation.mergedAccount.data
   const completionIds = Object.keys(source.completedChallenges)
-  const hasCompletion = (id: string) => Boolean(parseLocalCalendarDate(committed.completedChallenges[id]?.completedOn))
-  const scriptureKeys = new Set(committed.savedScriptures
+  const hasCompletion = (id: string) => {
+    const date = expected.completedChallenges[id]?.completedOn
+    return Boolean(parseLocalCalendarDate(date)) && committed.completedChallenges[id]?.completedOn === date
+  }
+  const committedScripture = new Map(committed.savedScriptures
     .filter(record => parseLocalCalendarDate(record?.savedOn) &&
       normalizeSavedScriptureInput(record, namespace)?.key === record.key)
-    .map(record => record.key))
+    .map(record => [record.key, record]))
+  const expectedScripture = new Map(expected.savedScriptures.map(record => [record.key, record]))
   const savedIds = Object.keys(source.savedChallenges)
   const awardIds = Object.keys(source.earnedAwards)
   const resumeIds = Object.keys(source.inProgressChallenges)
@@ -156,22 +178,21 @@ export function deriveMergeConfirmation(
     guestMonths.some(month => displaced.has(month) && !committedMonths.has(month))
 
   if (!completionIds.every(hasCompletion) ||
-      !source.savedScriptures.every(record => scriptureKeys.has(record.key)) ||
-      !savedIds.every(id => parseLocalCalendarDate(committed.savedChallenges[id]?.savedOn)) ||
-      !awardIds.every(id => {
-        const award = committed.earnedAwards[id]
-        const earnedOn = parseLocalCalendarDate(award?.earnedOn)
-        const publicationMonth = source.earnedAwards[id].publicationYearMonth
-        return earnedOn && earnedOn >= `${publicationMonth}-01` &&
-          award.awardId === id && award.publicationYearMonth === publicationMonth &&
-          (!expected.earnedAwards[id]?.earnedCard ||
-            validateEarnedCardSnapshot(award.earnedCard, publicationMonth))
+      !source.savedScriptures.every(({ key }) => {
+        const durable = committedScripture.get(key)
+        const canonical = expectedScripture.get(key)
+        return durable && canonical && durable.savedOn === canonical.savedOn
       }) ||
+      !savedIds.every(id => {
+        const date = expected.savedChallenges[id]?.savedOn
+        return parseLocalCalendarDate(date) && committed.savedChallenges[id]?.savedOn === date
+      }) ||
+      !awardIds.every(id => matchesEarnedAward(committed.earnedAwards[id], expected.earnedAwards[id])) ||
       !Object.keys(source.inProgressChallenges).every(id => {
         const position = expected.inProgressChallenges[id]
-        const durablePosition = committed.inProgressChallenges[id]
+        const durable = committed.inProgressChallenges[id]
         return position
-          ? durablePosition?.screenId === position.screenId && parseLocalCalendarDate(durablePosition?.updatedOn)
+          ? durable?.screenId === position.screenId && durable?.updatedOn === position.updatedOn
           : hasCompletion(id)
       }) ||
       !guestMonths.every(month => committedMonths.has(month) || (shelfConflict && displaced.has(month)))) {
