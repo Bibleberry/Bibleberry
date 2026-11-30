@@ -1,6 +1,5 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router'
 import { createCapacitorUrlSource } from '../../../src/native/capacitorUrlSource.ts'
 import R06ReaderShell from '../../../src/readerShell/R06ReaderShell.tsx'
 import '../../../src/index.css'
@@ -46,11 +45,9 @@ const source = createCapacitorUrlSource({
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
-      <R06ReaderShell
-        externalIngressSource={source}
-        externalIngressPolicy={{ allowedHttpsHosts: ['reader.example.test'] }}
-      />
-    </BrowserRouter>
+    <R06ReaderShell
+      externalIngressSource={source}
+      externalIngressPolicy={{ allowedHttpsHosts: ['reader.example.test'] }}
+    />
   </StrictMode>,
 )

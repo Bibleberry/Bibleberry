@@ -24,6 +24,8 @@ import {
   unreleasedFutureSlug,
 } from '../fixtures/m1aGatewayFixtures.ts'
 
+test.use({ viewport: { width: 375, height: 640 } })
+
 const link = (slug: string) => `https://reader.example.test/challenge/${slug}`
 const historicalLink = `${link(teachingSlug)}?origin=month&yearMonth=${monthId}`
 const withdrawnSlug = 'withdrawn-native-journey'
