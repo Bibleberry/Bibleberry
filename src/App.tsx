@@ -52,6 +52,7 @@ import type { NewsFilterCategory } from './components/news/newsModel'
 import type { HubContinueSuggestion } from './hubContinue/types'
 import { parseInternalDestination } from './native/internalDestination'
 import './App.css'
+import './legacyApp.css'
 
 const DisciplineLibraryView = lazy(() => import('./components/FormationViews').then(module => ({ default: module.DisciplineLibraryView })))
 const DisciplineResourceView = lazy(() => import('./components/FormationViews').then(module => ({ default: module.DisciplineResourceView })))
