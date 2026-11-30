@@ -15,6 +15,7 @@ import {
   currentMonthMultiScreenChallenge,
   currentMonthMultiScreenSlug,
   currentThematicCardImageUrl,
+  currentThematicEarnedCard,
   currentThematicDiscovery,
   currentFullMonthDiscovery,
   monthId,
@@ -170,6 +171,7 @@ export interface GatewayCall {
 
 export class SyntheticGateway {
   phase: 'november' | 'december' = 'november'
+  thematicCard: typeof currentThematicEarnedCard | null = currentThematicEarnedCard
   readonly withdrawn = new Set<string>()
   failNextProgress = 0
   readonly calls: GatewayCall[] = []
@@ -241,7 +243,7 @@ export class SyntheticGateway {
       }
       const ids = (request.postDataJSON()?.completedChallengeIds ?? []) as string[]
       if (progressMatch[1] === currentMonthId) {
-        return this.reply(route, 200, buildCurrentMonthProgressPayload(ids, this.context))
+        return this.reply(route, 200, buildCurrentMonthProgressPayload(ids, this.context, this.thematicCard))
       }
       if (progressMatch[1] === monthId) {
         return this.reply(route, 200, buildHistoricalMonthProgressPayload(ids, this.context))

@@ -300,7 +300,6 @@ export function createCanvasCardImageExporter(
   const fetchImageBlob = deps.fetchImageBlob ?? defaultFetchImageBlob
   const decodeImage = deps.decodeImage ?? defaultDecodeImage
   const createCanvas = deps.createCanvas ?? defaultCreateCanvas
-  const measureText = createTextWidthMeasurer()
 
   return {
     async exportCardImage(card: EarnedScriptureCardSnapshot): Promise<ExportedCardImage> {
@@ -309,7 +308,7 @@ export function createCanvasCardImageExporter(
 
       const sourceWidth = Math.max(1, image.width)
       const sourceHeight = Math.max(1, image.height)
-      const layout = computeExportFooterLayout(card, sourceWidth, measureText)
+      const layout = computeExportFooterLayout(card, sourceWidth, createTextWidthMeasurer())
       const exportWidth = layout.exportWidth
       const exportHeight = sourceHeight + layout.footerHeight
 

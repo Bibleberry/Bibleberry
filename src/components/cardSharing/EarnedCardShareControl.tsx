@@ -32,14 +32,13 @@ export function EarnedCardShareControl({
   const [lastOutcome, setLastOutcome] = useState<CardShareOutcome | null>(null)
   const [copiedText, setCopiedText] = useState(false)
   const sharePending = useRef(false)
-  const activeView = useRef(false)
+  const activeView = useRef<AbortSignal | null>(null)
   const shareButtonRef = useRef<HTMLButtonElement>(null)
 
   useLayoutEffect(() => {
-    activeView.current = true
-    return () => {
-      activeView.current = false
-    }
+    const lifetime = new AbortController()
+    activeView.current = lifetime.signal
+    return () => lifetime.abort()
   }, [])
 
   const statusId = useId()
@@ -65,14 +64,15 @@ export function EarnedCardShareControl({
     : undefined
 
   async function runAction(action: () => Promise<CardShareOutcome>) {
-    if (sharePending.current || !eligibility.eligible) return
+    const view = activeView.current
+    if (!view || view.aborted || sharePending.current || !eligibility.eligible) return
     sharePending.current = true
     setIsSharing(true)
     setLastOutcome(null)
     setCopiedText(false)
     try {
       const outcome = await action()
-      if (!activeView.current) return
+      if (view.aborted) return
       setLastOutcome(outcome)
       if (outcome.status !== 'awaiting-activation') onShareComplete?.(outcome)
     } finally {
@@ -82,9 +82,10 @@ export function EarnedCardShareControl({
   }
 
   function startShare() {
+    const view = activeView.current
     void runAction(continueShare ?? (() => shareService.shareEarnedCard(
       { award, participationData },
-      () => activeView.current && isCurrent(),
+      () => view?.aborted === false && isCurrent(),
     )))
   }
 

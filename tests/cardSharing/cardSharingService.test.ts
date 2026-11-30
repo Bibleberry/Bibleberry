@@ -603,3 +603,44 @@ test('repeated sharing succeeds identically without changing awards or progress'
   assert.equal(shareCalls, 3)
   assert.deepEqual(participation, snapshotBefore)
 })
+
+test('rechecks current earned artwork after export and before each prepared action', async () => {
+  const award = makeAwardRecord()
+  const input = { award, participationData: makeParticipationWithAward(award) }
+  let current = true
+  let deliveries = 0
+  const exporter = makeStubExporter()
+  const service = createCardSharingService({
+    exporter: {
+      async exportCardImage(card) {
+        const image = await exporter.exportCardImage(card)
+        current = false
+        return image
+      },
+    },
+    platform: makeStubPlatform({
+      async webShare() { deliveries++ },
+      async downloadFile() { deliveries++ },
+    }),
+  })
+
+  const obsolete = await service.shareEarnedCard(input, () => current)
+  assert.equal(obsolete.status, 'failed')
+
+  const needsGesture = createCardSharingService({
+    exporter,
+    platform: makeStubPlatform({
+      hasTransientUserActivation: () => false,
+      async webShare() { deliveries++ },
+      async downloadFile() { deliveries++ },
+    }),
+  })
+  current = true
+  const prepared = await needsGesture.shareEarnedCard(input, () => current)
+  assert.equal(prepared.status, 'awaiting-activation')
+  if (prepared.status !== 'awaiting-activation') return
+  current = false
+  assert.equal((await prepared.continueShare()).status, 'failed')
+  assert.equal((await prepared.download()).status, 'failed')
+  assert.equal(deliveries, 0)
+})

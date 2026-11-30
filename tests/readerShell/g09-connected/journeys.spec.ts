@@ -1,6 +1,8 @@
+import { readFile } from 'node:fs/promises'
 import type { BrowserContext, Page } from '@playwright/test'
 import { expect, test } from '../../smoke/helpers/frameSafeTest.ts'
 import {
+  SYNTHETIC_CARD_SVG,
   awardId,
   currentMonthId,
   currentMonthMultiScreenDocumentId,
@@ -936,23 +938,329 @@ test('G09 J6 Saved Scripture stays independent: recent-first records, search, an
   expect(errors).toEqual([])
 })
 
-// Finding F3: approved J6 "full-view-only Share" is not mounted in R06 (watermark wording is §12.2-deferred).
-test('KNOWN GAP F3 — the full earned-Card view offers Share', async ({ page, context }) => {
-  test.fail(true, 'F3: EarnedCardShareControl exists only as a standalone component and is not mounted in R06')
-  const gateway = new SyntheticGateway()
-  await startProfile(context, gateway)
-  await seedOnboarded(context)
-  await page.goto(r06.url)
+const shareFixture = {
+  ...currentThematicEarnedCard,
+  rightsStatus: 'Public domain',
+  accessibleTranscription: [
+    'The shepherd supplies what the flock needs and leads it to rest.',
+    'Psalm 23 forms the reader in trust even when the path is difficult. This last sentence must be exported in full.',
+  ].join('\n\n'),
+}
+
+const openNovemberCard = /Open (earned )?Scripture Card: November Reading Card/i
+const shareNovemberCard = 'Share November Reading Card'
+
+async function earnNovemberCard(page: Page) {
   await page.getByTestId('today-primary-cta').click()
   await button(page, 'Next').click()
   await button(page, 'Finish').click()
+  await expect(todayHeading(page)).toBeVisible()
   await expect.poll(async () => Object.keys((await participation(page))?.earnedAwards ?? {})).toEqual([currentThematicAwardId])
+}
+
+// Marble Nightingale (Issue #408): a committed Card earned in R06 can be exported from each full viewer.
+test('G09 J6 F3 — full earned Card shares across R06 and exports the original artwork and complete footer', async ({
+  page,
+  context,
+}) => {
+  const gateway = new SyntheticGateway()
+  gateway.thematicCard = shareFixture
+  await startProfile(context, gateway)
+  await seedOnboarded(context)
+  const errors = watchErrors(page)
+  const artwork = await readFile(new URL('../../../docs/testing/assets/drifting-comet-2027-01-thematic-v1.png', import.meta.url))
+  const artworkRequests: string[] = []
+  await page.route(shareFixture.imageUrl, route => {
+    artworkRequests.push(route.request().resourceType())
+    return route.fulfill({
+      contentType: 'image/png',
+      headers: { 'access-control-allow-origin': '*' },
+      body: artwork,
+    })
+  })
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => false })
+    const textRuns: Array<{ text: string; x: number; y: number; align: CanvasTextAlign }> = []
+    Object.assign(window, { f3ExportTextRuns: textRuns })
+    const fillText = CanvasRenderingContext2D.prototype.fillText
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      textRuns.push({ text, x, y, align: this.textAlign })
+      if (maxWidth === undefined) fillText.call(this, text, x, y)
+      else fillText.call(this, text, x, y, maxWidth)
+    }
+  })
+  await page.setViewportSize({ width: 375, height: 710 })
+  await page.goto(r06.url)
   await tab(page, 'Collections')
-  await page.getByRole('button', { name: /Open Scripture Card: November Reading Card/ }).first().click()
-  const dialog = page.getByRole('dialog', { name: currentThematicEarnedCard.title })
-  await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole('button', { name: /Share/ })).toBeVisible({ timeout: 2_000 })
+  await expect(page.getByRole('region', { name: 'Earned Scripture Cards' })).toContainText('There are no Scripture Cards')
+  await expect(button(page, shareNovemberCard)).toHaveCount(0)
+  expect(artworkRequests).toEqual([])
+  await tab(page, 'Today')
+  await earnNovemberCard(page)
+
+  const dialog = page.getByRole('dialog', { name: shareFixture.title })
+  async function exportFromFullViewer() {
+    await expect(button(page, shareNovemberCard)).toHaveCount(0)
+    const trigger = page.getByRole('button', { name: openNovemberCard })
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await expect(dialog.getByRole('button', { name: 'Close Scripture card' })).toBeFocused()
+    await expect(dialog.getByRole('button', { name: /Save Psalm 23:1/ })).toBeVisible()
+    await expect.poll(async () => (await participation(page)).earnedAwards[currentThematicAwardId].cardViewed).toBe(true)
+    const before = await storage(page)
+    const artwork = dialog.getByRole('img')
+    await expect(artwork).toHaveAttribute('src', shareFixture.imageUrl)
+    await expect(dialog.getByText('Bibleberry', { exact: true })).toHaveCount(0)
+
+    const share = dialog.getByRole('button', { name: shareNovemberCard })
+    await page.keyboard.press('Shift+Tab')
+    await expect(share).toBeFocused()
+    const downloaded = page.waitForEvent('download')
+    await page.keyboard.press('Space')
+    const file = await downloaded
+    expect(file.suggestedFilename()).toBe('card-november-reading-bibleberry.png')
+    await expect(dialog.getByRole('status')).toContainText('Download requested')
+    await expect(share).toBeFocused()
+    await expect(artwork).toHaveAttribute('src', shareFixture.imageUrl)
+    expect(await storage(page)).toEqual(before)
+    await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
+    return readFile(await file.path())
+  }
+
+  const png = await test.step('Today announcement → View Discoveries → full Card', async () => {
+    await page.getByTestId('today-view-discoveries').click()
+    await expect(page.getByTestId('view-discoveries-gallery')).toBeVisible()
+    return exportFromFullViewer()
+  })
+  await button(page, 'Return to Today').click()
+
+  await test.step('Month Screen → full Card', async () => {
+    await page.getByTestId('today-current-month-link').click()
+    await button(page, 'Continue').click()
+    await button(page, 'Begin the Month').click()
+    await expect(page.getByRole('heading', { name: currentMonthTitle, exact: true })).toBeVisible()
+    await exportFromFullViewer()
+  })
+  await test.step('Collections preview → full Card', async () => {
+    await tab(page, 'Collections')
+    await exportFromFullViewer()
+  })
+  await test.step('Field Notebook → All Earned Cards → full Card', async () => {
+    await button(page, 'Field Notebook').click()
+    await button(page, 'All Earned Cards').click()
+    await exportFromFullViewer()
+    await page.getByRole('button', { name: openNovemberCard }).click()
+    await expect(dialog).toBeVisible()
+    const share = dialog.getByRole('button', { name: shareNovemberCard })
+    await page.addStyleTag({ content: '.earned-card-share-control { font-size: 200%; } .earned-card-share-control button, .earned-card-share-control__status { font-size: inherit; }' })
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 710 })
+      const bounds = (await share.boundingBox())!
+      expect(bounds.width).toBeGreaterThanOrEqual(44)
+      expect(bounds.height).toBeGreaterThanOrEqual(44)
+      expect(bounds.x).toBeGreaterThanOrEqual(0)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width)
+      expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    }
+    await page.keyboard.press('Escape')
+  })
+
+  expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  const composition = await page.evaluate(async ({ source, output }) => {
+    async function decode(bytes: string) {
+      const image = new Image()
+      image.src = 'data:image/png;base64,' + bytes
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const context = canvas.getContext('2d')!
+      context.drawImage(image, 0, 0)
+      return { width: canvas.width, height: canvas.height, context }
+    }
+    const original = await decode(source)
+    const exported = await decode(output)
+    const sourcePixels = original.context.getImageData(0, 0, original.width, original.height).data
+    const artworkPixels = exported.context.getImageData(0, 0, original.width, original.height).data
+    const runs = (window as typeof window & {
+      f3ExportTextRuns: Array<{ text: string; x: number; y: number; align: string }>
+    }).f3ExportTextRuns
+    const watermarkIndex = runs.findIndex(run => run.text === 'Bibleberry')
+    const watermark = runs[watermarkIndex]
+    const footer = runs.slice(0, watermarkIndex)
+    const watermarkPixels = exported.context.getImageData(0, watermark.y, exported.width, exported.height - watermark.y).data
+    return {
+      artMatches: original.width === exported.width && sourcePixels.every((channel, index) => channel === artworkPixels[index]),
+      footer: footer.map(run => run.text).join(' '),
+      watermark,
+      watermarkBelowFooter: watermark.y > footer.at(-1)!.y && footer.at(-1)!.y > original.height,
+      watermarkIsRight: watermarkPixels.some((channel, index) => index % 4 === 0 && channel < 160)
+        && watermarkPixels.every((channel, index) => index % 4 !== 0 || channel >= 160 || (index / 4) % exported.width > exported.width * 0.75),
+    }
+  }, { source: artwork.toString('base64'), output: png.toString('base64') })
+  expect(composition.artMatches).toBe(true)
+  expect(composition.footer).toContain(shareFixture.accessibleTranscription.replace(/\s+/g, ' '))
+  expect(composition.footer).toContain('Psalm 23:1 (WEB · Psalms)')
+  expect(composition.footer).toContain(`Attribution: ${shareFixture.attribution}`)
+  expect(composition.watermark).toMatchObject({ text: 'Bibleberry', align: 'right' })
+  expect(composition.watermarkBelowFooter).toBe(true)
+  expect(composition.watermarkIsRight).toBe(true)
+  expect(artworkRequests.filter(type => type === 'fetch')).toHaveLength(4)
+
+  const persisted = (await storage(page)).participation
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
+  expect((await storage(page)).participation).toBe(persisted)
+  expect(errors).toEqual([])
 })
+
+test('G09 J6 F3 — expired browser activation, permission denial, cancellation, and artwork failure stay recoverable', async ({
+  page,
+  context,
+}) => {
+  const gateway = new SyntheticGateway()
+  gateway.thematicCard = shareFixture
+  await startProfile(context, gateway)
+  await seedOnboarded(context)
+  let exportRequests = 0
+  let failArtwork = false
+  await page.route(shareFixture.imageUrl, async route => {
+    if (route.request().resourceType() === 'fetch') {
+      exportRequests++
+      if (exportRequests === 1) {
+        // Chromium activation expires after five seconds. Leave the browser idle during preparation.
+        await new Promise(resolve => setTimeout(resolve, 6_500))
+      }
+      if (failArtwork) {
+        await route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } })
+        return
+      }
+    }
+    await route.fulfill({
+      contentType: 'image/svg+xml',
+      headers: { 'access-control-allow-origin': '*' },
+      body: SYNTHETIC_CARD_SVG,
+    })
+  })
+  await page.addInitScript(() => {
+    let attempt = 0
+    const activations: boolean[] = []
+    Object.assign(window, { f3ShareActivations: activations })
+    Object.defineProperty(navigator, 'canShare', {
+      configurable: true,
+      value: (data: ShareData) => data.files?.[0]?.type === 'image/png',
+    })
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: async () => {
+        activations.push(navigator.userActivation.isActive)
+        attempt++
+        if (attempt === 1) throw new DOMException('Denied by synthetic Web Share', 'NotAllowedError')
+        if (attempt === 2) throw new DOMException('Cancelled by synthetic Web Share', 'AbortError')
+      },
+    })
+  })
+  await page.goto(r06.url)
+  await earnNovemberCard(page)
+  await tab(page, 'Collections')
+  await page.getByRole('button', { name: openNovemberCard }).click()
+  const dialog = page.getByRole('dialog', { name: shareFixture.title })
+  const share = dialog.getByRole('button', { name: shareNovemberCard })
+  await expect.poll(async () => (await participation(page)).earnedAwards[currentThematicAwardId].cardViewed).toBe(true)
+  const before = (await storage(page)).participation
+
+  await share.focus()
+  const prepared = page.waitForEvent('console', {
+    predicate: message => message.text() === 'F3 export prepared after idle',
+    timeout: 15_000,
+  })
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('.earned-card-share-control__status')?.textContent?.includes('Your card is ready')) {
+        observer.disconnect()
+        console.info('F3 export prepared after idle')
+      }
+    })
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true })
+  })
+  await page.keyboard.press('Enter')
+  await prepared
+  const continueShare = dialog.getByRole('button', { name: 'Share prepared card: November Reading Card' })
+  await expect(continueShare).toBeFocused()
+  await expect(dialog.getByRole('status')).toContainText('Your card is ready')
+  const activations = () => page.evaluate(() =>
+    (window as typeof window & { f3ShareActivations: boolean[] }).f3ShareActivations,
+  )
+  expect(await activations()).toEqual([])
+  expect(exportRequests).toBe(1)
+
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByRole('alert')).toContainText('Sharing permission was denied')
+  await expect(share).toBeFocused()
+  expect(await activations()).toEqual([true])
+  const downloadButton = dialog.getByRole('button', { name: 'Download card' })
+  await page.keyboard.press('Tab')
+  await expect(downloadButton).toBeFocused()
+  const download = page.waitForEvent('download')
+  await page.keyboard.press('Enter')
+  expect((await download).suggestedFilename()).toBe('card-november-reading-bibleberry.png')
+  await expect(dialog.getByRole('status')).toContainText('Download requested')
+  expect(exportRequests).toBe(1)
+
+  await share.click()
+  await expect(dialog.getByRole('status')).toContainText('Sharing was cancelled')
+  await expect(downloadButton).toHaveCount(0)
+  await share.click()
+  await expect(dialog.getByRole('status')).toContainText('Shared "November Reading Card"')
+  expect(await activations()).toEqual([true, true, true])
+
+  failArtwork = true
+  await share.click()
+  await expect(dialog.getByRole('alert')).toContainText('illustration is unavailable (status 404)')
+  expect(await activations()).toEqual([true, true, true])
+  await expect(downloadButton).toHaveCount(0)
+  failArtwork = false
+  await share.click()
+  await expect(dialog.getByRole('status')).toContainText('Shared "November Reading Card"')
+  expect(await activations()).toEqual([true, true, true, true])
+  expect((await storage(page)).participation).toBe(before)
+})
+
+for (const scenario of [
+  { name: 'withdrawn rights', card: { ...shareFixture, rightsStatus: 'Withdrawn' }, reason: 'artwork rights are not cleared for export' },
+  { name: 'share flag disabled', card: { ...shareFixture, shareEligible: false }, reason: 'marked as not eligible' },
+  { name: 'missing snapshot', card: null },
+  { name: 'invalid asset source', card: { ...shareFixture, imageUrl: 'https://unapproved.example/card.png' } },
+]) {
+  test(`G09 J6 F3 — ${scenario.name} never exports earned artwork`, async ({ page, context }) => {
+    const gateway = new SyntheticGateway()
+    gateway.thematicCard = scenario.card
+    await startProfile(context, gateway)
+    await seedOnboarded(context)
+    const requests: string[] = []
+    page.on('request', request => {
+      if (request.url().startsWith('https://cdn.sanity.io/') || request.url().startsWith('https://unapproved.example/')) {
+        requests.push(request.resourceType())
+      }
+    })
+    await page.goto(r06.url)
+    await earnNovemberCard(page)
+    await tab(page, 'Collections')
+    await expect(button(page, shareNovemberCard)).toHaveCount(0)
+    if (scenario.reason) {
+      await page.getByRole('button', { name: openNovemberCard }).click()
+      const dialog = page.getByRole('dialog', { name: shareFixture.title })
+      await expect(dialog.getByRole('button', { name: shareNovemberCard })).toBeDisabled()
+      await expect(dialog).toContainText(scenario.reason)
+      expect(requests).not.toContain('fetch')
+    } else {
+      await expect(page.getByRole('button', { name: openNovemberCard })).toHaveCount(0)
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      expect(requests).toEqual([])
+    }
+  })
+}
 
 // Cedar Dovetail (Issue #398): positive G09 regression resolving Saffron Pavilion F4 via genuine in-app R06 capture.
 test('G09 J6 F4 — R06 in-app Save Scripture capture creates durable independent records with Bible-book browsing', async ({
