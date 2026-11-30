@@ -147,7 +147,7 @@ describe('R13-2B real local email OTP', {
     const recovered = session(await recoveredController.recoverSession())
     check(recovered.accountId === verifiedSession.accountId, 'refresh changed the verified account')
     check((await transport.getAccount(recovered)).status === 'found', 'refreshed token failed at PostgREST')
-    const rotated = await tokenStore.load() as StoredAuthTokens | null
+    const rotated = (await tokenStore.load()).record as StoredAuthTokens | null
     check(rotated, 'refresh did not persist a session')
     const signedOut = await recoveredController.signOut()
     check(signedOut.ok && signedOut.state.status === 'guest' && !signedOut.error, 'sign-out did not complete')

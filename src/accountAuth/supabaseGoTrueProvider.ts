@@ -503,7 +503,10 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
 
     if (pending.generation !== this.generation || this.pending !== pending) {
       if (result.kind === 'ok') this.revokeUnpublishedSignIn(parseTokenResponse(result.body, this.now())?.accessToken)
-      return { status: 'cancelled', message: MSG.supersededBySignOut }
+      return {
+        status: 'cancelled',
+        message: pending.generation !== this.generation ? MSG.supersededBySignOut : MSG.supersededByNewerRequest,
+      }
     }
 
     switch (result.kind) {
@@ -727,16 +730,21 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     }
     const tokens = parseStoredTokens(snapshot.record)
     if (tokens && snapshot.owner !== null) return { kind: 'tokens', stored: { snapshot, tokens } }
+    let cleared: AuthTokenStoreSnapshot | null
     try {
-      const cleared = await this.tokenStore.compareAndSet(snapshot.revision, { kind: 'clear' })
-      return {
-        kind: 'result',
-        result: cleared && generation === this.generation
-          ? { status: 'unauthorized', reason: 'invalidToken', message: MSG.invalidStored }
-          : { status: 'guest' },
-      }
+      cleared = await this.tokenStore.compareAndSet(snapshot.revision, { kind: 'clear' })
     } catch {
       return { kind: 'result', result: this.nonRetryableError(MSG.storeClear) }
+    }
+    if (!cleared) return { kind: 'result', result: { status: 'guest' } }
+    try {
+      const current = await this.tokenStore.load()
+      const stillCleared = generation === this.generation && current.revision === cleared.revision
+      return { kind: 'result', result: stillCleared
+        ? { status: 'unauthorized', reason: 'invalidToken', message: MSG.invalidStored }
+        : { status: 'guest' } }
+    } catch {
+      return { kind: 'result', result: this.nonRetryableError(MSG.storeRead) }
     }
   }
 
@@ -810,6 +818,7 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
       if (generation !== this.generation) return { status: 'guest' } as const
       const current = await this.tokenStore.load()
       if (generation !== this.generation) return { status: 'guest' } as const
+      if (signal?.aborted) return { status: 'aborted', message: MSG.aborted } as const
       if (current.revision !== stored.snapshot.revision) return this.verifyWinner(stored, current, generation)
       return this.performRefresh(stored, generation)
     }).catch(() => this.nonRetryableError(MSG.storeRead))
