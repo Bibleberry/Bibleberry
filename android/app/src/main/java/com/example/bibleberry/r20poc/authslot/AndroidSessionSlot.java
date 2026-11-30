@@ -26,9 +26,9 @@ import javax.crypto.SecretKey;
 
 /** Android binding for the single native proof slot. Open only from the application process. */
 final class AndroidSessionSlot implements EncryptedSessionSlot.Backend {
-    private static final String KEYSTORE = "AndroidKeyStore";
-    private static final String KEY_ALIAS = "com.example.bibleberry.auth-session-slot.v1";
-    private static final String SLOT_FILE = "bibleberry-auth-session-slot.v1";
+    static final String KEYSTORE = "AndroidKeyStore";
+    static final String KEY_ALIAS = "com.example.bibleberry.auth-session-slot.v1";
+    static final String SLOT_FILE = "bibleberry-auth-session-slot.v1";
 
     private final File directory;
     private final File slot;
@@ -134,7 +134,7 @@ final class AndroidSessionSlot implements EncryptedSessionSlot.Backend {
             throw new IOException();
         }
         try {
-            parent = Os.open(directory.getPath(), OsConstants.O_RDONLY | OsConstants.O_DIRECTORY, 0);
+            parent = Os.open(directory.getPath(), OsConstants.O_RDONLY, 0);
         } catch (ErrnoException | RuntimeException e) {
             throw new IOException();
         }
