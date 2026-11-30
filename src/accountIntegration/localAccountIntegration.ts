@@ -48,7 +48,7 @@ export function createLocalAccountIntegration(options: LocalAccountOptions) {
   requireLoopbackOrigin(window.location.origin)
   const url = requireLoopbackOrigin(options.apiOrigin)
   // Require the CLI's publishable key shape and follow no redirects with account credentials.
-  if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(options.publishableKey)) {
+  if (!/^sb_publishable_[A-Za-z0-9_-]{8,}$/.test(options.publishableKey)) {
     throw new Error('The account harness requires a local publishable key.')
   }
   const lifetime = new AbortController()
