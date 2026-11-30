@@ -84,15 +84,7 @@ export const CATALOG_GROQ_QUERY = `
 `
 
 
-/**
- * Parameterized GROQ query for a single released, reviewed Challenge with reader screens.
- */
-export const CHALLENGE_BY_SLUG_GROQ_QUERY = `
-  *[_type == "challenge"
-    && !(_id in path("drafts.**"))
-    && slug.current == $slug
-    &&${DUAL_PATH_RELEASE_FILTER_GROQ}
-  ][0] {
+const CHALLENGE_DETAIL_FIELDS_GROQ = `
     _id,
     _type,
     title,
@@ -175,7 +167,26 @@ export const CHALLENGE_BY_SLUG_GROQ_QUERY = `
     },
     "unapprovedBlockCount": ${UNAPPROVED_BLOCK_COUNT_GROQ},
     ${MONTHLY_ASSIGNMENTS_PROJECTION_GROQ}
-  }
+`
+
+/**
+ * Parameterized GROQ query for a single released, reviewed Challenge with reader screens.
+ */
+export const CHALLENGE_BY_SLUG_GROQ_QUERY = `
+  *[_type == "challenge"
+    && !(_id in path("drafts.**"))
+    && slug.current == $slug
+    &&${DUAL_PATH_RELEASE_FILTER_GROQ}
+  ][0] {${CHALLENGE_DETAIL_FIELDS_GROQ}  }
+`
+
+/** Internal published-data read by stable Sanity ID. Reuses the reader's release and detail fields. */
+export const TRUSTED_SCREEN_ORDER_CHALLENGE_GROQ_QUERY = `
+  *[_type == "challenge"
+    && _id == $challengeDocumentId
+    &&${DUAL_PATH_RELEASE_FILTER_GROQ}
+  ][0] {
+    _rev,${CHALLENGE_DETAIL_FIELDS_GROQ}  }
 `
 
 const INTRO_SCREEN_PROJECTION_GROQ = `
