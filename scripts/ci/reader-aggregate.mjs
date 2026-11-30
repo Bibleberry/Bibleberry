@@ -11,13 +11,16 @@ import { fileURLToPath } from 'node:url';
  *
  * - completed with result `success` (failure, cancellation and job-level skips all fail);
  * - reported a valid scope decision (`should_run` is exactly `true` or `false`);
- * - agrees with the aggregate's own, independent scope decision for the same checkout;
+ * - agrees with the aggregate's own, independent scope decision for that child's target on the
+ *   same checkout (`reader-core` for reader-core, `reader` for the browser lanes);
  * - verified the same exact commit as the aggregate checkout (`sha`);
  * - when applicable, reached its final `verified=true` step, which runs only after every
  *   verification step in that child succeeded.
  *
  * A scope skip is accepted only when the aggregate's classifier and every child agree that the
- * reader target is not applicable; it is reported as a skip, never as executed coverage.
+ * target is not applicable; it is reported as a skip, never as executed coverage. Because
+ * `reader-core` is a superset of `reader`, the browser lanes may skip while reader-core executes
+ * ("core-only"), but never the reverse.
  */
 
 /** Child job ids the aggregate requires, in workflow order. ci.yml `needs` must match exactly. */
@@ -29,6 +32,15 @@ export const READER_CHILD_JOBS = [
   'reader-smoke',
 ];
 
+/** Scope target each child evaluates. */
+export const READER_CHILD_TARGETS = {
+  'reader-core': 'reader-core',
+  'reader-shell-acceptance-1': 'reader',
+  'reader-shell-acceptance-2': 'reader',
+  'reader-library-shelf': 'reader',
+  'reader-smoke': 'reader',
+};
+
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
 
 /**
@@ -36,14 +48,16 @@ const SHA_PATTERN = /^[0-9a-f]{40}$/;
  *
  * @param {object} input
  * @param {unknown} input.needs - Parsed `toJSON(needs)` from the workflow.
- * @param {boolean|null|undefined} input.scopeShouldRun - The aggregate's own scope decision.
+ * @param {boolean|null|undefined} input.scopeShouldRun - The aggregate's own `reader` decision.
+ * @param {boolean|null|undefined} input.coreScopeShouldRun - The aggregate's own `reader-core` decision.
  * @param {string|null|undefined} input.headSha - The aggregate checkout's `git rev-parse HEAD`.
  * @param {string[]} [input.expectedChildren]
- * @returns {{ ok: boolean, mode: 'executed'|'skipped'|'failed', errors: string[], rows: Array<{ job: string, result: string, shouldRun: string, verified: string, sha: string }> }}
+ * @returns {{ ok: boolean, mode: 'executed'|'core-only'|'skipped'|'failed', errors: string[], rows: Array<{ job: string, result: string, shouldRun: string, verified: string, sha: string }> }}
  */
 export function evaluateReaderAggregate({
   needs,
   scopeShouldRun,
+  coreScopeShouldRun,
   headSha,
   expectedChildren = READER_CHILD_JOBS,
 }) {
@@ -52,6 +66,12 @@ export function evaluateReaderAggregate({
 
   if (typeof scopeShouldRun !== 'boolean') {
     errors.push(`Aggregate scope decision is missing or invalid (${JSON.stringify(scopeShouldRun)}).`);
+  }
+  if (typeof coreScopeShouldRun !== 'boolean') {
+    errors.push(`Aggregate reader-core scope decision is missing or invalid (${JSON.stringify(coreScopeShouldRun)}).`);
+  }
+  if (scopeShouldRun === true && coreScopeShouldRun === false) {
+    errors.push('Classifier is inconsistent: reader applies but reader-core does not.');
   }
   if (typeof headSha !== 'string' || !SHA_PATTERN.test(headSha)) {
     errors.push(`Aggregate checkout SHA is missing or invalid (${JSON.stringify(headSha)}).`);
@@ -67,9 +87,13 @@ export function evaluateReaderAggregate({
     }
   }
 
-  const expectedShouldRun = typeof scopeShouldRun === 'boolean' ? String(scopeShouldRun) : null;
+  const expectedFor = job => {
+    const decision = (READER_CHILD_TARGETS[job] ?? 'reader') === 'reader-core' ? coreScopeShouldRun : scopeShouldRun;
+    return typeof decision === 'boolean' ? String(decision) : null;
+  };
 
   for (const job of expectedChildren) {
+    const expectedShouldRun = expectedFor(job);
     const entry = needs[job];
     if (!entry || typeof entry !== 'object') {
       errors.push(`${job}: result is missing.`);
@@ -110,16 +134,19 @@ export function evaluateReaderAggregate({
   if (errors.length > 0) {
     return { ok: false, mode: 'failed', errors, rows };
   }
-  return { ok: true, mode: scopeShouldRun ? 'executed' : 'skipped', errors, rows };
+  const mode = scopeShouldRun ? 'executed' : coreScopeShouldRun ? 'core-only' : 'skipped';
+  return { ok: true, mode, errors, rows };
 }
 
 /** Renders a Markdown step summary for the aggregate decision. */
 export function renderSummary({ ok, mode, errors, rows }, headSha) {
-  const title = ok
-    ? mode === 'executed'
+  const title = !ok
+    ? 'Reader verification failed'
+    : mode === 'executed'
       ? 'Reader verification executed: every child job passed'
-      : 'Reader verification skipped by change scope (no executed coverage)'
-    : 'Reader verification failed';
+      : mode === 'core-only'
+        ? 'Reader core executed (CI policy, unit, lint, build); browser lanes skipped by change scope'
+        : 'Reader verification skipped by change scope (no executed coverage)';
   const lines = [`### ${title}`, '', `Aggregate checkout: \`${headSha || 'unknown'}\``, ''];
   lines.push('| Child job | Result | should_run | verified | Commit |', '|---|---|---|---|---|');
   for (const row of rows) {
@@ -148,6 +175,7 @@ export function runCli(env = process.env) {
   const decision = evaluateReaderAggregate({
     needs,
     scopeShouldRun: parseScope(env.READER_SCOPE_SHOULD_RUN),
+    coreScopeShouldRun: parseScope(env.READER_CORE_SCOPE_SHOULD_RUN),
     headSha,
   });
 

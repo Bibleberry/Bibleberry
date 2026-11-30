@@ -1,6 +1,6 @@
 # Bibleberry | AI Department Handoff Standard
 
-**Status:** Organizational standard; Stage B continuity revision proposed, pending acceptance  
+**Status:** Organizational standard  
 **Authority:** Aaron Waid, Project Owner  
 **Applies to:** All permanent AI departments within the Bibleberry development organization  
 **Repository:** `Bibleberry/Bibleberry`  
@@ -18,7 +18,7 @@ A conversation is temporary; the department is permanent. A successor should be 
 
 ### A. Permanent Department Charter
 
-The accepted charter under `docs/ai-operations/departments/` defines the department's mission, responsibilities, authority, restrictions, relationships and sources of truth. The [responsibility map](department-responsibilities.md) identifies the four permanent departments and their subsidiary functions. Neither a handoff nor an appointment changes these boundaries; charter changes require Aaron's approval and an appropriate repository change.
+The accepted charter under `docs/ai-operations/departments/` defines the department's mission, responsibilities, authority, restrictions, relationships and sources of truth. The [responsibility map](department-responsibilities.md) identifies the five permanent departments and their subsidiary functions. Neither a handoff nor an appointment changes these boundaries; charter changes require Aaron's approval and an appropriate repository change.
 
 ### B. Temporary Operational Handoff
 
@@ -144,7 +144,7 @@ Use the codename and originating Issue link for any Issue-backed matter. Mark un
 
 ## 11. Standardized Conversation Transition Messages
 
-These are the canonical transition prompts. The outgoing prompt is optional; the incoming appointment requires the department name and repository, not a predecessor report. General Administration, Research, Development Management (including Project Board Stewardship and coding agents), and Independent Review (including Checks & Merge) are the four permanent departments; their subsidiary functions are not separate appointments.
+These are the canonical transition prompts. The outgoing prompt is optional; the incoming appointment requires the department name and repository, not a predecessor report. General Administration, Research, Development Management (including Project Board Stewardship and coding agents), Independent Review (including Checks & Merge), and Librarian are the five permanent departments; their subsidiary functions are not separate appointments.
 
 ### 11.1 Message to the outgoing conversation
 
