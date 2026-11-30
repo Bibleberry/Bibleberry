@@ -1,18 +1,6 @@
-import type { NativeBackEventSource, R06BackFrame, R06NestedBackAction } from '../../src/native/backAdapter.ts'
+import type { NativeBackEventSource, R06BackFrame } from '../../src/native/backAdapter.ts'
 import { attachR06NativeBack } from '../../src/native/backAdapter.ts'
-import type { BrowserNavigation } from '../../src/readerShell/navigation/navigationBrowser.ts'
-
-interface ObservedHook {
-  read(): { navigation: BrowserNavigation; busy: boolean }
-  dispatch(action: R06NestedBackAction): void
-}
-
-let hook: ObservedHook | undefined
-
-export function registerNativeBackHarness(current: ObservedHook): () => void {
-  hook = current
-  return () => { if (hook === current) hook = undefined }
-}
+import type { ReaderBackNavigation } from '../../src/readerShell/chrome/useReaderNavigation.ts'
 
 function visible(element: HTMLElement): boolean {
   return element.getClientRects().length > 0 && !element.closest('[hidden], [inert]')
@@ -50,19 +38,14 @@ function readSurface(): Pick<R06BackFrame, 'overlay' | 'exitChallenge' | 'closeG
   }
 }
 
-export function connectNativeBackHarness(source: NativeBackEventSource): () => void {
+export function connectNativeBackHarness(source: NativeBackEventSource, navigation: ReaderBackNavigation): () => void {
   return attachR06NativeBack(source, {
     readFrame() {
-      const frame = hook?.read()
-      if (!frame) return
       return {
-        ...frame,
-        address: { hash: location.hash, historyState: history.state },
+        ...navigation.readFrame(),
         ...readSurface(),
       }
     },
-    dispatch(action) {
-      hook?.dispatch(action)
-    },
+    dispatch: navigation.dispatch,
   })
 }

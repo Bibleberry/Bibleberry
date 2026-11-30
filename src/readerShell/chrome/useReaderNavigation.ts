@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { defaultGatewayChallengeProvider, type ChallengeDetailProvider } from '../../cms/reader/challengeDetailProvider.ts'
 import { deriveReleasedChallengeDetailState } from '../../cms/reader/releasedChallengeHostModel.ts'
 import type {
+  DeepLinkIngressOutcome,
   ExternalDeepLinkSourceAdapter,
   ExternalLinkIngressPolicy,
 } from '../../deepLinkIngress/types.ts'
@@ -23,6 +24,8 @@ import {
   replaceFirstUseGuidance,
   restoreBrowserLocation,
   serializeBrowserNavigation,
+  supersededBackDistance,
+  type BrowserAddress,
   type BrowserNavigation,
   type NavigationAction,
   type NavigationRouteOptions,
@@ -91,7 +94,31 @@ export interface ReaderEntryConfiguration {
   readonly externalIngressSource?: ExternalDeepLinkSourceAdapter
   readonly externalIngressPolicy?: ExternalLinkIngressPolicy
   readonly lifecycleEvents?: AppLifecycleEventSource
+  readonly connectBackNavigation?: (navigation: ReaderBackNavigation) => () => void
 }
+
+export interface ReaderBackNavigation {
+  readFrame(): {
+    readonly navigation: BrowserNavigation
+    readonly address: BrowserAddress
+    readonly busy: boolean
+  }
+  dispatch(action: Extract<NavigationAction, { type: 'pop' | 'closeNews' }>): void
+}
+
+type IssuedBack =
+  | {
+      readonly phase: 'issued'
+      readonly targetId: number
+      readonly onSettled: Array<() => void>
+      superseded: boolean
+    }
+  | {
+      readonly phase: 'returning'
+      readonly landed: ReturnType<typeof browserAddress>
+      readonly target: ReturnType<typeof browserAddress>
+      readonly onSettled: Array<() => void>
+    }
 
 export interface TutorialSaveFailure {
   readonly status: Extract<OnboardingStepStatus, 'completed' | 'skipped'>
@@ -118,6 +145,7 @@ export function useReaderNavigation(
     externalIngressSource,
     externalIngressPolicy,
     lifecycleEvents = nativeLifecycleEvents,
+    connectBackNavigation,
   } = entry
 
   const [initialSession] = useState(() => {
@@ -138,19 +166,23 @@ export function useReaderNavigation(
   }))
   const [tutorialSaveFailure, setTutorialSaveFailure] = useState<TutorialSaveFailure | null>(null)
   const current = useRef(view.navigation)
+  const publishedView = useRef(view)
   const profileRef = useRef<ReaderProfile>(createDefaultReaderProfile())
   const restoredSessionRef = useRef(initialSession.restoredSession)
   const initialBootSettledRef = useRef(false)
   const bypassedByExternalIngressRef = useRef(false)
   const revision = useRef(0)
-  const awaitingBack = useRef(false)
+  const issuedBack = useRef<IssuedBack | null>(null)
   const pending = useRef<AbortController | null>(null)
   const warmIngressInFlightRef = useRef(false)
   const skipIntroInSessionRef = useRef(false)
   const skipTutorialInSessionRef = useRef(false)
   const tutorialSavingRef = useRef(false)
 
+  useLayoutEffect(() => { publishedView.current = view }, [view])
+
   const rememberScreen = useCallback(() => {
+    if (publishedView.current.pending || publishedView.current.revision !== revision.current) return
     const restoration = captureRestoration()
     if (restoration) {
       current.current = applyNavigationAction(current.current, {
@@ -168,7 +200,9 @@ export function useReaderNavigation(
     current.current = update.navigation
     writeSession(update.navigation)
     if (update.history.type === 'back') {
-      awaitingBack.current = true
+      issuedBack.current = {
+        phase: 'issued', targetId: update.history.targetId, superseded: false, onSettled: [],
+      }
     } else {
       revision.current += 1
       setTutorialSaveFailure(null)
@@ -188,7 +222,7 @@ export function useReaderNavigation(
       if (
         pending.current ||
         warmIngressInFlightRef.current ||
-        awaitingBack.current ||
+        issuedBack.current ||
         sourceRevision !== revision.current
       ) {
         return false
@@ -275,19 +309,43 @@ export function useReaderNavigation(
     [advanceFirstUse, isGuidanceFrameCurrent, profileStore],
   )
 
-  const dispatch = useCallback((action: NavigationAction, sourceRevision?: number) => {
+  const dispatch = useCallback(function dispatchAction(
+    action: NavigationAction,
+    sourceRevision = publishedView.current.revision,
+  ) {
+    const traversal = issuedBack.current
     if (
       pending.current ||
       warmIngressInFlightRef.current ||
-      awaitingBack.current ||
-      (sourceRevision !== undefined && sourceRevision !== revision.current)
+      (traversal?.phase === 'issued' && !traversal.superseded) ||
+      sourceRevision !== revision.current
     ) {
+      return
+    }
+    if (traversal?.phase === 'returning') {
+      traversal.onSettled.push(() => dispatchAction(action, sourceRevision))
       return
     }
     rememberScreen()
     const update = applyNavigationAction(current.current, action)
+    if (traversal && update.history.type === 'back') {
+      traversal.onSettled.push(() => dispatchAction(action, sourceRevision))
+      return
+    }
     if (update.history.type !== 'none' || action.type === 'selectTab') commit(update)
   }, [commit, rememberScreen])
+
+  useLayoutEffect(() => connectBackNavigation?.({
+    readFrame: () => ({
+      navigation: current.current,
+      address: browserAddress(),
+      busy: publishedView.current.pending || Boolean(
+        pending.current || warmIngressInFlightRef.current || issuedBack.current ||
+        publishedView.current.revision !== revision.current,
+      ),
+    }),
+    dispatch: action => dispatch(action, publishedView.current.revision),
+  }), [connectBackNavigation, dispatch])
 
   useEffect(() => {
     let active = true
@@ -317,6 +375,21 @@ export function useReaderNavigation(
     const previousScrollRestoration = window.history.scrollRestoration
     window.history.scrollRestoration = 'manual'
 
+    function commitWarmIngress(outcome: DeepLinkIngressOutcome, verifiedProvider?: ChallengeDetailProvider) {
+      if (!pending.current) rememberScreen()
+      pending.current?.abort()
+      pending.current = null
+      const traversal = issuedBack.current
+      if (traversal?.phase === 'issued') traversal.superseded = true
+      bypassedByExternalIngressRef.current = true
+      initialBootSettledRef.current = true
+      void profileStore.load().then(({ profile }) => {
+        profileRef.current = profile
+      })
+      const update = applyNativeIngress(current.current, outcome, options)
+      commit(update, update.navigation.state.focused ? verifiedProvider : undefined)
+    }
+
     const ingressBridge = createR06ExternalIngressBridge({
       destinationOptions: options,
       challengeProvider: defaultGatewayChallengeProvider,
@@ -332,17 +405,14 @@ export function useReaderNavigation(
       onOutcome(outcome, verifiedProvider) {
         if (outcome.status === 'ignoredDuplicate') return
         warmIngressInFlightRef.current = false
-        if (!pending.current) rememberScreen()
-        pending.current?.abort()
-        pending.current = null
-        awaitingBack.current = false
-        bypassedByExternalIngressRef.current = true
-        initialBootSettledRef.current = true
-        void profileStore.load().then(({ profile }) => {
-          profileRef.current = profile
-        })
-        const update = applyNativeIngress(current.current, outcome, options)
-        commit(update, update.navigation.state.focused ? verifiedProvider : undefined)
+        const traversal = issuedBack.current
+        if (traversal?.phase === 'returning') {
+          // The browser is temporarily on the stale entry. Wait to apply
+          // further outcomes so their history writes use the right entry.
+          traversal.onSettled.push(() => commitWarmIngress(outcome, verifiedProvider))
+          return
+        }
+        commitWarmIngress(outcome, verifiedProvider)
       },
     })
 
@@ -351,7 +421,6 @@ export function useReaderNavigation(
       if (captureOutgoing && !pending.current) rememberScreen()
       pending.current?.abort()
       pending.current = null
-      awaitingBack.current = false
       const result = restoreBrowserLocation(current.current, address, options)
       if (result.status === 'ready') {
         if (result.navigation.state.problem !== null) {
@@ -439,12 +508,50 @@ export function useReaderNavigation(
     }
 
     let lastPop: ReturnType<typeof browserAddress> | undefined
+    function settleTraversal({ restore = true, captureOutgoing = true } = {}) {
+      const traversal = issuedBack.current
+      issuedBack.current = null
+      if (restore) restoreLocation(captureOutgoing)
+      if (traversal) {
+        for (const resume of traversal.onSettled) resume()
+      }
+    }
+
+    function handleTraversal() {
+      const traversal = issuedBack.current
+      const address = browserAddress()
+      if (traversal?.phase === 'returning') {
+        if (sameAddress(address, traversal.landed)) return
+        settleTraversal({ restore: !sameAddress(address, traversal.target) })
+        return
+      }
+      if (traversal?.superseded) {
+        const distance = supersededBackDistance(current.current, address, traversal.targetId)
+        if (distance !== undefined && distance > 0) {
+          const { currentId, entries, sessionId } = current.current
+          const entry = currentId === null ? undefined : entries[currentId]
+          if (entry) {
+            issuedBack.current = {
+              phase: 'returning',
+              landed: address,
+              target: { hash: entry.hash, historyState: { r06Navigation: { sessionId, navId: currentId } } },
+              onSettled: traversal.onSettled,
+            }
+            window.history.go(distance)
+            return
+          }
+        }
+        if (distance === 0) return
+      }
+      settleTraversal()
+    }
+
     function onPop() {
-      restoreLocation(true)
+      handleTraversal()
       lastPop = browserAddress()
     }
     function onHashChange() {
-      if (!lastPop || !sameAddress(lastPop, browserAddress())) restoreLocation(true)
+      if (!lastPop || !sameAddress(lastPop, browserAddress())) handleTraversal()
       lastPop = undefined
     }
 
@@ -454,7 +561,7 @@ export function useReaderNavigation(
     }
 
     function onPageShow(event: PageTransitionEvent) {
-      if (event.persisted) restoreLocation()
+      if (event.persisted) settleTraversal({ captureOutgoing: false })
     }
 
     const hasColdExternalIngress = Boolean(

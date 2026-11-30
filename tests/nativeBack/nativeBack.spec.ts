@@ -11,10 +11,10 @@ import {
   participationKey,
   readerProfileKey,
   RESTRICTED_MANUSCRIPT_SENTINEL,
+  todayDocumentId,
   todaySlug,
 } from '../readerShell/fixtures/m1aGatewayFixtures.ts'
 import { SyntheticGateway, unauthorizedSlug } from '../readerShell/g09-connected/g09Gateway.ts'
-import { nativeBackHarnessSeam } from './shellSeam.ts'
 
 let server: ViteDevServer
 let url: string
@@ -28,7 +28,15 @@ const position = (page: Page) => page.getByRole('progressbar', { name: 'Challeng
 test.beforeAll(async () => {
   server = await createServer({
     cacheDir: 'node_modules/.vite/r06-native-back-test',
-    plugins: [nativeBackHarnessSeam()],
+    plugins: [{
+      name: 'r06-native-back-test-entry',
+      configureServer(vite) {
+        vite.middlewares.use((request, _response, next) => {
+          if (request.url === '/') request.url = '/tests/nativeBack/index.html'
+          next()
+        })
+      },
+    }],
     define: {
       'import.meta.env.VITE_RELEASE_GATEWAY_ORIGIN': JSON.stringify(''),
       'import.meta.env.VITE_GATEWAY_ORIGIN': JSON.stringify(''),
@@ -284,3 +292,114 @@ test('same-turn ingress recovery wins before a queued Back can traverse', async 
   await expect(heading(page, 'Challenge unavailable')).toBeVisible()
   expect(await traversals(page)).toBe(0)
 })
+
+test('newer invalid ingress survives the actual POP from an already-issued Back', async ({ page }) => {
+  await open(page)
+  await selectTab(page, 'Library')
+  const libraryUrl = page.url()
+  await button(page, 'Browse All Months').click()
+  await expect(heading(page, 'Historical Library')).toBeVisible()
+
+  await page.evaluate(() => { window.amberBack!.deferBack = true })
+  await press(page)
+  await page.waitForFunction(() => Boolean(window.amberBack?.releaseBack))
+  await page.evaluate(() => window.amberBack!.emitUrl!('invalid warm URL'))
+  await expect(heading(page, 'Challenge unavailable')).toBeVisible()
+  const recoveryUrl = page.url()
+
+  const poppedUrl = await page.evaluate(() => new Promise<string>(resolve => {
+    window.addEventListener('popstate', () => resolve(location.href), { once: true })
+    window.amberBack!.releaseBack!()
+  }))
+  expect(poppedUrl).toBe(libraryUrl)
+  await expect(page).toHaveURL(recoveryUrl)
+  await expect(heading(page, 'Challenge unavailable')).toBeVisible()
+
+  await page.goBack()
+  await expect(page).toHaveURL(libraryUrl)
+  await expect(button(page, 'Browse All Months')).toBeFocused()
+  await page.goForward()
+  await expect(page).toHaveURL(recoveryUrl)
+  await expect(heading(page, 'Challenge unavailable')).toBeVisible()
+  await page.reload()
+  await expect(heading(page, 'Challenge unavailable')).toBeVisible()
+})
+
+for (const returnAction of ['Exit', 'Finish'] as const) {
+  test(`authorized ingress keeps its external return during stale Back repair and ${returnAction}`, async ({ page }) => {
+    await open(page)
+    await selectTab(page, 'Library')
+    const libraryUrl = page.url()
+    const browse = button(page, 'Browse All Months')
+    await browse.click()
+    await expect(heading(page, 'Historical Library')).toBeVisible()
+    const browseUrl = page.url()
+    const opener = button(page, /Open October 2026/)
+    await opener.focus()
+
+    await page.evaluate(() => {
+      window.amberBack!.deferBack = true
+      window.amberBack!.deferRepair = true
+    })
+    await press(page)
+    await page.waitForFunction(() => Boolean(window.amberBack?.releaseBack))
+    const raw = `${link(todaySlug)}?origin=month&yearMonth=${monthId}`
+    await page.evaluate(url => {
+      window.amberBack!.emitUrl!(url)
+      window.amberBack!.emitUrl!(url)
+    }, raw)
+    await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 1 of 2')
+    await expect(page).toHaveURL(new RegExp(`#/challenge/${todaySlug}$`))
+    await button(page, 'Next').click()
+    await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 2 of 2')
+    await press(page, 2)
+    expect(await traversals(page)).toBe(1)
+
+    if (returnAction === 'Exit') {
+      await button(page, 'Exit').click()
+      await expect(heading(page, 'Today')).toBeVisible()
+    }
+    await page.evaluate(() => window.amberBack!.releaseBack!())
+    await page.waitForFunction(() => Boolean(window.amberBack?.releaseRepair))
+    await expect(page).toHaveURL(browseUrl)
+    await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate', { state: history.state })))
+    if (returnAction === 'Finish') {
+      await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 2 of 2')
+      await button(page, 'Finish').click()
+      await expect.poll(() => page.evaluate(key => Object.keys(
+        JSON.parse(localStorage.getItem(key) ?? 'null')?.data?.earnedAwards ?? {},
+      ), participationKey)).toEqual([currentThematicAwardId])
+    }
+    await page.evaluate(() => window.amberBack!.releaseRepair!())
+    await expect(page).toHaveURL(/#\/$/)
+    await expect(heading(page, 'Today')).toBeVisible()
+    const participation = () => page.evaluate(key => localStorage.getItem(key), participationKey)
+    const challengeId = `cms:${todayDocumentId}`
+    if (returnAction === 'Exit') {
+      await expect.poll(async () => JSON.parse((await participation()) ?? 'null')?.data).toMatchObject({
+        completedChallenges: {},
+        inProgressChallenges: { [challengeId]: { screenId: 'step-2' } },
+      })
+    } else {
+      const { completedChallenges, inProgressChallenges } = JSON.parse((await participation())!).data
+      expect(Object.keys(completedChallenges)).toEqual([challengeId])
+      expect(inProgressChallenges[challengeId]).toBeUndefined()
+    }
+    const savedParticipation = await participation()
+
+    await page.goBack()
+    await expect(page).toHaveURL(browseUrl)
+    await expect(opener).toBeFocused()
+    await page.goBack()
+    await expect(page).toHaveURL(libraryUrl)
+    await expect(browse).toBeFocused()
+    await page.goForward()
+    await expect(page).toHaveURL(browseUrl)
+    await page.goForward()
+    await expect(page).toHaveURL(/#\/$/)
+    await expect(heading(page, 'Today')).toBeVisible()
+    await page.reload()
+    await expect(heading(page, 'Today')).toBeVisible()
+    expect(await participation()).toEqual(savedParticipation)
+  })
+}
