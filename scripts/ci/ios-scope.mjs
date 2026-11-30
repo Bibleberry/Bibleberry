@@ -5,12 +5,11 @@ import { pathToFileURL } from 'node:url'
 const sha = /^[0-9a-f]{40}$/
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
-const nativeSource = /^src\/(?:(?:App|main)\.tsx$|(?:native|deepLinkIngress|participation|shelfPersistence|readerProfile|readerShell|appIntegration)\/)/
+const nativeSource = /^src\/(?:native\/|participation\/drivers\/capacitorPreferencesDriver\.ts$|participation\/defaultGuestStore\.ts$|shelfPersistence\/defaultGuestShelfStore\.ts$|readerProfile\/platformStore\.ts$)/
 const nativeStorage = new Set([
   'src/components/announcements/announcementPreferencesStorage.ts',
   'src/components/month/monthIntroStorage.ts',
 ])
-const nativeReference = /@capacitor\b|\b(?:Capacitor(?:App|Preferences)?|cordova|WKWebView|messageHandlers)\b|(?:^|[/'"])(?:native|deepLinkIngress|participation|shelfPersistence|readerProfile)\//im
 const webSource = /^src\/.*\.(?:[cm]?[jt]sx?|css)$/
 const sourceConfig = /\/(?:config\/|[^/]+\.config\.)/
 const staticAsset = /\.(?:avif|gif|ico|jpe?g|png|svg|webp|woff2?|ttf|otf|pdf|mp3|mp4|webm|vtt)$/i
@@ -84,30 +83,28 @@ function changedPaths(cwd, before, after) {
   return changes
 }
 
-const zeroSha = /^0{40}$/
-
 function classifyChanges(cwd, changes) {
   let scope = 'none'
   for (const { status, path, before, after } of changes) {
     if (unrelatedFolder.test(path) || unrelatedTooling.test(path) || unrelatedFiles.has(path)
         || (path.startsWith('tests/') && !runtimeTest.test(path))) continue
     if (nativeSource.test(path) || nativeStorage.has(path)) {
-      return { scope: 'runtime', reason: 'Native integration source changed' }
+      return { scope: 'build', reason: 'Native integration source changed; runtime deferred to integrated milestone' }
     }
 
-    if (webSource.test(path) && !sourceConfig.test(path)) {
-      // Inspect both versions to catch a new native bridge and the removal of an existing one.
-      if ((status !== 'A' && nativeReference.test(git(cwd, 'cat-file', 'blob', `${before}:${path}`)))
-        || (status !== 'D' && nativeReference.test(git(cwd, 'cat-file', 'blob', `${after}:${path}`)))) {
-        return { scope: 'runtime', reason: 'Changed web source references native integration' }
-      }
-    } else if (!/^(?:src|public)\//.test(path) || !staticAsset.test(path)) {
-      // Native projects, CI, packaging inputs and unfamiliar paths all require runtime.
-      return { scope: 'runtime', reason: 'Native, packaging, CI, or unclassified input changed' }
+    // Ordinary web code and assets are verified by Linux CI, even when a module
+    // references a native adapter. Only explicit native adapter files need macOS.
+    if (webSource.test(path) && !sourceConfig.test(path)) continue
+    if (/^(?:src|public)\//.test(path) && staticAsset.test(path)) continue
+    if (!/^(?:src|public)\//.test(path) || !staticAsset.test(path)) {
+      // Native projects, CI, packaging inputs and unfamiliar paths require a signing-free build.
+      return { scope: 'build', reason: 'Native, packaging, CI, or unclassified input changed; runtime deferred to integrated milestone' }
     }
     scope = 'build'
   }
-  return { scope, reason: scope === 'build' ? 'Web bundle inputs changed' : 'Only unrelated paths changed' }
+  return { scope, reason: scope === 'build'
+    ? 'Web bundle inputs changed; runtime deferred to integrated milestone'
+    : 'Only unrelated paths changed' }
 }
 
 function verifiedCheckout(cwd, build) {
@@ -133,35 +130,29 @@ function pullRequestScope({ base, head, build, cwd }) {
     if (!changes.length) throw new Error('PR diff is empty')
     return classifyChanges(cwd, changes)
   } catch {
-    return { scope: 'runtime', reason: 'PR comparison could not be established' }
+    return { scope: 'build', reason: 'PR comparison could not be established; signing-free build required' }
   }
 }
 
 // A push to main is classified by exactly what it added to main: the previous main
 // commit must be a strict ancestor of the pushed commit (no force push, no new branch).
-function pushScope({ before, build, forced, cwd }) {
-  try {
-    if (forced !== 'false' || typeof before !== 'string' || !sha.test(before) || zeroSha.test(before)
-        || before === build || !verifiedCheckout(cwd, build)) {
-      throw new Error('Cannot verify the push against the previous main commit')
-    }
-    // Throws unless `before` is an ancestor of the pushed commit.
-    git(cwd, 'merge-base', '--is-ancestor', before, build)
-    const changes = changedPaths(cwd, before, build)
-    if (!changes.length) throw new Error('Push diff is empty')
-    return classifyChanges(cwd, changes)
-  } catch {
-    return { scope: 'runtime', reason: 'Push comparison could not be established' }
-  }
+function pushScope() {
+  return { scope: 'none', reason: 'Automatic iOS verification is not run after main pushes' }
 }
 
-export function detectIosScope({ event, base, head, build, before, forced, cwd }) {
+export function detectIosScope({ event, base, head, build, acceptedSha, ref, cwd }) {
   switch (event) {
     case 'pull_request': return pullRequestScope({ base, head, build, cwd })
-    case 'push': return pushScope({ before, build, forced, cwd })
-    case 'schedule': return { scope: 'runtime', reason: 'Scheduled full acceptance of accepted main' }
-    case 'workflow_dispatch': return { scope: 'runtime', reason: 'Manual full acceptance' }
-    default: return { scope: 'runtime', reason: 'Unrecognized event; full acceptance required' }
+    case 'push': return pushScope()
+    case 'schedule':
+      return ref === 'refs/heads/main' && build === acceptedSha
+        ? { scope: 'runtime', reason: `Scheduled full acceptance pinned to accepted main ${build}` }
+        : { scope: 'invalid', reason: 'Scheduled runtime is not pinned to the accepted main SHA' }
+    case 'workflow_dispatch':
+      return ref === 'refs/heads/main' && typeof acceptedSha === 'string' && sha.test(acceptedSha) && build === acceptedSha
+        ? { scope: 'runtime', reason: `Manual full acceptance pinned to accepted main ${build}` }
+        : { scope: 'invalid', reason: 'Manual runtime requires the exact accepted main SHA and main ref' }
+    default: return { scope: 'invalid', reason: 'Unrecognized event; no accepted-main qualification is allowed' }
   }
 }
 
@@ -173,7 +164,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     build: process.env.GITHUB_SHA,
     before: process.env.PUSH_BEFORE_SHA,
     forced: process.env.PUSH_FORCED,
+    acceptedSha: process.env.ACCEPTED_SHA || process.env.GITHUB_SHA,
+    ref: process.env.GITHUB_REF,
   })
   console.log(`iOS scope: ${scope} (${reason})`)
-  appendFileSync(process.env.GITHUB_OUTPUT, `scope=${scope}\nreason=${reason}\n`)
+  appendFileSync(process.env.GITHUB_OUTPUT, `scope=${scope}\nreason=${reason}\nscope_sha=${process.env.GITHUB_SHA}\n`)
 }

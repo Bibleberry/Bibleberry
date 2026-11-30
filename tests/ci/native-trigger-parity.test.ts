@@ -156,10 +156,9 @@ test('Android retains its shared web-bundle and platform-specific path filters o
   }
 });
 
-test('iOS classifies every PR and main push diff and runs full runtime nightly and on dispatch', () => {
+test('iOS qualifies PRs with build-only scope and reserves runtime for pinned integrated candidates', () => {
   const workflow = readRepoFile('.github/workflows/native-ios.yml');
   const pr = extractBlock(workflow, /^ {2}pull_request:\s*$/);
-  const push = extractBlock(workflow, /^ {2}push:\s*$/);
   const schedule = extractBlock(workflow, /^ {2}schedule:\s*$/);
   const dispatch = extractBlock(workflow, /^ {2}workflow_dispatch:\s*$/);
   const scope = extractBlock(workflow, /^ {2}scope:\s*$/);
@@ -168,29 +167,31 @@ test('iOS classifies every PR and main push diff and runs full runtime nightly a
   const summary = extractBlock(workflow, /^ {2}ios-summary:\s*$/);
 
   assert.match(pr, /^ {4}branches: \[main\]$/m);
-  assert.match(push, /^ {4}branches: \[main\]$/m);
-  assert.doesNotMatch(pr + push, /paths(?:-ignore)?:/);
+  assert.doesNotMatch(workflow, /^ {2}push:/m);
+  assert.doesNotMatch(pr, /paths(?:-ignore)?:/);
   assert.doesNotMatch(workflow, /^ {2}merge_group:/m);
   assert.match(workflow, /group: .*github\.event_name == 'pull_request'.*pull_request\.number.*\|\| github\.run_id/);
   assert.match(workflow, /cancel-in-progress: .*github\.event_name == 'pull_request'/);
   assert.match(schedule, /^ {4}- cron: '17 7 \* \* \*'$/m);
-  // Scope runs for every event, so main pushes are classified and other events select runtime.
+  // Scope runs on every declared event; accepted-main runtime candidates are exact-SHA checked.
   assert.doesNotMatch(scope, /^ {4}if:/m);
   assert.match(scope, /runs-on: ubuntu-24\.04/);
   assert.match(scope, /fetch-depth: 0/);
   assert.match(scope, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(scope, /PR_BASE_SHA: .*github\.event\.pull_request\.base\.sha/);
   assert.match(scope, /PR_HEAD_SHA: .*github\.event\.pull_request\.head\.sha/);
-  assert.match(scope, /PUSH_BEFORE_SHA: .*github\.event\.before/);
-  assert.match(scope, /PUSH_FORCED: .*github\.event\.forced/);
+  assert.match(scope, /ACCEPTED_SHA: .*inputs\.accepted_sha/);
+  assert.match(workflow, /accepted_sha:[\s\S]*required: true/);
   assert.match(scope, /run: node scripts\/ci\/ios-scope\.mjs/);
 
   assert.match(build, /needs: scope/);
-  assert.match(build, /if: \$\{\{ !cancelled\(\) && needs\.scope\.result == 'success' && needs\.scope\.outputs\.scope == 'build' \}\}/);
+  assert.match(build, /if: \$\{\{ !cancelled\(\) && github\.event_name == 'pull_request'/);
   assert.match(runtime, /needs: scope/);
-  // An unsuccessful or unrecognized scope result fails safe to full runtime.
-  assert.match(runtime, /if: \$\{\{ !cancelled\(\) && \(needs\.scope\.result != 'success' \|\| \(needs\.scope\.outputs\.scope != 'none' && needs\.scope\.outputs\.scope != 'build'\)\) \}\}/);
-  assert.doesNotMatch(build + runtime, /github\.event_name != 'pull_request'/);
+  // Classification failure still gets a signing-free PR build; full runtime is not a PR/push gate.
+  assert.match(build, /github\.event_name == 'pull_request' && \(needs\.scope\.result != 'success' \|\| needs\.scope\.outputs\.scope == 'build'\)/);
+  assert.match(runtime, /github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'/);
+  assert.match(scope, /scope_sha: \$\{\{ steps\.classify\.outputs\.scope_sha \}\}/);
+  assert.match(summary, /runtime deferred to integrated milestone/);
   assert.match(dispatch, /run_lifecycle_probe:\s*\n.*\n {8}type: boolean\s*\n {8}default: false/);
   assert.match(summary, /if: always\(\)/);
   assert.match(summary, /needs: \[scope, ios-simulator, ios-runtime\]/);
@@ -253,7 +254,7 @@ test('The iOS jobs share strict build checks, with simulator provisioning and ac
   assert.match(runtime, /name: bibleberry-r20-4-ios-lifecycle-probe-evidence-/);
 });
 
-test('the iOS summary distinguishes full runtime, build-only, skipped and failed verification', t => {
+test('the iOS summary distinguishes deferred runtime, build-only, skipped and failed proof', t => {
   const workflow = readRepoFile('.github/workflows/native-ios.yml');
   const summary = extractBlock(workflow, /^ {2}ios-summary:\s*$/);
   const run = extractBlock(summary, /^ {8}run: \|$/);
@@ -266,48 +267,40 @@ test('the iOS summary distinguishes full runtime, build-only, skipped and failed
     GITHUB_SHA: 'integration-sha',
     HEAD_SHA: 'pr-head-sha',
     SCOPE_RESULT: 'success',
-    IOS_SCOPE: 'runtime',
-    SCOPE_REASON: 'Native integration source changed',
+    IOS_SCOPE: 'none',
+    SCOPE_REASON: 'Only unrelated paths changed',
     BUILD_RESULT: 'skipped',
+    RUNTIME_RESULT: 'skipped',
+    SCOPE_SHA: 'pr-head-sha',
   };
   const FULL = 'Full runtime acceptance';
-  const BUILD = 'Build-only verification (no Simulator runtime)';
+  const BUILD = 'Build-only verification (runtime deferred to integrated milestone)';
   const SKIP = 'Skipped (no iOS-relevant change)';
   const FAIL = 'Failed verification';
   const runtimePass = { RUNTIME_RESULT: 'success', RUNTIME_BUILD_PROOF: 'success', RUNTIME_SMOKE_PROOF: 'success' };
   // `verified` defaults to whether the overall level is full runtime acceptance.
   const cases: Array<{ env: Record<string, string>; level: string; built: boolean; verified?: boolean }> = [
     // Pull requests.
-    { env: { IOS_SCOPE: 'build', BUILD_RESULT: 'success', RUNTIME_RESULT: 'skipped' }, level: BUILD, built: true },
+    { env: { IOS_SCOPE: 'build', BUILD_RESULT: 'success' }, level: BUILD, built: true },
     { env: { IOS_SCOPE: 'none', RUNTIME_RESULT: 'skipped' }, level: SKIP, built: false },
-    { env: runtimePass, level: FULL, built: true },
-    { env: { ...runtimePass, RUNTIME_SMOKE_PROOF: 'skipped' }, level: FAIL, built: true },
-    { env: { RUNTIME_RESULT: 'failure', RUNTIME_BUILD_PROOF: 'success', RUNTIME_SMOKE_PROOF: 'failure' }, level: FAIL, built: true },
-    { env: { RUNTIME_RESULT: 'failure', RUNTIME_BUILD_PROOF: 'failure' }, level: FAIL, built: false },
-    { env: { RUNTIME_RESULT: 'cancelled' }, level: FAIL, built: false },
-    { env: { RUNTIME_RESULT: 'skipped' }, level: FAIL, built: false },
-    { env: { IOS_SCOPE: 'build', BUILD_RESULT: 'failure', RUNTIME_RESULT: 'skipped' }, level: FAIL, built: false },
-    { env: { IOS_SCOPE: 'build', BUILD_RESULT: 'skipped', RUNTIME_RESULT: 'skipped' }, level: FAIL, built: false },
+    { env: { IOS_SCOPE: 'build', BUILD_RESULT: 'failure' }, level: FAIL, built: false },
+    { env: { IOS_SCOPE: 'build', BUILD_RESULT: 'skipped' }, level: FAIL, built: false },
+    { env: { IOS_SCOPE: 'build', BUILD_RESULT: 'cancelled' }, level: FAIL, built: false },
     { env: { IOS_SCOPE: 'none', BUILD_RESULT: 'cancelled', RUNTIME_RESULT: 'skipped' }, level: FAIL, built: false },
     // A failed job fails verification even when its proof was not required.
     { env: { IOS_SCOPE: 'build', BUILD_RESULT: 'success', RUNTIME_RESULT: 'failure' }, level: FAIL, built: true },
-    { env: { BUILD_RESULT: 'failure', ...runtimePass }, level: FAIL, built: true, verified: true },
-    // Untrustworthy scope results require full runtime.
-    { env: { SCOPE_RESULT: 'failure', IOS_SCOPE: 'build', BUILD_RESULT: 'success', RUNTIME_RESULT: 'skipped' }, level: FAIL, built: true },
-    { env: { SCOPE_RESULT: 'failure', IOS_SCOPE: '', ...runtimePass }, level: FULL, built: true },
-    { env: { IOS_SCOPE: '', RUNTIME_RESULT: 'skipped' }, level: FAIL, built: false },
-    { env: { IOS_SCOPE: 'unexpected', RUNTIME_RESULT: 'skipped' }, level: FAIL, built: false },
-    // Main pushes use the same scopes.
-    ...[
-      { env: { IOS_SCOPE: 'none', RUNTIME_RESULT: 'skipped' }, level: SKIP, built: false },
-      { env: { IOS_SCOPE: 'build', BUILD_RESULT: 'success', RUNTIME_RESULT: 'skipped' }, level: BUILD, built: true },
-      { env: runtimePass, level: FULL, built: true },
-      { env: { RUNTIME_RESULT: 'skipped' }, level: FAIL, built: false },
-    ].map(({ env, level, built }) => ({ env: { GITHUB_EVENT_NAME: 'push', PUSH_BEFORE_SHA: 'previous-main', ...env }, level, built })),
-    // Scheduled and manual runs are always full runtime.
+    // An unavailable classifier falls back to build-only on PRs.
+    { env: { SCOPE_RESULT: 'failure', IOS_SCOPE: '', BUILD_RESULT: 'success' }, level: FAIL, built: true },
+    { env: { IOS_SCOPE: '', BUILD_RESULT: 'skipped' }, level: FAIL, built: false },
+    { env: { IOS_SCOPE: 'unexpected' }, level: FAIL, built: false },
+    { env: { GITHUB_EVENT_NAME: 'push', IOS_SCOPE: 'invalid' }, level: FAIL, built: false },
+    // Scheduled and manual runs require complete runtime proof at the exact event SHA.
     ...['schedule', 'workflow_dispatch'].flatMap(event => [
-      { env: { GITHUB_EVENT_NAME: event, ...runtimePass }, level: FULL, built: true },
-      { env: { GITHUB_EVENT_NAME: event, RUNTIME_RESULT: 'failure', RUNTIME_BUILD_PROOF: 'success', RUNTIME_SMOKE_PROOF: 'failure' }, level: FAIL, built: true },
+      { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', ...runtimePass }, level: FULL, built: true },
+      { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', RUNTIME_RESULT: 'failure', RUNTIME_BUILD_PROOF: 'success', RUNTIME_SMOKE_PROOF: 'failure' }, level: FAIL, built: true },
+      { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', RUNTIME_RESULT: 'cancelled' }, level: FAIL, built: false },
+      { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', RUNTIME_RESULT: '' }, level: FAIL, built: false },
+      { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', SCOPE_SHA: 'other-sha', ...runtimePass }, level: FAIL, built: true, verified: false },
     ]),
   ];
 
@@ -326,11 +319,10 @@ test('the iOS summary distinguishes full runtime, build-only, skipped and failed
     assert.ok(body.includes(`Verification: **${level}**`), label);
     assert.equal(body.includes('iOS Runtime Verified'), verified, label);
     assert.equal(body.includes('iOS Build Passed'), built, label);
-    assert.equal(body.includes('Push compared with previous main: `previous-main`'), env.GITHUB_EVENT_NAME === 'push', label);
     if (level === SKIP) assert.match(body, /Runtime: \*\*Not run \/ Not required for this change\*\*/);
-    if (level === BUILD) assert.match(body, /Runtime: \*\*Not run \/ Not required for this change\*\*/);
-    if ((env.SCOPE_RESULT ?? 'success') !== 'success' || !['none', 'build', 'runtime'].includes(env.IOS_SCOPE ?? 'runtime')) {
-      assert.match(body, /Scope: runtime \(Scope could not be established/, label);
+    if (level === BUILD) assert.match(body, /Runtime: \*\*Deferred to integrated milestone\*\*/);
+    if (env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.SCOPE_SHA === 'other-sha') {
+      assert.match(body, /integrated runtime SHA\/ref validation failed/, label);
     }
   }
 });

@@ -59,13 +59,13 @@ function repository(t: TestContext) {
   };
 }
 
-test('web bundle changes use the fast build, and unrelated PRs need neither macOS job', async t => {
+test('ordinary web and unrelated PR changes need neither macOS job', async t => {
   for (const [file, expected] of [
-    ['src/components/month/MonthAgenda.tsx', 'build'],
-    ['src/screens/TodayScreen.tsx', 'build'],
-    ['src/index.css', 'build'],
-    ['public/images/reader-cover.svg', 'build'],
-    ['public/worksheets/practice journal.pdf', 'build'],
+    ['src/components/month/MonthAgenda.tsx', 'none'],
+    ['src/screens/TodayScreen.tsx', 'none'],
+    ['src/index.css', 'none'],
+    ['public/images/reader-cover.svg', 'none'],
+    ['public/worksheets/practice journal.pdf', 'none'],
     ['docs/testing/native-ci-trigger-parity.md', 'none'],
     ['tests/smoke/navigation.spec.ts', 'none'],
     ['android/app/build.gradle', 'none'],
@@ -93,18 +93,18 @@ test('web bundle changes use the fast build, and unrelated PRs need neither macO
   }
 });
 
-test('reader-shell entry changes require runtime even without a native bridge reference', t => {
+test('ordinary reader-shell changes do not schedule macOS based on native references', t => {
   const repo = repository(t);
   const request = repo.pullRequest(() => {
     repo.write('src/readerShell/entry/entryCoordinator.ts', 'export const deferIntroduction = true;\n');
   });
   assert.deepEqual(detectIosScope(request), {
-    scope: 'runtime',
-    reason: 'Native integration source changed',
+    scope: 'none',
+    reason: 'Only unrelated paths changed',
   });
 });
 
-test('native, shared build and unknown inputs require build and full runtime on PRs', async t => {
+test('native, shared build and unknown inputs require a signing-free build on PRs', async t => {
   for (const file of [
     'ios/App/App/AppDelegate.swift',
     'ios/App/AppUITests/AppUITests.swift',
@@ -117,13 +117,10 @@ test('native, shared build and unknown inputs require build and full runtime on 
     'src/native/lifecycleService.ts',
     'src/participation/drivers/capacitorPreferencesDriver.ts',
     'src/participation/defaultGuestStore.ts',
-    'src/deepLinkIngress/index.ts',
-    'src/readerShell/navigation/navigationBrowser.ts',
     'src/components/announcements/announcementPreferencesStorage.ts',
     'src/components/month/monthIntroStorage.ts',
     'src/shelfPersistence/defaultGuestShelfStore.ts',
     'src/readerProfile/platformStore.ts',
-    'src/App.tsx',
     'scripts/ios-simulator-smoke.py',
     'scripts/ios-simulator-snapshot.py',
     'tests/ci/test_ios_simulator_smoke.py',
@@ -138,7 +135,7 @@ test('native, shared build and unknown inputs require build and full runtime on 
     'tests/ci/native-trigger-parity.test.ts',
     'tests/ci/draft-pr-ci-policy.test.ts',
     'tests/ci/ios-runner-comparison-policy.test.ts',
-    // New CI, tooling and governance paths default to runtime until classified.
+    // New CI, tooling and governance paths default to a signing-free build until classified.
     '.github/workflows/new-workflow.yml',
     '.github/actions/setup/action.yml',
     '.github/CODEOWNERS',
@@ -165,45 +162,46 @@ test('native, shared build and unknown inputs require build and full runtime on 
         repo.write(file);
       });
       const decision = detectIosScope(request);
-      assert.equal(decision.scope, 'runtime');
+      assert.equal(decision.scope, 'build');
       assert.notEqual(decision.reason, 'PR comparison could not be established');
     });
   }
 });
 
-test('renames, removed bridge imports, and new bridge wiring cannot look web-only', async t => {
+test('native paths remain build-scoped while ordinary web bridge references stay Linux-only', async t => {
   await t.test('native file renamed to a web path', t => {
     const repo = repository(t);
     const request = repo.pullRequest(() => {
       repo.write('src/components/MonthAgenda.tsx');
       renameSync(join(repo.cwd, 'src/native/shared.ts'), join(repo.cwd, 'src/components/shared.ts'));
     });
-    assert.equal(detectIosScope(request).reason, 'Native integration source changed');
+    assert.match(detectIosScope(request).reason, /Native integration source changed/);
   });
 
-  await t.test('old blob contains the native import', t => {
+  await t.test('existing web source imports a native adapter', t => {
     const repo = repository(t);
     const request = repo.pullRequest(() => repo.write('src/components/Bridge.ts'));
-    assert.equal(detectIosScope(request).reason, 'Changed web source references native integration');
+    assert.equal(detectIosScope(request).scope, 'none');
   });
 
-  await t.test('new blob wires up WKWebView in a web-named file', t => {
+  await t.test('web source mentions WKWebView', t => {
     const repo = repository(t);
     const request = repo.pullRequest(() => repo.write(
       'src/components/New.tsx',
       'window.webkit.messageHandlers.bridge.postMessage({})',
     ));
-    assert.equal(detectIosScope(request).reason, 'Changed web source references native integration');
+    assert.equal(detectIosScope(request).scope, 'none');
   });
 });
 
-test('scope has no 300-path cutoff', t => {
+test('scope has no 300-path cutoff and unfamiliar changes fall back to build', t => {
   const repo = repository(t);
   const request = repo.pullRequest(() => {
     for (let i = 0; i < 305; i++) repo.write('docs/examples/' + i + '.md');
     repo.write('ios/App/App/AppDelegate.swift');
   });
-  assert.equal(detectIosScope(request).reason, 'Native, packaging, CI, or unclassified input changed');
+  assert.equal(detectIosScope(request).scope, 'build');
+  assert.match(detectIosScope(request).reason, /unclassified input changed/);
 });
 
 test('both the original PR diff and the checked-out integration diff contribute to scope', t => {
@@ -212,10 +210,10 @@ test('both the original PR diff and the checked-out integration diff contribute 
   repo.write('ios/App/Package.resolved');
   repo.git('add', 'ios/App/Package.resolved');
   repo.git('commit', '--amend', '--no-edit');
-  assert.equal(detectIosScope({ ...request, build: repo.git('rev-parse', 'HEAD') }).scope, 'runtime');
+  assert.equal(detectIosScope({ ...request, build: repo.git('rev-parse', 'HEAD') }).scope, 'build');
 });
 
-test('unavailable, empty or ambiguous PR comparisons require runtime', async t => {
+test('unavailable, empty or ambiguous PR comparisons require a signing-free build', async t => {
   await t.test('missing metadata, nonmatching checkout and empty diff', t => {
     const repo = repository(t);
     const request = repo.pullRequest(() => {});
@@ -225,7 +223,9 @@ test('unavailable, empty or ambiguous PR comparisons require runtime', async t =
       { ...request, head: request.base },
       { ...request, build: request.head },
     ]) {
-      assert.equal(detectIosScope(candidate).reason, 'PR comparison could not be established');
+      assert.deepEqual(detectIosScope(candidate), {
+        scope: 'build', reason: 'PR comparison could not be established; signing-free build required',
+      });
     }
   });
 
@@ -234,7 +234,9 @@ test('unavailable, empty or ambiguous PR comparisons require runtime', async t =
     const request = repo.pullRequest(() => repo.write('src/components/Web.ts'));
     const tree = repo.git('rev-parse', 'HEAD^{tree}');
     rmSync(join(repo.cwd, '.git/objects', tree.slice(0, 2), tree.slice(2)));
-    assert.equal(detectIosScope(request).reason, 'PR comparison could not be established');
+    assert.deepEqual(detectIosScope(request), {
+      scope: 'build', reason: 'PR comparison could not be established; signing-free build required',
+    });
   });
 
   await t.test('multiple possible merge bases', t => {
@@ -244,45 +246,43 @@ test('unavailable, empty or ambiguous PR comparisons require runtime', async t =
     const crossedHead = repo.git('commit-tree', tree, '-p', request.head, '-p', request.base, '-m', 'Second merge');
     const build = repo.git('commit-tree', tree, '-p', request.build, '-p', crossedHead, '-m', 'Synthetic merge');
     repo.git('checkout', '--detach', build);
-    assert.equal(detectIosScope({ ...request, base: request.build, head: crossedHead, build }).reason,
-      'PR comparison could not be established');
+    assert.deepEqual(detectIosScope({ ...request, base: request.build, head: crossedHead, build }), {
+      scope: 'build', reason: 'PR comparison could not be established; signing-free build required',
+    });
   });
 
   await t.test('control characters and symlinks are out of scope for a safe skip', t => {
     const repo = repository(t);
     const request = repo.pullRequest(() => repo.write('docs/ambiguous\nname.md'));
-    assert.equal(detectIosScope(request).reason, 'PR comparison could not be established');
+    assert.equal(detectIosScope(request).scope, 'build');
 
     const second = repository(t);
     const symlinkRequest = second.pullRequest(() => {
       mkdirSync(join(second.cwd, 'public'));
       symlinkSync('../src/native/shared.ts', join(second.cwd, 'public/cover.svg'));
     });
-    assert.equal(detectIosScope(symlinkRequest).reason, 'PR comparison could not be established');
+    assert.equal(detectIosScope(symlinkRequest).scope, 'build');
   });
 });
 
-test('main pushes are classified by the diff they add to main', async t => {
-  for (const [file, expected, reason] of [
-    ['docs/testing/native-ci-trigger-parity.md', 'none', 'Only unrelated paths changed'],
-    ['.github/workflows/ci.yml', 'none', 'Only unrelated paths changed'],
-    ['src/components/month/MonthAgenda.tsx', 'build', 'Web bundle inputs changed'],
-    ['public/images/reader-cover.svg', 'build', 'Web bundle inputs changed'],
-    ['ios/App/App/AppDelegate.swift', 'runtime', 'Native, packaging, CI, or unclassified input changed'],
-    ['.github/workflows/native-ios.yml', 'runtime', 'Native, packaging, CI, or unclassified input changed'],
-    ['src/native/lifecycleService.ts', 'runtime', 'Native integration source changed'],
-    ['package-lock.json', 'runtime', 'Native, packaging, CI, or unclassified input changed'],
+test('main pushes do not trigger automatic iOS verification', async t => {
+  for (const file of [
+    'docs/testing/native-ci-trigger-parity.md', '.github/workflows/ci.yml',
+    'src/components/month/MonthAgenda.tsx', 'public/images/reader-cover.svg',
+    'ios/App/App/AppDelegate.swift', '.github/workflows/native-ios.yml',
+    'src/native/lifecycleService.ts', 'package-lock.json',
   ]) {
     await t.test(file, t => {
       const repo = repository(t);
-      assert.deepEqual(detectIosScope(repo.push(() => repo.write(file))), { scope: expected, reason });
+      assert.deepEqual(detectIosScope(repo.push(() => repo.write(file))), {
+        scope: 'none', reason: 'Automatic iOS verification is not run after main pushes',
+      });
     });
   }
 
-  await t.test('web source that touches the bridge requires runtime', t => {
+  await t.test('native bridge changes also do not schedule push runtime', t => {
     const repo = repository(t);
-    assert.equal(detectIosScope(repo.push(() => repo.write('src/components/Bridge.ts'))).reason,
-      'Changed web source references native integration');
+    assert.equal(detectIosScope(repo.push(() => repo.write('src/components/Bridge.ts'))).scope, 'none');
   });
 
   await t.test('every commit in a multi-commit push contributes', t => {
@@ -292,12 +292,12 @@ test('main pushes are classified by the diff they add to main', async t => {
       repo.commit('Native change');
       repo.write('docs/later.md');
     });
-    assert.equal(detectIosScope(request).scope, 'runtime');
+    assert.equal(detectIosScope(request).scope, 'none');
   });
 });
 
-test('unverifiable main pushes fail safe to full runtime', async t => {
-  const reason = 'Push comparison could not be established';
+test('unverifiable main push metadata does not create an automatic runtime run', async t => {
+  const expected = { scope: 'none', reason: 'Automatic iOS verification is not run after main pushes' };
   await t.test('forced, missing or malformed push metadata', t => {
     const repo = repository(t);
     const request = repo.push(() => repo.write('docs/only.md'));
@@ -312,7 +312,7 @@ test('unverifiable main pushes fail safe to full runtime', async t => {
       { ...request, before: request.build },
       { ...request, build: request.before },
     ]) {
-      assert.deepEqual(detectIosScope(candidate), { scope: 'runtime', reason });
+      assert.deepEqual(detectIosScope(candidate), expected);
     }
   });
 
@@ -323,20 +323,20 @@ test('unverifiable main pushes fail safe to full runtime', async t => {
     repo.write('docs/diverged.md');
     const diverged = repo.commit('Diverged main');
     repo.git('checkout', '--detach', request.build);
-    assert.deepEqual(detectIosScope({ ...request, before: diverged }), { scope: 'runtime', reason });
+    assert.deepEqual(detectIosScope({ ...request, before: diverged }), expected);
   });
 
   await t.test('checkout does not match the pushed commit', t => {
     const repo = repository(t);
     const request = repo.push(() => repo.write('docs/only.md'));
     repo.git('checkout', '--detach', request.before);
-    assert.deepEqual(detectIosScope(request), { scope: 'runtime', reason });
+    assert.deepEqual(detectIosScope(request), expected);
   });
 
   await t.test('empty push diff', t => {
     const repo = repository(t);
     const request = repo.push(() => {});
-    assert.deepEqual(detectIosScope(request), { scope: 'runtime', reason });
+    assert.deepEqual(detectIosScope(request), expected);
   });
 
   await t.test('unreadable push diff', t => {
@@ -344,24 +344,31 @@ test('unverifiable main pushes fail safe to full runtime', async t => {
     const request = repo.push(() => repo.write('docs/only.md'));
     const tree = repo.git('rev-parse', 'HEAD^{tree}');
     rmSync(join(repo.cwd, '.git/objects', tree.slice(0, 2), tree.slice(2)));
-    assert.deepEqual(detectIosScope(request), { scope: 'runtime', reason });
+    assert.deepEqual(detectIosScope(request), expected);
   });
 
   await t.test('shallow checkout', t => {
     const repo = repository(t);
     const request = repo.push(() => repo.write('docs/only.md'));
     writeFileSync(join(repo.cwd, '.git/shallow'), request.before + '\n');
-    assert.deepEqual(detectIosScope(request), { scope: 'runtime', reason });
+    assert.deepEqual(detectIosScope(request), expected);
   });
 });
 
-test('scheduled, manual and unrecognized events require full runtime', () => {
-  assert.deepEqual(detectIosScope({ event: 'schedule' }),
-    { scope: 'runtime', reason: 'Scheduled full acceptance of accepted main' });
-  assert.deepEqual(detectIosScope({ event: 'workflow_dispatch' }),
-    { scope: 'runtime', reason: 'Manual full acceptance' });
+test('scheduled and manual runs require a pinned exact accepted main SHA', () => {
+  const accepted = 'a'.repeat(40);
+  assert.deepEqual(detectIosScope({ event: 'schedule', build: accepted, acceptedSha: accepted, ref: 'refs/heads/main' }),
+    { scope: 'runtime', reason: `Scheduled full acceptance pinned to accepted main ${accepted}` });
+  assert.deepEqual(detectIosScope({ event: 'workflow_dispatch', build: accepted, acceptedSha: accepted, ref: 'refs/heads/main' }),
+    { scope: 'runtime', reason: `Manual full acceptance pinned to accepted main ${accepted}` });
+  for (const candidate of [
+    { event: 'schedule', build: accepted, acceptedSha: accepted, ref: 'refs/heads/other' },
+    { event: 'workflow_dispatch', build: accepted, acceptedSha: 'b'.repeat(40), ref: 'refs/heads/main' },
+    { event: 'workflow_dispatch', build: accepted, acceptedSha: accepted, ref: 'refs/heads/other' },
+    { event: 'workflow_dispatch', build: accepted, ref: 'refs/heads/main' },
+  ]) assert.equal(detectIosScope(candidate).scope, 'invalid');
   for (const event of ['merge_group', 'workflow_run', '', undefined]) {
     assert.deepEqual(detectIosScope({ event }),
-      { scope: 'runtime', reason: 'Unrecognized event; full acceptance required' });
+      { scope: 'invalid', reason: 'Unrecognized event; no accepted-main qualification is allowed' });
   }
 });
