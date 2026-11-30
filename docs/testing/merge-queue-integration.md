@@ -25,9 +25,9 @@ Copper Turnstile provides **optional, unattended, single-approval batch coordina
 Manual individual PR merging remains completely available at all times:
 
 1. Open or review a Ready-for-review PR targeting `main`.
-2. Confirm ordinary PR CI checks pass (required checks plus applicable browser, Android, and `iOS verification summary` / `iOS Runtime Verified` evidence per [Native CI Trigger Parity](native-ci-trigger-parity.md#checks--merge-handoff)).
+2. Confirm ordinary PR CI checks pass (the four protected contexts reported by current Independent Review metadata readback, plus other applicable browser and Android checks). Check the `iOS verification summary` on the PR: native, packaging, dependency/build configuration, iOS CI and unclassified changes require the signing-free iOS build; ordinary web-only and recognized unrelated changes report the applicable skip/deferred result. Full iOS runtime is not a routine merge prerequisite; the exact integrated candidate must pass build and runtime qualification before milestone promotion/native release under [North Orchard](native-ci-trigger-parity.md#checks--merge-handoff).
 3. If the PR is behind `main`, update the branch normally and wait for ordinary PR CI on the updated HEAD.
-4. Once Independent Review disposition, required checks, conversation resolution, and Aaron's explicit authorization are recorded for the exact HEAD, merge normally via GitHub's protected PR merge UI/CLI (no merge queue required).
+4. Once Independent Review disposition, required checks, conversation resolution, and other applicable evidence are recorded for the exact HEAD, Independent Review merges under the standing §1A/§2C delegation using the protected PR merge UI/CLI (no merge queue required). No per-PR owner confirmation is required outside reserved §1A decisions.
 
 If a manual merge lands on `main` while a Copper Turnstile batch is active, the coordinator rechecks `main` before every mutation and handles base advancement safely (see Section 8).
 
