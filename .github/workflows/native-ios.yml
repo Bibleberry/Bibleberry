@@ -91,7 +91,7 @@ jobs:
     name: iOS Simulator runtime acceptance
     needs: scope
     # Full runtime is integrated-candidate qualification only: nightly or explicit exact-SHA dispatch.
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.scope == 'runtime' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: macos-26
     outputs:
       build-proof: ${{ steps.smoke-unit-tests.outcome }}

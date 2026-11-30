@@ -189,7 +189,7 @@ test('iOS qualifies PRs with build-only scope and reserves runtime for pinned in
   assert.match(runtime, /needs: scope/);
   // Classification failure still gets a signing-free PR build; full runtime is not a PR/push gate.
   assert.match(build, /github\.event_name == 'pull_request' && \(needs\.scope\.result != 'success' \|\| needs\.scope\.outputs\.scope == 'build'\)/);
-  assert.match(runtime, /github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'/);
+  assert.match(runtime, /needs\.scope\.result == 'success' && needs\.scope\.outputs\.scope == 'runtime' && \(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\)/);
   assert.match(scope, /scope_sha: \$\{\{ steps\.classify\.outputs\.scope_sha \}\}/);
   assert.match(summary, /runtime deferred to integrated milestone/);
   assert.match(dispatch, /run_lifecycle_probe:\s*\n.*\n {8}type: boolean\s*\n {8}default: false/);
@@ -294,6 +294,7 @@ test('the iOS summary distinguishes deferred runtime, build-only, skipped and fa
     { env: { IOS_SCOPE: '', BUILD_RESULT: 'skipped' }, level: FAIL, built: false },
     { env: { IOS_SCOPE: 'unexpected' }, level: FAIL, built: false },
     { env: { GITHUB_EVENT_NAME: 'push', IOS_SCOPE: 'invalid' }, level: FAIL, built: false },
+    { env: { GITHUB_EVENT_NAME: 'workflow_dispatch', IOS_SCOPE: 'invalid' }, level: FAIL, built: false },
     // Scheduled and manual runs require complete runtime proof at the exact event SHA.
     ...['schedule', 'workflow_dispatch'].flatMap(event => [
       { env: { GITHUB_EVENT_NAME: event, IOS_SCOPE: 'runtime', ...runtimePass }, level: FULL, built: true },
