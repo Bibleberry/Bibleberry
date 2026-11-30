@@ -108,6 +108,10 @@ test('server-only boundary: no reader/native/UI file imports accountVerification
   assert.equal(handler.includes('evaluateTrustedMonthAwardEligibility'), false)
   assert.equal(handler.includes('TRUSTED_AWARD_VERIFICATION_MONTH_GROQ_QUERY'), false)
   assert.equal(handler.includes('account_issuance'), false)
+  for (const publicEntry of [gatewayIndex, handler]) {
+    assert.equal(publicEntry.includes('TRUSTED_SCREEN_ORDER_CHALLENGE_GROQ_QUERY'), false)
+    assert.equal(publicEntry.includes('createTrustedScreenOrderReader'), false)
+  }
 
   for (const file of fs.readdirSync(path.join(src, 'accountVerification'))) {
     const content = fs.readFileSync(path.join(src, 'accountVerification', file), 'utf8')
