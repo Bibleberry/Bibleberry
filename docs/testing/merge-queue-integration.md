@@ -152,6 +152,22 @@ Storing a write-capable App private key or PAT as a **repository-level secret** 
      6. Effective branch protection and review/conversation rules remain verified fail-closed before every write.
    - Optional `hold-on-update` policy remains available via CLI (`--integration-policy hold-on-update`) if an operator ever wants to pause after each branch update.
 
+3. **Integration-only disposition for proven historical check evidence (Distant Ember #435):**
+   - **Problem:** GitHub never erases check results already attached to a commit. A reviewed SHA can therefore stay permanently non-green: a workflow that was later retired left a failure on it (for example `Verify PR codename and originating Issue` after #414), or an earlier run of the same workflow failed or was concurrency-cancelled and a later run succeeded. In the second case the aggregate `statusCheckRollup` stays `FAILURE` even though every check's latest run passed. Strict verification of that old SHA can never pass. Only a new SHA can carry fresh evidence.
+   - **Disposition:** such a candidate may be marked **eligible for integration only**. Copper Turnstile may then perform the ordinary mechanical `update-branch` on it. This is never a passing merge verdict. The reviewed SHA is never merged as-is. The integration SHA must pass the unchanged strict verifier: fresh exact-HEAD CI, every required check, and aggregate `SUCCESS`. All six invariants above still hold, including the overlap HOLD.
+   - **Conditions (all must hold, fail closed otherwise):**
+     - The candidate is the immutable reviewed SHA from the manifest, and a live Git compare shows it strictly behind `main`. A current-head candidate or an integration SHA never qualifies.
+     - Every structural and Independent Review gate passes, and every required check's latest run passed.
+     - There is no pending, missing, skipped-only, stale or commit-status (`StatusContext`) failure evidence.
+     - The rollup is exactly `FAILURE`, and the REST check-run inventory for the SHA is complete, bound to the SHA, and agrees by name with the rollup.
+     - Every non-success check run has GitHub Actions provenance and is **retired** or **superseded**:
+       - **Retired:** `GET /actions/workflows/{id}` reports `state: deleted`, the workflow file is absent from the observed `main` SHA, the name is not a required check, and no live workflow produced the same name.
+       - **Superseded:** the latest run of the same workflow and event on the same SHA concluded `success` and contains the same check name as `success`.
+   - **What is never accepted as proof:** a bare check name, or the workflow listing alone. GitHub keeps listing some workflows whose files are gone as `active`. There is no ignore list and no generic non-required waiver.
+   - **Where it runs:** read-only preflight reports `PASS (integration only)`. When the read-only token cannot read protection, the result is marked conditional. Manifest preparation, start, and every advance step re-read provenance with verified protection immediately before the write.
+   - **Token permissions:** provenance reads use the job `GITHUB_TOKEN`, which now carries read-only `actions: read` in preflight and `checks: read` in the progress-driving jobs. These are reads only; nothing is written.
+   - **Not covered:** re-run attempts of a single workflow run (`run_attempt > 1`) are not treated as supersession and still block. Commit statuses carry no workflow provenance and always block.
+
 ---
 
 ## 7. Operator usage (dry-run, start, status, cancel, reconcile)
@@ -183,6 +199,7 @@ All actions live under **Actions → Copper Turnstile Batch Coordinator → Run 
 | Behind PR has merge conflict (`422`), truncated diff (`>= 300` files), extra commits, non-merge/rewritten history, or blob tampering | Transitions to `stopped` with exact provenance error. | Resolve conflict or investigate unexpected commits; obtain fresh Independent Review. |
 | Overlapping file modified by both `main` and PR | Immediately transitions to `held` (does not auto-merge even if Git auto-merged cleanly). | Independent Review inspects overlapping integration commit before merge. |
 | Failed, missing, skipped-only, canceled, or stale check on candidate HEAD | Transitions to `stopped` with exact check classification. | Repair failing/canceled/stale CI and re-review if source changes. |
+| Behind reviewed SHA blocked only by retired-workflow or superseded historical check evidence (§6.3) | Preflight `PASS (integration only)`; the coordinator re-proves provenance with verified protection, performs the ordinary `update-branch`, and merges only when the integration SHA passes fresh strict verification with aggregate `SUCCESS`. | None when it passes. If the diagnostic says `Integration-only disposition unavailable`, the evidence is current, ambiguous or unattributable: repair it, or use an ordinary fresh integration and review. |
 | Ordinary PR CI exceeds timeout (`90m` default) | Transitions to `stopped` with `verdict: timed_out`. | Inspect Actions runners and restart/reconcile once healthy. |
 | Concurrent manual merge advances `main` | Rechecks `main`; handles `409 Base branch was modified` cleanly via bounded behind-branch update (up to `maxIntegrationUpdatesPerPr = 2`, then `held`). | Unattended if within cap and disjoint; inspect if `held`. |
 | Active PR closed without merge or merged externally outside coordinator's `merging` step | Transitions to `stopped`; never mistakes closure or unverified external merge for batch completion. | Inspect accepted `main` and submit remaining PRs if desired. |

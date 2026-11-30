@@ -12,6 +12,8 @@ import {
   COORDINATOR_WORKFLOW_PATH,
   evaluateBranchProtectionSafety,
   evaluateCheckVerification,
+  evaluateHistoricalCheckDisposition,
+  formatSummaryMarkdown,
   evaluateIndependentReviewComments,
   evaluatePullRequestPreflight,
   handleChecksCompleted,
@@ -34,6 +36,7 @@ import {
   type AuthorizedBatchManifest,
   type BatchEntry,
   type BatchState,
+  type CommitCheckProvenance,
   type CommitComparison,
   type CommitDetails,
   type GitHubBatchClient,
@@ -2895,6 +2898,789 @@ test('getPullRequest retries transient UNKNOWN mergeability with bounded backoff
     const unresolved = await gh.getPullRequest('Bibleberry', 'Bibleberry', 410);
     assert.equal(unresolved?.mergeable, 'UNKNOWN');
     assert.equal(graphqlCalls, 4);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Distant Ember (#435): integration-only disposition for proven historical check evidence
+// ---------------------------------------------------------------------------
+
+const IDENTITY_CHECK = 'Verify PR codename and originating Issue';
+const IDENTITY_PATH = '.github/workflows/pr-assignment-identity.yml';
+const CI_PATH = '.github/workflows/ci.yml';
+const CI_WORKFLOW_ID = 403171933;
+const IDENTITY_WORKFLOW_ID = 427183967;
+const HIST_REQUIRED = ['Build reader application', 'Verify Sanity Studio'];
+
+interface HistRunSpec {
+  id: number;
+  name: string;
+  conclusion: string | null;
+  status?: string;
+  workflowRunId: number;
+  workflowId: number;
+  workflowPath: string;
+  event?: string;
+  createdAt: string;
+  workflowRunConclusion: string | null;
+  workflowState: string;
+  presentOnMain?: boolean | null;
+  appSlug?: string;
+  headSha?: string;
+}
+
+function histProvenance(
+  sha: string,
+  runs: HistRunSpec[],
+  overrides: Partial<CommitCheckProvenance> = {},
+): CommitCheckProvenance {
+  return {
+    headSha: sha,
+    observedMainSha: MAIN_1,
+    complete: true,
+    errors: [],
+    checkRuns: runs.map((r) => ({
+      checkRunId: r.id,
+      name: r.name,
+      headSha: r.headSha ?? sha,
+      status: r.status ?? 'completed',
+      conclusion: r.conclusion,
+      checkSuiteId: r.workflowRunId + 1,
+      appSlug: r.appSlug ?? 'github-actions',
+      workflowRunId: r.workflowRunId,
+      workflowId: r.workflowId,
+      workflowPath: r.workflowPath,
+      workflowEvent: r.event ?? 'pull_request',
+      workflowRunCreatedAt: r.createdAt,
+      workflowRunConclusion: r.workflowRunConclusion,
+      workflowState: r.workflowState,
+      workflowPathPresentOnMain: r.workflowState === 'deleted' ? (r.presentOnMain === undefined ? false : r.presentOnMain) : null,
+    })),
+    ...overrides,
+  };
+}
+
+/** Current successful CI run carrying both required checks (workflow 403171933, active). */
+function currentCiRuns(createdAt = '2026-11-29T22:42:03Z', runId = 9000): HistRunSpec[] {
+  return HIST_REQUIRED.map((name, i) => ({
+    id: runId * 10 + i,
+    name,
+    conclusion: 'success',
+    workflowRunId: runId,
+    workflowId: CI_WORKFLOW_ID,
+    workflowPath: CI_PATH,
+    createdAt,
+    workflowRunConclusion: 'success',
+    workflowState: 'active',
+  }));
+}
+
+/** #425-shaped evidence: deleted identity workflow failed; current required CI passed. */
+function retiredIdentityRuns(overrides: Partial<HistRunSpec> = {}): HistRunSpec[] {
+  return [
+    ...currentCiRuns(),
+    {
+      id: 8001,
+      name: IDENTITY_CHECK,
+      conclusion: 'failure',
+      workflowRunId: 8000,
+      workflowId: IDENTITY_WORKFLOW_ID,
+      workflowPath: IDENTITY_PATH,
+      event: 'pull_request_target',
+      createdAt: '2026-11-29T17:29:56Z',
+      workflowRunConclusion: 'failure',
+      workflowState: 'deleted',
+      ...overrides,
+    },
+  ];
+}
+
+/** #405-shaped evidence: cancelled CI run superseded ~1s later by a successful run of the same workflow/event. */
+function supersededCancelRuns(): HistRunSpec[] {
+  return [
+    ...HIST_REQUIRED.map((name, i) => ({
+      id: 7000 + i,
+      name,
+      conclusion: 'cancelled',
+      workflowRunId: 700,
+      workflowId: CI_WORKFLOW_ID,
+      workflowPath: CI_PATH,
+      createdAt: '2026-11-29T14:44:05Z',
+      workflowRunConclusion: 'cancelled',
+      workflowState: 'active',
+    })),
+    ...currentCiRuns('2026-11-29T14:44:06Z', 701),
+  ];
+}
+
+function rollupFrom(sha: string, runs: HistRunSpec[], state = 'FAILURE'): PullRequestSnapshot['statusCheckRollup'] {
+  return {
+    state,
+    contexts: {
+      pageInfo: { hasNextPage: false },
+      nodes: runs.map((r) => ({
+        __typename: 'CheckRun',
+        name: r.name,
+        status: (r.status ?? 'completed').toUpperCase(),
+        conclusion: r.conclusion ? r.conclusion.toUpperCase() : null,
+        startedAt: r.createdAt,
+        // Superseded executions complete before their successors in these fixtures.
+        completedAt: r.createdAt,
+        headSha: r.headSha ?? sha,
+      })),
+    },
+  };
+}
+
+function histPr(
+  prNumber: number,
+  sha: string,
+  runs: HistRunSpec[],
+  commentId: string,
+  overrides: Partial<PullRequestSnapshot> = {},
+): PullRequestSnapshot {
+  return makePr(
+    {
+      number: prNumber,
+      headRefOid: sha,
+      mergeStateStatus: 'BEHIND',
+      statusCheckRollup: rollupFrom(sha, runs),
+      ...overrides,
+    },
+    commentId,
+  );
+}
+
+class ProvenanceMockClient extends MockGitHubClient {
+  provenance = new Map<string, CommitCheckProvenance>();
+  provenanceError: Error | null = null;
+  provenanceReads: string[] = [];
+
+  async getCommitCheckProvenance(
+    _owner: string,
+    _repo: string,
+    headSha: string,
+    observedMainSha: string,
+  ): Promise<CommitCheckProvenance> {
+    this.provenanceReads.push(headSha.toLowerCase());
+    if (this.provenanceError) throw this.provenanceError;
+    const found = this.provenance.get(headSha.toLowerCase());
+    if (!found) throw new Error(`Mock provenance not found for ${headSha}`);
+    return { ...found, observedMainSha: observedMainSha.toLowerCase() };
+  }
+}
+
+function dispose(
+  pr: PullRequestSnapshot,
+  provenance: CommitCheckProvenance | null,
+  opts: Partial<{
+    reviewedHeadSha: string;
+    candidateHeadSha: string;
+    behindMain: boolean;
+    requiredChecks: string[];
+    protectionAccessible: boolean;
+    requireVerifiedProtection: boolean;
+  }> = {},
+) {
+  const candidate = opts.candidateHeadSha ?? pr.headRefOid;
+  const requiredChecks = opts.requiredChecks ?? HIST_REQUIRED;
+  const verification = evaluateCheckVerification({
+    pr,
+    candidateHeadSha: candidate,
+    requiredChecks,
+    protectionAccessible: opts.protectionAccessible ?? true,
+  });
+  return {
+    verification,
+    disposition: evaluateHistoricalCheckDisposition({
+      pr,
+      verification,
+      reviewedHeadSha: opts.reviewedHeadSha ?? pr.headRefOid,
+      candidateHeadSha: candidate,
+      behindMain: opts.behindMain ?? true,
+      requiredChecks,
+      provenance,
+      protectionAccessible: opts.protectionAccessible ?? true,
+      requireVerifiedProtection: opts.requireVerifiedProtection ?? true,
+    }),
+  };
+}
+
+test('Distant Ember evaluator: proven retired and superseded historical evidence is integration-only eligible, never a passing verdict', () => {
+  // Retired identity failure alone (#425).
+  const retiredRuns = retiredIdentityRuns();
+  const retiredPr = histPr(425, SHA_2, retiredRuns, COMMENT_ID_2);
+  const retired = dispose(retiredPr, histProvenance(SHA_2, retiredRuns));
+  assert.equal(retired.verification.verdict, 'failed', 'strict verdict is unchanged');
+  assert.deepEqual(retired.verification.failingChecks, [IDENTITY_CHECK]);
+  assert.equal(retired.disposition.eligible, true, retired.disposition.reasons.join(' '));
+  assert.equal(retired.disposition.conditional, false);
+  assert.deepEqual(retired.disposition.retiredChecks, [IDENTITY_CHECK]);
+  assert.deepEqual(retired.disposition.supersededChecks, []);
+
+  // Superseded cancellations with rollup-only FAILURE (#405).
+  const cancelRuns = supersededCancelRuns();
+  const cancelPr = histPr(405, SHA_2, cancelRuns, COMMENT_ID_2);
+  const cancel = dispose(cancelPr, histProvenance(SHA_2, cancelRuns));
+  assert.equal(cancel.verification.verdict, 'failed');
+  assert.deepEqual(cancel.verification.failingChecks, []);
+  assert.deepEqual(cancel.verification.canceledChecks, []);
+  assert.match(cancel.verification.reasons.join(' '), /statusCheckRollup state is FAILURE/);
+  assert.equal(cancel.disposition.eligible, true, cancel.disposition.reasons.join(' '));
+  assert.deepEqual(cancel.disposition.supersededChecks, [...HIST_REQUIRED].sort());
+
+  // Superseded failures of a still-active workflow followed by success (#402, pre-retirement).
+  const identityActive: HistRunSpec[] = [
+    ...currentCiRuns(),
+    ...[6000, 6001].map((wr, i) => ({
+      id: wr * 10,
+      name: IDENTITY_CHECK,
+      conclusion: 'failure',
+      workflowRunId: wr,
+      workflowId: IDENTITY_WORKFLOW_ID,
+      workflowPath: IDENTITY_PATH,
+      event: 'pull_request_target',
+      createdAt: `2026-11-29T13:4${6 + i}:33Z`,
+      workflowRunConclusion: 'failure',
+      workflowState: 'active',
+    })),
+    {
+      id: 60020,
+      name: IDENTITY_CHECK,
+      conclusion: 'success',
+      workflowRunId: 6002,
+      workflowId: IDENTITY_WORKFLOW_ID,
+      workflowPath: IDENTITY_PATH,
+      event: 'pull_request_target',
+      createdAt: '2026-11-29T14:13:49Z',
+      workflowRunConclusion: 'success',
+      workflowState: 'active',
+    },
+  ];
+  const supersededPr = histPr(402, SHA_2, identityActive, COMMENT_ID_2);
+  const superseded = dispose(supersededPr, histProvenance(SHA_2, identityActive));
+  assert.equal(superseded.disposition.eligible, true, superseded.disposition.reasons.join(' '));
+  assert.deepEqual(superseded.disposition.supersededChecks, [IDENTITY_CHECK]);
+
+  // Read-only preflight without protection read: eligible only conditionally.
+  const conditional = dispose(retiredPr, histProvenance(SHA_2, retiredRuns), {
+    protectionAccessible: false,
+    requireVerifiedProtection: false,
+  });
+  assert.equal(conditional.disposition.eligible, true);
+  assert.equal(conditional.disposition.conditional, true);
+});
+
+test('Distant Ember evaluator rejects current, required, same-name active, unrelated optional, ambiguous, and non-historical evidence', () => {
+  const runs = retiredIdentityRuns();
+  const pr = histPr(425, SHA_2, runs, COMMENT_ID_2);
+  const goodProv = histProvenance(SHA_2, runs);
+  const expectBlocked = (label: string, result: ReturnType<typeof dispose>, pattern: RegExp) => {
+    assert.equal(result.disposition.eligible, false, `${label} must block`);
+    assert.match(result.disposition.reasons.join(' '), pattern, label);
+  };
+
+  // Identical name still required -> block.
+  expectBlocked(
+    'retired name still required',
+    dispose(pr, goodProv, { requiredChecks: [...HIST_REQUIRED, IDENTITY_CHECK] }),
+    /required/i,
+  );
+
+  // Identical name also produced by a live workflow -> block (bare name is never retirement proof).
+  const sameNameLive: HistRunSpec[] = [
+    ...runs,
+    {
+      id: 5501,
+      name: IDENTITY_CHECK,
+      conclusion: 'success',
+      workflowRunId: 5500,
+      workflowId: 999,
+      workflowPath: '.github/workflows/identity-v2.yml',
+      createdAt: '2026-11-29T17:30:00Z',
+      workflowRunConclusion: 'success',
+      workflowState: 'active',
+    },
+  ];
+  expectBlocked(
+    'same name active',
+    dispose(histPr(425, SHA_2, sameNameLive, COMMENT_ID_2), histProvenance(SHA_2, sameNameLive)),
+    /also produced by live workflow/,
+  );
+
+  // Workflow reported deleted but file still present (or unproven) on main -> block.
+  for (const presentOnMain of [true, null]) {
+    const r = retiredIdentityRuns({ presentOnMain });
+    expectBlocked(`deleted but presentOnMain=${presentOnMain}`, dispose(histPr(425, SHA_2, r, COMMENT_ID_2), histProvenance(SHA_2, r)), /absence on main/);
+  }
+
+  // Workflow listed active (e.g. file retired but GitHub state still active) -> not retirement.
+  const listedActive = retiredIdentityRuns({ workflowState: 'active' });
+  expectBlocked(
+    'failure from workflow still listed active',
+    dispose(histPr(425, SHA_2, listedActive, COMMENT_ID_2), histProvenance(SHA_2, listedActive)),
+    /not superseded/,
+  );
+
+  // Unrelated live optional failure -> never silently passes.
+  const optionalFailure: HistRunSpec[] = [
+    ...currentCiRuns(),
+    {
+      id: 4401,
+      name: 'Native Android debug APK',
+      conclusion: 'failure',
+      workflowRunId: 4400,
+      workflowId: 413907255,
+      workflowPath: '.github/workflows/native-android.yml',
+      createdAt: '2026-11-29T22:42:05Z',
+      workflowRunConclusion: 'failure',
+      workflowState: 'active',
+    },
+  ];
+  expectBlocked(
+    'unrelated live optional failure',
+    dispose(histPr(425, SHA_2, optionalFailure, COMMENT_ID_2), histProvenance(SHA_2, optionalFailure)),
+    /Native Android debug APK.*not superseded/,
+  );
+
+  // Later run of same workflow exists but failed overall, or lacks the check name -> block.
+  const laterFailed = supersededCancelRuns().map((r) =>
+    r.workflowRunId === 701 ? { ...r, workflowRunConclusion: 'failure' } : r,
+  );
+  expectBlocked('superseding run not successful', dispose(histPr(405, SHA_2, laterFailed, COMMENT_ID_2), histProvenance(SHA_2, laterFailed)), /not superseded/);
+  const missingName = supersededCancelRuns().filter((r) => !(r.workflowRunId === 701 && r.name === 'Verify Sanity Studio'));
+  {
+    const r = dispose(histPr(405, SHA_2, missingName, COMMENT_ID_2), histProvenance(SHA_2, missingName));
+    assert.equal(r.disposition.eligible, false, 'required check whose only execution was cancelled must block');
+  }
+
+  // Missing / incomplete / ambiguous provenance and inventory disagreement -> block.
+  expectBlocked('null provenance', dispose(pr, null), /provenance is unavailable/);
+  expectBlocked('incomplete inventory', dispose(pr, histProvenance(SHA_2, runs, { complete: false })), /incomplete/);
+  expectBlocked(
+    'ambiguous suite mapping',
+    dispose(pr, histProvenance(SHA_2, runs, { errors: ['Check suite 1 maps to 2 workflow runs (expected exactly 1).'] })),
+    /ambiguous/,
+  );
+  expectBlocked('wrong-SHA provenance', dispose(pr, histProvenance(SHA_3, runs)), /Provenance was read for/);
+  expectBlocked('REST/rollup disagreement', dispose(pr, histProvenance(SHA_2, currentCiRuns())), /disagree/);
+  const noWorkflow = retiredIdentityRuns({ appSlug: 'some-external-app' });
+  expectBlocked('non-Actions provenance', dispose(histPr(425, SHA_2, noWorkflow, COMMENT_ID_2), histProvenance(SHA_2, noWorkflow)), /without verifiable GitHub Actions/);
+
+  // Pending current check -> verdict pending (not applicable); cancelled current required check -> block.
+  const pendingRuns = [...retiredIdentityRuns(), { ...currentCiRuns()[0], id: 9999, workflowRunId: 9100, status: 'in_progress', conclusion: null, createdAt: '2026-11-29T23:00:00Z' }];
+  expectBlocked('pending current check', dispose(histPr(425, SHA_2, pendingRuns, COMMENT_ID_2), histProvenance(SHA_2, pendingRuns)), /verdict is pending|pending/);
+  const cancelledRequired = currentCiRuns().map((r) => ({ ...r, conclusion: 'cancelled', workflowRunConclusion: 'cancelled' }));
+  expectBlocked(
+    'cancelled current required check',
+    dispose(histPr(425, SHA_2, cancelledRequired, COMMENT_ID_2), histProvenance(SHA_2, cancelledRequired)),
+    /Required check/,
+  );
+
+  // Stale evidence from another commit -> block.
+  const staleRuns = retiredIdentityRuns().map((r) => (r.name === 'Verify Sanity Studio' ? { ...r, headSha: SHA_3 } : r));
+  expectBlocked('stale check', dispose(histPr(425, SHA_2, staleRuns, COMMENT_ID_2), histProvenance(SHA_2, retiredIdentityRuns())), /stale|bound to/);
+
+  // Aggregate failure due to another cause: rollup FAILURE but nothing attributable, or commit status failure.
+  const allGreen = currentCiRuns();
+  expectBlocked(
+    'unattributable aggregate failure',
+    dispose(histPr(425, SHA_2, allGreen, COMMENT_ID_2), histProvenance(SHA_2, allGreen)),
+    /not attributable/,
+  );
+  const withStatus = histPr(425, SHA_2, runs, COMMENT_ID_2);
+  withStatus.statusCheckRollup!.contexts.nodes.push({ __typename: 'StatusContext', context: 'ci/external', state: 'FAILURE' });
+  expectBlocked('commit status failure', dispose(withStatus, goodProv), /commit status|missing|failed in the rollup/i);
+  expectBlocked(
+    'rollup ERROR',
+    dispose(histPr(425, SHA_2, runs, COMMENT_ID_2, { statusCheckRollup: rollupFrom(SHA_2, runs, 'ERROR') }), goodProv),
+    /Aggregate rollup is ERROR/,
+  );
+
+  // Current-head (not behind), integration SHA, and unverifiable protection in privileged path -> block.
+  expectBlocked('current-head candidate', dispose(pr, goodProv, { behindMain: false }), /not behind main/);
+  expectBlocked('integration SHA', dispose(pr, goodProv, { reviewedHeadSha: SHA_1 }), /immutable reviewed SHA/);
+  expectBlocked(
+    'inaccessible protection in privileged path',
+    dispose(pr, goodProv, { protectionAccessible: false, requireVerifiedProtection: true }),
+    /protection could not be verified/,
+  );
+});
+
+test('Distant Ember read-only preflight reports conditional integration-only eligibility with zero writes and fails closed otherwise', async () => {
+  const runs = retiredIdentityRuns();
+  const client = new ProvenanceMockClient();
+  client.mainSha = MAIN_1;
+  client.policy = makePolicy({ protectionAccessible: false });
+  client.prs.set(425, histPr(425, SHA_2, runs, COMMENT_ID_2));
+  client.provenance.set(SHA_2, histProvenance(SHA_2, runs));
+  client.comparisons.set(`${MAIN_1}...${SHA_2}`, { status: 'diverged', aheadBy: 1, behindBy: 13, mergeBaseSha: MAIN_0, totalCommits: 1 });
+
+  const entries: BatchEntry[] = [{ prNumber: 425, expectedHeadSha: SHA_2, reviewCommentId: COMMENT_ID_2 }];
+  const preflight = await runPreflight(client, 'Bibleberry', 'Bibleberry', entries);
+  assert.equal(preflight.ok, true, preflight.results[0].reasons.join(' '));
+  assert.equal(preflight.results[0].historicalDisposition?.eligible, true);
+  assert.equal(preflight.results[0].historicalDisposition?.conditional, true);
+  assert.equal(preflight.results[0].verification?.verdict, 'failed', 'strict verdict for the reviewed SHA stays failed');
+  const summary = formatSummaryMarkdown({ title: 'Copper Turnstile Preflight (Read-Only)', preflightResults: preflight.results });
+  assert.match(summary, /PASS \(integration only\)/);
+  assert.match(summary, /retired workflow: Verify PR codename and originating Issue/);
+  assert.match(summary, /conditional on runtime branch-protection verification/);
+  assert.equal(client.saveCount, 0);
+  assert.equal(client.updates.length, 0);
+  assert.equal(client.merges.length, 0);
+
+  // Dry-run through startBatch: still zero writes.
+  const dry = await startBatch(client, { owner: 'Bibleberry', repo: 'Bibleberry', entries, authorizedBy: 'ContraPhilosophy', dryRun: true });
+  assert.equal(dry.ok, true);
+  assert.equal(client.saveCount + client.updates.length + client.merges.length, 0);
+
+  // Current-head candidate (not behind by Git compare) fails with an actionable diagnostic.
+  client.comparisons.set(`${MAIN_1}...${SHA_2}`, { status: 'ahead', aheadBy: 1, behindBy: 0, mergeBaseSha: MAIN_1, totalCommits: 1 });
+  const current = await runPreflight(client, 'Bibleberry', 'Bibleberry', entries);
+  assert.equal(current.ok, false);
+  assert.match(current.results[0].reasons.join(' '), /failed on 2222.*Integration-only disposition unavailable: .*not behind main/s);
+
+  // Provenance read failure (e.g. 403 without actions: read) fails closed.
+  client.comparisons.set(`${MAIN_1}...${SHA_2}`, { status: 'diverged', aheadBy: 1, behindBy: 13, mergeBaseSha: MAIN_0, totalCommits: 1 });
+  client.provenanceError = new Error('GitHub REST HTTP 403 (GET /repos/x/y/actions/runs): Resource not accessible by integration');
+  const denied = await runPreflight(client, 'Bibleberry', 'Bibleberry', entries);
+  assert.equal(denied.ok, false);
+  assert.match(denied.results[0].reasons.join(' '), /Unable to read REST check\/workflow provenance: .*403/);
+  client.provenanceError = null;
+
+  // Stale approval (review comment for a different SHA) and unauthorized revision never reach the disposition.
+  client.prs.set(
+    425,
+    histPr(425, SHA_2, runs, COMMENT_ID_2, {
+      issueComments: { pageInfo: { hasNextPage: false }, nodes: [makeApprovedReviewComment(425, SHA_3, COMMENT_ID_2)] },
+    }),
+  );
+  const reads = client.provenanceReads.length;
+  const stale = await runPreflight(client, 'Bibleberry', 'Bibleberry', entries);
+  assert.equal(stale.ok, false);
+  assert.equal(stale.results[0].historicalDisposition, undefined);
+  assert.equal(client.provenanceReads.length, reads, 'structural/review failures are never re-dispositioned');
+
+  client.prs.set(425, histPr(425, SHA_3, runs, COMMENT_ID_2));
+  const revised = await runPreflight(client, 'Bibleberry', 'Bibleberry', entries);
+  assert.equal(revised.ok, false);
+  assert.match(revised.results[0].reasons.join(' '), /does not match authorized SHA/);
+  assert.equal(client.provenanceReads.length, reads);
+});
+
+function setupHistoricalBatch(provenanceForSha2: CommitCheckProvenance) {
+  const client = new ProvenanceMockClient();
+  let clockMs = Date.parse('2026-11-30T02:00:00.000Z');
+  const now = () => new Date(clockMs).toISOString();
+  const tick = (ms: number) => {
+    clockMs += ms;
+  };
+  const runs = retiredIdentityRuns();
+  client.mainSha = MAIN_0;
+  client.prs.set(371, makePr({ number: 371, headRefOid: SHA_1, mergeStateStatus: 'CLEAN' }, COMMENT_ID_1));
+  client.prs.set(425, histPr(425, SHA_2, runs, COMMENT_ID_2));
+  client.provenance.set(SHA_2, provenanceForSha2);
+  client.comparisons.set(`${MAIN_0}...${SHA_2}`, { status: 'diverged', aheadBy: 1, behindBy: 13, mergeBaseSha: MAIN_3, totalCommits: 1 });
+  client.onMerge = (prNum) => {
+    if (prNum === 371) {
+      client.comparisons.set(`${MAIN_1}...${SHA_2}`, { status: 'diverged', aheadBy: 1, behindBy: 14, mergeBaseSha: MAIN_0, totalCommits: 1 });
+      return MAIN_1;
+    }
+    return MAIN_2;
+  };
+  const entries: BatchEntry[] = [
+    { prNumber: 371, expectedHeadSha: SHA_1, reviewCommentId: COMMENT_ID_1 },
+    { prNumber: 425, expectedHeadSha: SHA_2, reviewCommentId: COMMENT_ID_2 },
+  ];
+  return { client, now, tick, runs, entries };
+}
+
+test('Distant Ember full path: single-approval start, integration-only update of reviewed SHA, fresh exact-HEAD CI, then protected merge of the integration SHA', async () => {
+  const { client, now, tick, runs, entries } = setupHistoricalBatch(histProvenance(SHA_2, retiredIdentityRuns()));
+
+  const prepared = await prepareAuthorizedManifest(client, {
+    owner: 'Bibleberry',
+    repo: 'Bibleberry',
+    entries,
+    authorizedBy: 'ContraPhilosophy',
+    workflowRunId: '6101',
+    requireWorkflowApprovalRecord: true,
+    now,
+  });
+  assert.equal(prepared.ok, true, prepared.error);
+  assert.equal(prepared.preflightResults[1].historicalDisposition?.eligible, true);
+  assert.equal(prepared.preflightResults[1].historicalDisposition?.conditional, false, 'privileged path verified protection');
+  client.manifestsByRunId.set('6101', prepared.manifest!);
+
+  const started = await startBatch(client, {
+    owner: 'Bibleberry',
+    repo: 'Bibleberry',
+    entries,
+    authorizedBy: 'ContraPhilosophy',
+    workflowRunId: '6101',
+    requireWorkflowApprovalRecord: true,
+    authorizedManifest: prepared.manifest,
+    now,
+  });
+  assert.equal(started.ok, true, started.message);
+  assert.equal(started.action, 'updating');
+  assert.deepEqual(client.merges, [{ prNumber: 371, expectedHeadSha: SHA_1, mergeMethod: 'squash' }]);
+  assert.deepEqual(client.updates, [{ prNumber: 425, expectedHeadSha: SHA_2 }], 'only the ordinary update-branch write on the reviewed SHA');
+  assert.match((client.state as BatchState).nextAction, /integration only: retired workflow: Verify PR codename/);
+  assert.ok(client.provenanceReads.filter((s) => s === SHA_2).length >= 2, 'privileged path re-read provenance before the write');
+
+  // Synchronize: integration SHA with fresh (pending) CI; the retired workflow no longer exists.
+  setupCleanIntegrationProvenance(client, {
+    mergeBaseSha: MAIN_0,
+    prevHeadSha: SHA_2,
+    baseSha: MAIN_1,
+    newHeadSha: SHA_2_UPDATED,
+    prFiles: [{ filename: 'docs/governance/librarian.md', status: 'added', sha: 'blob-425' }],
+    mainFiles: [{ filename: 'src/pr371.ts', status: 'added', sha: 'blob-371' }],
+  });
+  const reviewNodes = { pageInfo: { hasNextPage: false }, nodes: [makeApprovedReviewComment(425, SHA_2, COMMENT_ID_2)] };
+  client.prs.set(
+    425,
+    makePr({
+      number: 425,
+      headRefOid: SHA_2_UPDATED,
+      mergeStateStatus: 'BLOCKED',
+      issueComments: reviewNodes,
+      statusCheckRollup: {
+        state: 'PENDING',
+        contexts: {
+          pageInfo: { hasNextPage: false },
+          nodes: [{ __typename: 'CheckRun', name: 'Build reader application', status: 'IN_PROGRESS', conclusion: null, headSha: SHA_2_UPDATED }],
+        },
+      },
+    }),
+  );
+  tick(20_000);
+  const sync = await handlePullRequestSynchronize(client, { owner: 'Bibleberry', repo: 'Bibleberry', prNumber: 425, requireWorkflowApprovalRecord: true, now });
+  assert.equal(sync.action, 'awaiting_checks');
+  assert.equal(client.merges.length, 1, 'never merges while fresh CI is pending');
+
+  // A FAILURE rollup on the integration SHA is never re-dispositioned, even if it looks historical.
+  const freshFailure = makePr({
+    number: 425,
+    headRefOid: SHA_2_UPDATED,
+    mergeStateStatus: 'CLEAN',
+    issueComments: reviewNodes,
+    statusCheckRollup: rollupFrom(SHA_2_UPDATED, supersededCancelRuns().map((r) => ({ ...r, headSha: SHA_2_UPDATED }))),
+  });
+  client.provenance.set(SHA_2_UPDATED, histProvenance(SHA_2_UPDATED, supersededCancelRuns()));
+  const snapshot = structuredClone(client.state);
+  client.prs.set(425, freshFailure);
+  tick(120_000);
+  const strictStop = await handleChecksCompleted(client, { owner: 'Bibleberry', repo: 'Bibleberry', headSha: SHA_2_UPDATED, requireWorkflowApprovalRecord: true, now });
+  assert.equal(strictStop.action, 'stopped');
+  assert.match(strictStop.message, /statusCheckRollup state is FAILURE, expected SUCCESS/);
+  assert.equal(client.merges.length, 1);
+
+  // Restore the awaiting state and deliver genuine fresh exact-HEAD SUCCESS -> protected merge of the integration SHA.
+  client.state = snapshot;
+  client.prs.set(425, makePr({ number: 425, headRefOid: SHA_2_UPDATED, mergeStateStatus: 'CLEAN', issueComments: reviewNodes }));
+  tick(60_000);
+  const done = await handleChecksCompleted(client, { owner: 'Bibleberry', repo: 'Bibleberry', headSha: SHA_2_UPDATED, requireWorkflowApprovalRecord: true, now });
+  assert.equal(done.action, 'completed', done.message);
+  assert.deepEqual(client.merges[1], { prNumber: 425, expectedHeadSha: SHA_2_UPDATED, mergeMethod: 'squash' });
+  assert.ok(client.merges.every((m) => m.expectedHeadSha !== SHA_2), 'reviewed SHA with historical failure is never merged as-is');
+  const finalState = client.state as BatchState;
+  const record = finalState.completedMerges.find((m) => m.prNumber === 425);
+  assert.equal(record?.viaIntegrationUpdate, true);
+  assert.equal(record?.reviewedHeadSha, SHA_2);
+  assert.equal(finalState.lastVerification?.verdict, 'passed');
+  void runs;
+});
+
+test('Distant Ember privileged path re-verifies before writes: ambiguous or newly failing evidence, inaccessible protection, and overlap all stop or hold', async () => {
+  // (a) Preflight saw eligible evidence, but at the advance step provenance turned ambiguous -> stop, no update.
+  {
+    const { client, now, entries } = setupHistoricalBatch(histProvenance(SHA_2, retiredIdentityRuns()));
+    const originalMerge = client.onMerge!;
+    client.onMerge = (prNum, sha, method) => {
+      client.provenance.set(SHA_2, histProvenance(SHA_2, retiredIdentityRuns(), { errors: ['Workflow 427183967 state is unavailable.'] }));
+      return originalMerge(prNum, sha, method);
+    };
+    const started = await startBatch(client, { owner: 'Bibleberry', repo: 'Bibleberry', entries, authorizedBy: 'ContraPhilosophy', now });
+    assert.equal(started.action, 'stopped');
+    assert.match(started.message, /Integration-only disposition unavailable: Provenance is ambiguous/);
+    assert.deepEqual(client.updates, []);
+    assert.equal(client.merges.length, 1, 'already-completed merge #371 is preserved and reported');
+  }
+
+  // (b) A live failure appears on the reviewed SHA after preflight -> stop, no update.
+  {
+    const { client, now, entries } = setupHistoricalBatch(histProvenance(SHA_2, retiredIdentityRuns()));
+    const originalMerge = client.onMerge!;
+    client.onMerge = (prNum, sha, method) => {
+      const runs: HistRunSpec[] = [
+        ...retiredIdentityRuns(),
+        { id: 4401, name: 'Native Android debug APK', conclusion: 'failure', workflowRunId: 4400, workflowId: 413907255, workflowPath: '.github/workflows/native-android.yml', createdAt: '2026-11-30T02:00:01Z', workflowRunConclusion: 'failure', workflowState: 'active' },
+      ];
+      client.prs.set(425, histPr(425, SHA_2, runs, COMMENT_ID_2));
+      client.provenance.set(SHA_2, histProvenance(SHA_2, runs));
+      return originalMerge(prNum, sha, method);
+    };
+    const started = await startBatch(client, { owner: 'Bibleberry', repo: 'Bibleberry', entries, authorizedBy: 'ContraPhilosophy', now });
+    assert.equal(started.action, 'stopped');
+    assert.match(started.message, /Native Android debug APK/);
+    assert.deepEqual(client.updates, []);
+  }
+
+  // (c) Inaccessible protection at authorization -> policy error, zero writes.
+  {
+    const { client, now, entries } = setupHistoricalBatch(histProvenance(SHA_2, retiredIdentityRuns()));
+    client.policy = makePolicy({ protectionAccessible: false });
+    const prepared = await prepareAuthorizedManifest(client, { owner: 'Bibleberry', repo: 'Bibleberry', entries, authorizedBy: 'ContraPhilosophy', workflowRunId: '6102', now });
+    assert.equal(prepared.ok, false);
+    assert.match(prepared.error ?? '', /inaccessible/);
+    const started = await startBatch(client, { owner: 'Bibleberry', repo: 'Bibleberry', entries, authorizedBy: 'ContraPhilosophy', now });
+    assert.equal(started.ok, false);
+    assert.equal(client.saveCount + client.updates.length + client.merges.length, 0);
+  }
+
+  // (d) Integration overlaps files changed on main -> HOLD for fresh Independent Review, no merge.
+  {
+    const { client, now } = setupHistoricalBatch(histProvenance(SHA_2, retiredIdentityRuns()));
+    client.mainSha = MAIN_1;
+    client.comparisons.set(`${MAIN_1}...${SHA_2}`, { status: 'diverged', aheadBy: 1, behindBy: 1, mergeBaseSha: MAIN_0, totalCommits: 1 });
+    setupCleanIntegrationProvenance(client, {
+      mergeBaseSha: MAIN_0,
+      prevHeadSha: SHA_2,
+      baseSha: MAIN_1,
+      newHeadSha: SHA_2_UPDATED,
+      prFiles: [{ filename: 'docs/shared.md', status: 'modified', sha: 'blob-pr' }],
+      mainFiles: [{ filename: 'docs/shared.md', status: 'modified', sha: 'blob-main' }],
+    });
+    client.onUpdateBranch = () => {
+      client.prs.set(425, makePr({ number: 425, headRefOid: SHA_2_UPDATED, issueComments: { pageInfo: { hasNextPage: false }, nodes: [makeApprovedReviewComment(425, SHA_2, COMMENT_ID_2)] } }));
+    };
+    const held = await startBatch(client, {
+      owner: 'Bibleberry',
+      repo: 'Bibleberry',
+      entries: [{ prNumber: 425, expectedHeadSha: SHA_2, reviewCommentId: COMMENT_ID_2 }],
+      authorizedBy: 'ContraPhilosophy',
+      now,
+    });
+    assert.equal(held.action, 'held');
+    assert.deepEqual(client.updates, [{ prNumber: 425, expectedHeadSha: SHA_2 }]);
+    assert.equal(client.merges.length, 0);
+  }
+
+  // (e) Current-head candidate with historical failure at the merge step -> strict stop, never merged.
+  {
+    const { client, now } = setupHistoricalBatch(histProvenance(SHA_2, retiredIdentityRuns()));
+    client.comparisons.set(`${MAIN_0}...${SHA_2}`, { status: 'ahead', aheadBy: 1, behindBy: 0, mergeBaseSha: MAIN_0, totalCommits: 1 });
+    client.prs.set(425, histPr(425, SHA_2, retiredIdentityRuns(), COMMENT_ID_2, { mergeStateStatus: 'BLOCKED' }));
+    const r = await startBatch(client, {
+      owner: 'Bibleberry',
+      repo: 'Bibleberry',
+      entries: [{ prNumber: 425, expectedHeadSha: SHA_2, reviewCommentId: COMMENT_ID_2 }],
+      authorizedBy: 'ContraPhilosophy',
+      now,
+    });
+    assert.equal(r.ok, false);
+    assert.equal(client.saveCount + client.updates.length + client.merges.length, 0);
+  }
+});
+
+test('Distant Ember preserves interruption recovery: indeterminate update-branch response keeps write-ahead state and resumes without duplicate writes', async () => {
+  const { client, now, tick } = setupHistoricalBatch(histProvenance(SHA_2, retiredIdentityRuns()));
+  client.mainSha = MAIN_1;
+  client.comparisons.set(`${MAIN_1}...${SHA_2}`, { status: 'diverged', aheadBy: 1, behindBy: 1, mergeBaseSha: MAIN_0, totalCommits: 1 });
+  client.updateError = new Error('fetch failed: socket hang up');
+  const entries: BatchEntry[] = [{ prNumber: 425, expectedHeadSha: SHA_2, reviewCommentId: COMMENT_ID_2 }];
+  const started = await startBatch(client, { owner: 'Bibleberry', repo: 'Bibleberry', entries, authorizedBy: 'ContraPhilosophy', now });
+  assert.equal(started.action, 'updating');
+  assert.equal((client.state as BatchState).status, 'updating');
+  assert.equal((client.state as BatchState).pendingOperation?.type, 'update-branch');
+  assert.equal(client.updates.length, 1);
+
+  // GitHub actually applied the update; synchronize recovers the write-ahead state.
+  client.updateError = null;
+  setupCleanIntegrationProvenance(client, { mergeBaseSha: MAIN_0, prevHeadSha: SHA_2, baseSha: MAIN_1, newHeadSha: SHA_2_UPDATED });
+  const reviewNodes = { pageInfo: { hasNextPage: false }, nodes: [makeApprovedReviewComment(425, SHA_2, COMMENT_ID_2)] };
+  client.prs.set(425, makePr({ number: 425, headRefOid: SHA_2_UPDATED, mergeStateStatus: 'CLEAN', issueComments: reviewNodes }));
+  tick(30_000);
+  const resumed = await handlePullRequestSynchronize(client, { owner: 'Bibleberry', repo: 'Bibleberry', prNumber: 425, now });
+  assert.equal(resumed.action, 'completed', resumed.message);
+  assert.equal(client.updates.length, 1, 'no duplicate update-branch write');
+  assert.deepEqual(client.merges, [{ prNumber: 425, expectedHeadSha: SHA_2_UPDATED, mergeMethod: 'squash' }]);
+});
+
+test('Distant Ember createGitHubClient.getCommitCheckProvenance maps REST check suites to workflow state and main-tree presence, recording ambiguity', async () => {
+  const originalFetch = globalThis.fetch;
+  const requested: string[] = [];
+  let suiteRunCount = 1;
+  let totalCount = 3;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    requested.push(`${init?.method ?? 'GET'} ${url}`);
+    const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+    assert.equal(auth, 'Bearer read-token', 'provenance reads use the read-only job token');
+    if (url.includes(`/commits/${SHA_2}/check-runs`)) {
+      return new Response(
+        JSON.stringify({
+          total_count: totalCount,
+          check_runs: [
+            { id: 1, name: 'Build reader application', head_sha: SHA_2, status: 'completed', conclusion: 'success', check_suite: { id: 11 }, app: { slug: 'github-actions' } },
+            { id: 2, name: 'Verify Sanity Studio', head_sha: SHA_2, status: 'completed', conclusion: 'success', check_suite: { id: 11 }, app: { slug: 'github-actions' } },
+            { id: 3, name: IDENTITY_CHECK, head_sha: SHA_2, status: 'completed', conclusion: 'failure', check_suite: { id: 22 }, app: { slug: 'github-actions' } },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/actions/runs?check_suite_id=11')) {
+      return new Response(JSON.stringify({ workflow_runs: [{ id: 110, workflow_id: CI_WORKFLOW_ID, path: CI_PATH, event: 'pull_request', head_sha: SHA_2, created_at: '2026-11-29T22:42:03Z', conclusion: 'success', check_suite_id: 11 }] }), { status: 200 });
+    }
+    if (url.includes('/actions/runs?check_suite_id=22')) {
+      const run = { id: 220, workflow_id: IDENTITY_WORKFLOW_ID, path: IDENTITY_PATH, event: 'pull_request_target', head_sha: SHA_2, created_at: '2026-11-29T17:29:56Z', conclusion: 'failure', check_suite_id: 22 };
+      return new Response(JSON.stringify({ workflow_runs: Array.from({ length: suiteRunCount }, () => run) }), { status: 200 });
+    }
+    if (url.endsWith(`/actions/workflows/${CI_WORKFLOW_ID}`)) {
+      return new Response(JSON.stringify({ state: 'active' }), { status: 200 });
+    }
+    if (url.endsWith(`/actions/workflows/${IDENTITY_WORKFLOW_ID}`)) {
+      return new Response(JSON.stringify({ state: 'deleted' }), { status: 200 });
+    }
+    if (url.includes('/contents/.github/workflows/pr-assignment-identity.yml')) {
+      assert.match(url, new RegExp(`ref=${MAIN_1}$`));
+      return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    }
+    return new Response(JSON.stringify({ message: `unexpected ${url}` }), { status: 500 });
+  }) as typeof fetch;
+
+  try {
+    const gh = createGitHubClient('app-token', 'read-token');
+    const prov = await gh.getCommitCheckProvenance!('Bibleberry', 'Bibleberry', SHA_2, MAIN_1);
+    assert.equal(prov.complete, true);
+    assert.deepEqual(prov.errors, []);
+    const identity = prov.checkRuns.find((r) => r.name === IDENTITY_CHECK)!;
+    assert.equal(identity.workflowState, 'deleted');
+    assert.equal(identity.workflowPathPresentOnMain, false);
+    assert.equal(identity.workflowEvent, 'pull_request_target');
+    const ci = prov.checkRuns.find((r) => r.name === 'Build reader application')!;
+    assert.equal(ci.workflowState, 'active');
+    assert.equal(ci.workflowPathPresentOnMain, null, 'presence is only read for deleted workflows');
+    assert.ok(requested.every((r) => r.startsWith('GET ')), 'zero writes');
+
+    // Feed the real mapping into the evaluator end to end.
+    const runs = retiredIdentityRuns();
+    const pr = histPr(425, SHA_2, runs, COMMENT_ID_2);
+    assert.equal(dispose(pr, prov).disposition.eligible, true);
+
+    // Incomplete inventory and ambiguous suite->run mapping are surfaced, and the evaluator blocks.
+    totalCount = 4;
+    suiteRunCount = 2;
+    const ambiguous = await gh.getCommitCheckProvenance!('Bibleberry', 'Bibleberry', SHA_2, MAIN_1);
+    assert.equal(ambiguous.complete, false);
+    assert.match(ambiguous.errors.join(' '), /maps to 2 workflow runs/);
+    assert.equal(dispose(pr, ambiguous).disposition.eligible, false);
   } finally {
     globalThis.fetch = originalFetch;
   }

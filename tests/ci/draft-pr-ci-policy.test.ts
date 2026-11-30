@@ -200,7 +200,7 @@ test('PR verification workflows preserve read-only permissions, SHA-pinned actio
 test('Change-scope skip logs explicitly distinguish irrelevant files from Draft PR suppression', () => {
   const scopedJobs: Array<{ file: string; jobId: string; target: string }> = [
     { file: '.github/workflows/ci.yml', jobId: 'reader-app', target: 'reader' },
-    { file: '.github/workflows/ci.yml', jobId: 'reader-core', target: 'reader' },
+    { file: '.github/workflows/ci.yml', jobId: 'reader-core', target: 'reader-core' },
     { file: '.github/workflows/ci.yml', jobId: 'reader-shell-acceptance-1', target: 'reader' },
     { file: '.github/workflows/ci.yml', jobId: 'reader-shell-acceptance-2', target: 'reader' },
     { file: '.github/workflows/ci.yml', jobId: 'reader-library-shelf', target: 'reader' },
@@ -231,7 +231,7 @@ test('Change-scope skip logs explicitly distinguish irrelevant files from Draft 
 });
 
 test('Scope detector skips docs-only Draft PRs for irrelevant files and runs reader/collections for reader edits', () => {
-  const docsOnlyTargets = ['reader', 'cms-adapter', 'release-gateway', 'studio', 'collections-browser'] as const;
+  const docsOnlyTargets = ['reader', 'reader-core', 'cms-adapter', 'release-gateway', 'studio', 'collections-browser'] as const;
   for (const target of docsOnlyTargets) {
     const result = evaluateScope(target, ['docs/testing/draft-pr-hosted-ci.md'], 'pull_request');
     assert.equal(result.shouldRun, false, `Docs-only PR should skip ${target}`);
