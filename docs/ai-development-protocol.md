@@ -129,7 +129,7 @@ The originating Issue is the durable anchor; the codename makes it recognizable 
 
 ## 2C. Protected Merge Authorization and Coordination
 
-Apply the organization-wide [PR review status policy](ai-operations/pr-review-status.md) to each open PR. Independently verify live, exact-candidate evidence before using any protected merge path, including batch coordination. A missing, conflicting or stale label gives no evidence of readiness.
+Apply the organization-wide [PR review status policy](ai-operations/pr-review-status.md) to each open PR. Labels indicate independent review disposition only; `review: approved` is not merge readiness. Independently verify live, exact-candidate evidence before using any protected merge path, including batch coordination. A missing, conflicting or stale label gives no evidence of approval or readiness.
 
 Merge authority is delegated to Independent Review under §1A. Review owns routine Checks & Merge; implementation contributors cannot approve or merge their own work. Technical disposition, verification, merge, accepted main and production release remain distinct. Admin assists exceptional troubleshooting only when authorized.
 
