@@ -194,3 +194,19 @@ test('revision changes and deleted screens defer; original TX1 evidence has no t
     CHALLENGE_ID, FIRST, originalGuestEvidence as typeof LAST,
   ), { status: 'unresolved', reason: 'staleOrMissingRevision' })
 })
+
+test('a month withdrawal invalidates a previously found order even when the Challenge revision is unchanged', async () => {
+  const released = publishedChallenge({ monthlyAssignments: [monthlyAssignment()] })
+  const withdrawn = publishedChallenge({
+    monthlyAssignments: [monthlyAssignment({}, { withdrawn: true })],
+  })
+  let result = released
+  const reader = setup(async () => Response.json({ result }), '2026-11-04T12:00:00.000Z')
+  assert.deepEqual(await reader.compareFreshPositions(CHALLENGE_ID, FIRST, LAST), {
+    status: 'resolved', furthest: 'guest',
+  })
+  result = withdrawn
+  assert.deepEqual(await reader.compareFreshPositions(CHALLENGE_ID, FIRST, LAST), {
+    status: 'unresolved', reason: 'screenOrderUnavailable',
+  })
+})

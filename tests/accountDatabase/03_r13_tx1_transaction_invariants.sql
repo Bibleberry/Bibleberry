@@ -250,9 +250,10 @@ BEGIN
   ) || jsonb_build_object('unresolvedItems', jsonb_build_array(jsonb_build_object(
       'kind', 'undecidableReadingPosition', 'challengeId', 'cms:r4', 'reason', 'missingAuthoritativeScreenOrder',
       'accountPosition', jsonb_build_object('screenId', 'q', 'updatedOn', '2026-11-01'),
-      'guestPosition', jsonb_build_object('screenId', 'z', 'updatedOn', '2026-11-02'),
+      'guestPosition', jsonb_build_object('screenId', 'z', 'updatedOn', '2026-11-02',
+                                         'contentRevision', 'claimedRevision'),
       'retainedPosition', jsonb_build_object('screenId', 'q', 'updatedOn', '2026-11-01'),
-      'note', 'arbitrary client field must not be persisted'))));
+      'screenOrder', jsonb_build_array('q', 'z')))));
 
   PERFORM pg_temp.check(r ->> 'status' = 'committed' AND r ->> 'outcomeStatus' = 'reconciledWithUnresolved',
     'T3b merge commits as reconciledWithUnresolved');
@@ -317,13 +318,14 @@ BEGIN
        AND detail -> 'retainedPosition' = '{"screenId": "x", "updatedOn": "2026-11-01"}'::jsonb),
     'T3o guest reading position durably persisted for future safe reconciliation');
   PERFORM pg_temp.check(
-    (SELECT unresolved_conflict FROM public.account_in_progress_challenges
-      WHERE account_id = u::uuid AND challenge_id = 'cms:r4'),
-    'T3p client-reported undecidable position marks the account row unresolved');
+    (SELECT screen_id = 'q' AND updated_on = DATE '2026-11-01' AND unresolved_conflict
+       FROM public.account_in_progress_challenges WHERE account_id = u::uuid AND challenge_id = 'cms:r4'),
+    'T3p premerged payload: guest position in client evidence does not replace the account row');
   PERFORM pg_temp.check(EXISTS (SELECT 1 FROM public.account_reconciliation_unresolved_items
      WHERE account_id = u::uuid AND subject_id = 'cms:r4' AND origin = 'clientReported'
-       AND NOT (detail ? 'note')),
-    'T3q client unresolved item rebuilt from allowlist (arbitrary fields dropped)');
+       AND detail -> 'guestPosition' = '{"screenId": "z", "updatedOn": "2026-11-02"}'::jsonb
+       AND NOT (detail ? 'screenOrder')),
+    'T3q guest position persists as evidence with claimed order and revision stripped');
 
   -- Saved Scripture union / earliest date / source preservation.
   PERFORM pg_temp.check(
@@ -551,6 +553,10 @@ BEGIN
     'invalidPayload', 'invalidMode', 'T5 rejects unknown mode');
   PERFORM pg_temp.expect_rejected(u, pg_temp.payload('t5-extra', 0, 'newAccountTransfer', '{}'::jsonb) || '{"serviceRole": true}',
     'invalidPayload', 'unknownPayloadField', 'T5 rejects client-supplied authorization context fields');
+  PERFORM pg_temp.expect_rejected(u,
+    pg_temp.payload('t5-screen-order', 0, 'newAccountTransfer', '{}'::jsonb)
+      || '{"screenOrderByChallenge": {"cms:x": ["one", "two"]}}',
+    'invalidPayload', 'unknownPayloadField', 'T5 rejects a client-supplied screen-order map');
   PERFORM pg_temp.expect_rejected(u, pg_temp.payload('t5-nodata', 0, 'newAccountTransfer', '{}'::jsonb) #- '{envelope,data}',
     'invalidPayload', 'invalidEnvelopeData', 'T5 rejects envelope without data');
   PERFORM pg_temp.expect_rejected(u, '[]'::jsonb,
