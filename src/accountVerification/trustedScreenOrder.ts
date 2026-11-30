@@ -4,6 +4,7 @@ import { TRUSTED_SCREEN_ORDER_CHALLENGE_GROQ_QUERY } from '../gateway/query.ts'
 import { parseStoredChallengeId } from '../participation/identity.ts'
 import type { CanonicalChallengeId } from '../participation/types.ts'
 import { createPublishedSanityReader, type PublishedSanityReaderConfig } from './publishedSanityReader.ts'
+import { createBoundedSanityFetch } from './runOnce.ts'
 import { universalReleasedThroughDate } from './serverCivilDates.ts'
 
 type ReleasedScreenOrder =
@@ -35,7 +36,13 @@ type ScreenOrderDecision =
 export function createTrustedScreenOrderReader(
   config: PublishedSanityReaderConfig & { readonly now: () => Date },
 ) {
-  const sanity = createPublishedSanityReader(config)
+  const sanity = createPublishedSanityReader({
+    ...config,
+    fetchImpl: createBoundedSanityFetch(config.fetchImpl, {
+      projectId: config.projectId,
+      timeoutMs: 8000,
+    }),
+  })
 
   async function readReleasedScreenOrder(rawChallengeId: unknown): Promise<ReleasedScreenOrder> {
     const challengeId = parseStoredChallengeId(rawChallengeId, 'cms')
@@ -48,7 +55,7 @@ export function createTrustedScreenOrderReader(
       challengeDocumentId: documentId,
       authorizedLocalDate: releasedThrough,
       nowUtc: now.toISOString(),
-    }, AbortSignal.timeout(8000))
+    })
     if (result.status !== 'found') return result
 
     const raw = result.document

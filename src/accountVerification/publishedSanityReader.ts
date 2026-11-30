@@ -33,7 +33,7 @@ export function createPublishedSanityReader(config: PublishedSanityReaderConfig)
 
   return {
     dataset,
-    async read(query: string, params: Record<string, string>, signal?: AbortSignal): Promise<PublishedDocumentResult> {
+    async read(query: string, params: Record<string, string>): Promise<PublishedDocumentResult> {
       const url = buildSanityQueryUrl(
         config.projectId, dataset, config.apiVersion ?? DEFAULT_SANITY_API_VERSION, query, params,
       )
@@ -42,7 +42,6 @@ export function createPublishedSanityReader(config: PublishedSanityReaderConfig)
           method: 'GET',
           headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
           cache: 'no-store',
-          ...(signal ? { signal } : {}),
         })
         if (!response.ok) return { status: 'unavailable' }
         const payload: unknown = await response.json()

@@ -4,7 +4,7 @@
 
 ## Private lookup
 
-`createTrustedScreenOrderReader` belongs to the server-only `src/accountVerification` boundary. It shares the award verifier's published Sanity reader, approved dataset allowlist and server-controlled UTC−12 civil-date floor. The only lookup input is a canonical `cms:<publishedSanityBaseId>`. The lookup uses that exact document ID, the published perspective, the non-CDN API and a bounded request. The runtime provides the Sanity project, dataset, clock and read credential.
+`createTrustedScreenOrderReader` belongs to the server-only `src/accountVerification` boundary. It shares the award verifier's published Sanity reader, approved dataset allowlist and server-controlled UTC−12 civil-date floor. The only lookup input is a canonical `cms:<publishedSanityBaseId>`. The lookup uses that exact document ID, the published perspective, the non-CDN API and the award verifier's pinned fetch with redirect refusal, a timeout and a response size cap. The runtime provides the Sanity project, dataset, clock and read credential.
 
 The query reuses the reader Gateway's dual-path release filter and Challenge detail projection. A monthly assignment is authoritative and its linked, scheduled slot must already be released at the UTC−12 civil date. An unslotted legacy Challenge needs a valid reached `releaseAt` instant. A fresh read rechecks release even if the Challenge revision is unchanged, since a withdrawal or reassignment can happen on the month document. Gateway validation and the reader's own Challenge mapper ensure that content can produce the same screen IDs the reader persists. Review, withdrawal, missing or ambiguous assignments and malformed content fail closed.
 

@@ -95,6 +95,8 @@ test('private lookup queries the published document by exact ID and projects rea
   assert.equal(request.url.searchParams.get('$authorizedLocalDate'), JSON.stringify('2026-11-03'))
   assert.equal(request.url.searchParams.get('$nowUtc'), JSON.stringify(NOW))
   assert.equal(request.init?.cache, 'no-store')
+  assert.equal(request.init?.redirect, 'error')
+  assert.ok(request.init?.signal instanceof AbortSignal)
   assert.equal(new Headers(request.init?.headers).get('Authorization'), `Bearer ${TOKEN}`)
   assert.equal(request.url.href.includes(TOKEN), false)
   assert.match(TRUSTED_SCREEN_ORDER_CHALLENGE_GROQ_QUERY, /_id == \$challengeDocumentId/)
@@ -159,6 +161,10 @@ test('noncanonical identities and an invalid server clock never reach Sanity, an
   assert.equal(calls.length, 0)
   assert.deepEqual(await failed.readReleasedScreenOrder(CHALLENGE_ID), { status: 'unavailable' })
   assert.equal(calls.length, 1)
+  const oversized = setup(async () => new Response('{}', {
+    headers: { 'content-length': String(4 * 1024 * 1024 + 1) },
+  }))
+  assert.deepEqual(await oversized.readReleasedScreenOrder(CHALLENGE_ID), { status: 'unavailable' })
 })
 
 test('orders a fresh collision by screen index with start before the first screen', async () => {
