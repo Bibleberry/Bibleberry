@@ -217,12 +217,6 @@ interface RawGraphQLPullRequest extends Omit<PullRequestSnapshot, 'statusCheckRo
   } | null;
 }
 
-interface WorkflowRunApproval {
-  environments?: Array<{ name?: string }>;
-  state?: string;
-  user?: { login?: string };
-}
-
 interface RestIssueComment {
   id: number;
   body?: string | null;
@@ -231,7 +225,19 @@ interface RestIssueComment {
   user?: { login?: string } | null;
 }
 
-export function createGitHubClient(token: string, readToken?: string): GitHubBatchClient {
+export interface GitHubClientOptions {
+  unknownMergeableRetryDelaysMs?: number[];
+}
+
+export const DEFAULT_UNKNOWN_MERGEABLE_RETRY_DELAYS_MS = [1500, 3000, 5000];
+
+export function createGitHubClient(
+  token: string,
+  readToken?: string,
+  clientOptions?: GitHubClientOptions,
+): GitHubBatchClient {
+  const unknownMergeableRetryDelaysMs =
+    clientOptions?.unknownMergeableRetryDelaysMs ?? DEFAULT_UNKNOWN_MERGEABLE_RETRY_DELAYS_MS;
   const makeHeaders = (authToken: string) => ({
     Authorization: `Bearer ${authToken}`,
     Accept: 'application/vnd.github+json',
@@ -325,11 +331,27 @@ export function createGitHubClient(token: string, readToken?: string): GitHubBat
 
   return {
     async getPullRequest(owner, repo, prNumber): Promise<PullRequestSnapshot | null> {
-      const data = await graphql<{
-        repository: { pullRequest: RawGraphQLPullRequest | null } | null;
-      }>(PR_SNAPSHOT_QUERY, { owner, repo, prNumber });
-      const raw = data.repository?.pullRequest;
+      const fetchSnapshot = async (): Promise<RawGraphQLPullRequest | null> => {
+        const data = await graphql<{
+          repository: { pullRequest: RawGraphQLPullRequest | null } | null;
+        }>(PR_SNAPSHOT_QUERY, { owner, repo, prNumber });
+        return data.repository?.pullRequest ?? null;
+      };
+
+      let raw = await fetchSnapshot();
       if (!raw) return null;
+
+      for (const delayMs of unknownMergeableRetryDelaysMs) {
+        if (raw.state !== 'OPEN' || raw.mergeable !== 'UNKNOWN') {
+          break;
+        }
+        if (delayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+        }
+        const refreshed = await fetchSnapshot();
+        if (!refreshed) return null;
+        raw = refreshed;
+      }
 
       const issueComments = await fetchAllIssueComments(owner, repo, prNumber);
 
@@ -574,7 +596,7 @@ export function createGitHubClient(token: string, readToken?: string): GitHubBat
       owner,
       repo,
       runId,
-      environmentName,
+      _environmentName,
       authorizedOwners,
       expectations,
     ): Promise<ApprovalVerificationResult> {
@@ -595,20 +617,26 @@ export function createGitHubClient(token: string, readToken?: string): GitHubBat
         path?: string;
         event?: string;
         head_branch?: string;
+        run_attempt?: number;
         actor?: { login?: string };
+        triggering_actor?: { login?: string };
         repository?: { full_name?: string };
       };
 
-      const workflowPath = runMeta.path ?? '';
-      const event = runMeta.event ?? '';
-      const headBranch = runMeta.head_branch ?? '';
-      const actor = runMeta.actor?.login ?? '';
-      const repoFullName = runMeta.repository?.full_name ?? '';
+      const workflowPath = typeof runMeta.path === 'string' ? runMeta.path : '';
+      const event = typeof runMeta.event === 'string' ? runMeta.event : '';
+      const headBranch = typeof runMeta.head_branch === 'string' ? runMeta.head_branch : '';
+      const actor = typeof runMeta.actor?.login === 'string' ? runMeta.actor.login : '';
+      const triggeringActor =
+        typeof runMeta.triggering_actor?.login === 'string' ? runMeta.triggering_actor.login : '';
+      const runAttempt = runMeta.run_attempt;
+      const repoFullName =
+        typeof runMeta.repository?.full_name === 'string' ? runMeta.repository.full_name : '';
 
-      if (repoFullName && repoFullName.toLowerCase() !== `${owner}/${repo}`.toLowerCase()) {
+      if (!repoFullName || repoFullName.toLowerCase() !== `${owner}/${repo}`.toLowerCase()) {
         return {
           ok: false,
-          reason: `Workflow run ${runId} belongs to repository "${repoFullName}", expected "${owner}/${repo}".`,
+          reason: `Workflow run ${runId} repository "${repoFullName || 'missing'}" did not match expected "${owner}/${repo}".`,
         };
       }
       if (expectations?.expectedWorkflowPath && workflowPath !== expectations.expectedWorkflowPath) {
@@ -629,43 +657,40 @@ export function createGitHubClient(token: string, readToken?: string): GitHubBat
           reason: `Workflow run ${runId} head_branch was "${headBranch}", expected "${expectations.expectedHeadBranch}".`,
         };
       }
-      if (!allowedLogins.has(actor.toLowerCase())) {
+      if (typeof runAttempt !== 'number' || !Number.isInteger(runAttempt) || runAttempt !== 1) {
         return {
           ok: false,
-          reason: `Workflow run ${runId} actor "${actor || 'unknown'}" is not in authorized owners [${authorizedOwners.join(', ')}].`,
+          reason: `Workflow run ${runId} run_attempt was ${String(runAttempt ?? 'missing')}; must be initial integer attempt 1.`,
         };
       }
-
-      // 2. Verify environment approval on `merge-queue-approval` by authorized owner.
-      const approvalsUrl = `${GITHUB_API_BASE}/repos/${owner}/${repo}/actions/runs/${encodeURIComponent(runId)}/approvals`;
-      const response = await fetch(approvalsUrl, { method: 'GET', headers: approvalHeaders });
-      if (!response.ok) {
-        const body = await response.text();
-        return {
-          ok: false,
-          reason: `Unable to verify ${environmentName} approval for run ${runId} (HTTP ${response.status}): ${body}`,
-        };
+      if (event !== 'schedule') {
+        if (!actor || !allowedLogins.has(actor.toLowerCase())) {
+          return {
+            ok: false,
+            reason: `Workflow run ${runId} actor "${actor || 'missing'}" is not in authorized owners [${authorizedOwners.join(', ')}].`,
+          };
+        }
+        if (!triggeringActor || !allowedLogins.has(triggeringActor.toLowerCase())) {
+          return {
+            ok: false,
+            reason: `Workflow run ${runId} triggering_actor "${triggeringActor || 'missing'}" is not in authorized owners [${authorizedOwners.join(', ')}].`,
+          };
+        }
       }
 
-      const approvals = (await response.json()) as WorkflowRunApproval[];
-      const match = approvals.find((entry) => {
-        const isApproved = entry.state === 'approved';
-        const hasEnv = Boolean(entry.environments?.some((env) => env.name === environmentName));
-        const login = entry.user?.login?.toLowerCase() ?? '';
-        return isApproved && hasEnv && allowedLogins.has(login);
-      });
-
-      if (!match) {
-        return {
-          ok: false,
-          reason: `Run ${runId} has no recorded "${environmentName}" approval from authorized owner(s) [${authorizedOwners.join(', ')}]. Ensure environment "${environmentName}" exists with Required Reviewers configured.`,
-        };
+      // 2. Verify action-specific job execution (prevents replaying dry-run, status,
+      //    reconcile, or abort runs as batch start authorization, or vice versa).
+      let hasExpectedJob: boolean | undefined;
+      let wasInterrupted = false;
+      let inProgress = false;
+      let jobStartedAt: string | undefined;
+      let jobCompletedAt: string | undefined;
+      const expectedAction = expectations?.expectedActionByEvent?.[event];
+      if (expectations?.expectedActionByEvent && !expectedAction) {
+        return { ok: false, reason: `Workflow run ${runId} event "${event}" has no authorized action.` };
       }
-
-      // 3. When verifying a batch `start` run, confirm the `approve-start` job succeeded
-      //    (prevents replaying an approved `abort` or `reconcile` run as a batch start).
-      let hasStartApprovalJob: boolean | undefined;
-      if (expectations?.expectedStartApprovalJobName) {
+      const jobName = expectedAction?.jobName ?? expectations?.expectedJobName;
+      if (jobName || expectations?.expectedPreflightJobName) {
         const jobsUrl = `${GITHUB_API_BASE}/repos/${owner}/${repo}/actions/runs/${encodeURIComponent(runId)}/jobs?per_page=100`;
         const jobsResponse = await fetch(jobsUrl, { method: 'GET', headers: approvalHeaders });
         if (!jobsResponse.ok) {
@@ -676,28 +701,80 @@ export function createGitHubClient(token: string, readToken?: string): GitHubBat
           };
         }
         const jobsData = (await jobsResponse.json()) as {
-          jobs?: Array<{ name?: string; conclusion?: string | null }>;
+          jobs?: Array<{
+            name?: string;
+            status?: string | null;
+            conclusion?: string | null;
+            started_at?: string;
+            completed_at?: string;
+            steps?: Array<{ name?: string; status?: string; conclusion?: string | null }>;
+          }>;
         };
-        const startJob = (jobsData.jobs ?? []).find(
-          (j) => j.name === expectations.expectedStartApprovalJobName && j.conclusion === 'success',
-        );
-        hasStartApprovalJob = Boolean(startJob);
-        if (!startJob) {
-          return {
-            ok: false,
-            reason: `Workflow run ${runId} did not complete "${expectations.expectedStartApprovalJobName}" (cannot treat an unrelated or non-start run as a batch start authorization).`,
-          };
+        const jobs = jobsData.jobs ?? [];
+
+        if (expectations?.expectedPreflightJobName) {
+          const preflightJob = jobs.find(
+            (j) => j.name === expectations.expectedPreflightJobName && j.conclusion === 'success',
+          );
+          if (!preflightJob) {
+            return {
+              ok: false,
+              reason: `Workflow run ${runId} did not complete "${expectations.expectedPreflightJobName}" with success.`,
+            };
+          }
+        }
+
+        if (jobName) {
+          const targetJob = jobs.find((job) => job.name === jobName);
+          const actionStep = targetJob?.steps?.find((step) => step.name === expectedAction?.stepName);
+          const isSuccess = targetJob?.conclusion === 'success' &&
+            (!expectedAction || actionStep?.conclusion === 'success');
+          const isInProgress = Boolean(
+            targetJob &&
+              expectations?.allowInProgressJob &&
+              targetJob.status === 'in_progress' &&
+              !targetJob.conclusion &&
+              (!expectedAction || actionStep?.status === 'in_progress' ||
+                (expectations.allowInterruptedJob && actionStep?.conclusion === 'success')),
+          );
+          const isInterrupted = Boolean(
+            targetJob &&
+              expectations?.allowInterruptedJob &&
+              targetJob.status === 'completed' &&
+              (!expectedAction || actionStep?.status === 'in_progress' ||
+                (actionStep?.status === 'completed' &&
+                  ['success', 'failure', 'cancelled', 'timed_out'].includes(actionStep.conclusion ?? ''))) &&
+              (targetJob.conclusion === 'failure' ||
+                targetJob.conclusion === 'cancelled' ||
+                targetJob.conclusion === 'timed_out'),
+          );
+          const isValid = isSuccess || isInProgress || isInterrupted;
+          hasExpectedJob = isValid;
+          wasInterrupted = isInterrupted;
+          inProgress = isInProgress;
+          jobStartedAt = targetJob?.started_at;
+          jobCompletedAt = targetJob?.completed_at;
+          if (!isValid) {
+            return {
+              ok: false,
+              reason: `Workflow run ${runId} did not execute "${jobName}" (cannot treat an unrelated, skipped, or non-matching action run as authorization).`,
+            };
+          }
         }
       }
 
       return {
         ok: true,
-        approvedBy: match.user?.login,
+        approvedBy: actor || 'schedule-watchdog',
         workflowPath,
         event,
         headBranch,
         actor,
-        hasStartApprovalJob,
+        hasExpectedJob,
+        interrupted: wasInterrupted,
+        inProgress,
+        jobStartedAt,
+        jobCompletedAt,
       };
     },
 
@@ -1067,6 +1144,7 @@ async function main(): Promise<void> {
     const outcome = await reconcileBatch(client, {
       owner,
       repo,
+      reconcileRunId: process.env.GITHUB_RUN_ID,
       requireWorkflowApprovalRecord,
       requireApproval: requireApproval
         ? { actor, workflowRunId: process.env.GITHUB_RUN_ID }
