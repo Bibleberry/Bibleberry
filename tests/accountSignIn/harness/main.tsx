@@ -5,7 +5,7 @@ import type { AuthProvider } from '../../../src/accountAuth/provider.ts'
 import type { AuthProviderSignInResult, VerifiedAuthSession } from '../../../src/accountAuth/types.ts'
 import { EmailCodeSignIn } from '../../../src/accountSignIn/EmailCodeSignIn.tsx'
 import { createMockAuthorizedAccountTransport, parseAccountId } from '../../../src/accountSync/index.ts'
-import type { AccountTransportCommitResult, AccountTransportFetchResult, AuthorizedAccountTransport } from '../../../src/accountSync/index.ts'
+import type { AccountTransportFetchResult, AuthorizedAccountTransport } from '../../../src/accountSync/index.ts'
 import '../../../src/index.css'
 import '../../../src/App.css'
 
@@ -61,14 +61,21 @@ const transport: AuthorizedAccountTransport = {
   commitAccount: async (auth, payload, options) => {
     const result = await mockTransport.commitAccount(auth, payload, options)
     if (syncMode === 'duplicate' && result.status === 'committed') {
-      // Simulate a duplicate acknowledgement that omits the original committed envelope.
-      return {
-        status: 'alreadyCommittedDuplicate',
-        receipt: { ...result.receipt, status: 'alreadyCommittedDuplicate' },
-      } as AccountTransportCommitResult
+      // Submit the same idempotent commit twice so the mock returns its contract-valid duplicate.
+      const duplicate = await mockTransport.commitAccount(auth, payload, options)
+      if (duplicate.status !== 'alreadyCommittedDuplicate') {
+        throw new Error('Expected the repeated mock commit to return a duplicate acknowledgement.')
+      }
+      return duplicate
     }
     if (syncMode === 'unverified' && result.status === 'committed') {
       return { ...result, receipt: { ...result.receipt, committedGuestFingerprint: 'wrong' } }
+    }
+    if (syncMode === 'unresolved' && result.status === 'committed') {
+      return {
+        ...result,
+        receipt: { ...result.receipt, unresolvedCount: 1, unresolvedPersistedOnServer: true },
+      }
     }
     return result
   },

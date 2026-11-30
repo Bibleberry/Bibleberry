@@ -49,6 +49,7 @@ export function syncMessage(state: Extract<AccountSessionState, { status: 'authe
       // This UI sees only the coordinator outcome, which does not prove the original
       // committed envelope for duplicate receipts. G08 owns verified preservation claims.
       return outcome?.guestClearanceDecision?.reason === 'verifiedDurableCommit'
+        && outcome.receipt?.unresolvedCount === 0
         ? 'Progress sync completed.'
         : 'Progress sync could not be verified.'
     }

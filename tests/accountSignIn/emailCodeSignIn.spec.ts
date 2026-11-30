@@ -210,6 +210,7 @@ test('controller session expiry is distinct from code expiry and allows fresh si
 for (const [mode, message] of [
   ['fail', 'Progress sync could not be completed.'],
   ['unverified', 'Progress sync could not be verified.'],
+  ['unresolved', 'Progress sync could not be verified.'],
   ['verified', 'Progress sync completed.'],
   ['duplicate', 'Progress sync completed.'],
 ]) {
