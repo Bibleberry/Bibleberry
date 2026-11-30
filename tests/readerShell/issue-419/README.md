@@ -86,3 +86,39 @@ The two failing profiles put Today and Library at y=448.83px, Collections at y=5
 The ordinary responsive suite reported **7 passed, 6 opt-in cases skipped**. The exact-artifact tablet and separate flag-off legacy regression selection reported **7 passed**. The reader-shell unit suite reported **93 passed**. A fixture check accepted the valid set and rejected a missing directory and a modified TTF. The run used Chromium desktop emulation with synthetic gateway content. Physical phones, native WebViews, screen readers, operating-system text scaling and live Google Fonts delivery remain unverified.
 
 Dev has the reproduced failure and owns coordinating the CSS disposition. Independent Review owns technical disposition. See the [Issue #419 measurement correction](https://github.com/Bibleberry/Bibleberry/issues/419#issuecomment-7279020379).
+
+## Quartz Ridge3 | combined-main correction
+
+### Reproduction and result
+
+The combined accepted main at `faca74ab746bcf105ddd1557124c0fe463006740` reproduced the diagnosed 320px/200% defect in the unchanged six-profile suite. Poppins and the size-matched DejaVu Sans Mono control each wrapped `2 / 1 / 1`; reader height was `435.83px` (`68.1%` of 640px), below the `480px` floor. The other four profiles passed. The strict run reported 11 passed, 2 failed.
+
+Quartz Ridge3 keeps navigation labels on one line, wraps the four controls as two rows at 200% text, and preserves the single normal-text row. The final Chromium geometry is identical at both widths:
+
+| Width | Scale | Tabs per row | Reader height | Reading area | Nav height |
+| ---: | ---: | --- | ---: | ---: | ---: |
+| 320px | 100% | 4 | 583px | 91.1% | 57px |
+| 320px | 200% | 2 / 2 | 505.22px | 78.9% | 134.78px |
+| 375px | 100% | 4 | 583px | 91.1% | 57px |
+| 375px | 200% | 2 / 2 | 505.22px | 78.9% | 134.78px |
+
+All three font profiles passed at both widths and scales (12 combinations): pinned Poppins, Liberation Sans fallback, and size-matched DejaVu Sans Mono. Chromium's rendered glyph evidence reported Poppins Regular/SemiBold, Liberation Sans/Bold, and DejaVu Sans Mono/Bold respectively. Labels fit on one line, controls remained at least 44px, focus and destinations passed, navigation stayed fixed, and document/reader widths matched the viewport.
+
+### Screenshots
+
+The six screenshots below are the 200% test attachments from the exact verified artifact run. Each is 320×640 or 375×640 pixels.
+
+- [320px Poppins](evidence/quartz-ridge3-320-intended-200.png)
+- [320px system fallback](evidence/quartz-ridge3-320-system-200.png)
+- [320px size-matched monospace](evidence/quartz-ridge3-320-monospace-200.png)
+- [375px Poppins](evidence/quartz-ridge3-375-intended-200.png)
+- [375px system fallback](evidence/quartz-ridge3-375-system-200.png)
+- [375px size-matched monospace](evidence/quartz-ridge3-375-monospace-200.png)
+
+### Verification and limits
+
+The combined-main baseline artifact was built and verified from `faca74ab746bcf105ddd1557124c0fe463006740`; its manifest SHA-256 was `278576edd54fc4596f1e7218cf9527b17811460e9dff76e5b7c1373491cdf6a8` and artifact SHA-256 was `4caab83d3700c89a75c471763e498b191c0d5a1e1f49f55aa85a57d70fa077d3`.
+
+The corrected artifact was built and verified from `b8c89f7dee0b2b9f1c8fa04bfe95d70bff394eb6`; manifest and artifact digests are recorded in the Quartz Ridge3 PR. Its six canonical profiles plus seven ordinary responsive cases passed (13/13). The canonical G09, Notebook, tablet and separate flag-off legacy selection passed 25/25. Reader-shell units passed 93/93 and ESLint passed.
+
+Browser verification used Chromium desktop emulation with synthetic gateway responses and pinned offline fonts. Physical phones, native WebViews, screen readers, operating-system text scaling and live Google Fonts delivery were not exercised.
