@@ -1,10 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { r06SyntheticChallenge } from '../../scripts/performance/r06-release-fixtures.ts'
 import {
   createGatewayChallengeProvider,
   adaptCatalogProviderToDetailProvider,
   type ChallengeCatalogProvider,
 } from '../../src/cms/reader/challengeDetailProvider.ts'
+import { mapPublishedChallenge } from '../../src/cms/sanity/mapChallenge.ts'
 
 const makeValidGatewayChallengeDoc = (overrides = {}) => ({
   _id: 'challenge-doc-uuid-1234',
@@ -315,6 +317,61 @@ test('returns validationError when challenge document fails Zod schema validatio
     assert.ok(result.failures.length > 0)
     assert.ok(result.failures[0].issues.some(i => i.path.includes('primaryScripture')))
   }
+})
+
+test('gateway detail returns the same normalized documents and issues as direct mapping', async t => {
+  const [opening] = r06SyntheticChallenge.screens
+  const corpus = [
+    { name: 'all nine instructional block types', document: r06SyntheticChallenge, valid: true },
+    {
+      name: 'trimmed text, omitted nulls and stripped unknown fields',
+      document: makeValidGatewayChallengeDoc({ title: '  Test title  ', summary: null, internalNotes: 'ignored' }),
+      valid: true,
+    },
+    { name: 'missing teaching screens', document: { ...r06SyntheticChallenge, screens: [] }, valid: false },
+    {
+      name: 'duplicate screen identity',
+      document: { ...r06SyntheticChallenge, screens: [opening, opening] },
+      valid: false,
+    },
+    {
+      name: 'review withdrawn',
+      document: { ...r06SyntheticChallenge, editorialEligibility: { adaptationReviewed: false } },
+      valid: false,
+    },
+    { name: 'non-document object', document: [], valid: false },
+  ]
+
+  for (const { name, document, valid } of corpus) {
+    await t.test(name, async () => {
+      const expected = mapPublishedChallenge(document)
+      assert.equal(expected.ok, valid)
+      const fetchImpl: typeof fetch = async () => Response.json({ ok: true, challenge: document })
+      const provider = createGatewayChallengeProvider({ fetchImpl })
+      const result = await provider.loadChallenge('test-challenge')
+      assert.deepEqual(result, expected.ok
+        ? { status: 'ready', challenge: expected.challenge, source: 'gateway' }
+        : { status: 'validationError', failures: [expected.failure], source: 'gateway' })
+    })
+  }
+})
+
+test('does not return a mapped Challenge if cancelled while awaiting the mapper', async () => {
+  const controller = new AbortController()
+  const fetchImpl: typeof fetch = async () => {
+    const response = new Response()
+    response.json = async () => {
+      // Resolve the envelope before cancelling in the next microtask turn.
+      queueMicrotask(() => queueMicrotask(() => controller.abort()))
+      return { ok: true, challenge: makeValidGatewayChallengeDoc() }
+    }
+    return response
+  }
+
+  const provider = createGatewayChallengeProvider({ fetchImpl })
+  await assert.rejects(provider.loadChallenge('walking-in-the-light', { signal: controller.signal }), {
+    name: 'AbortError',
+  })
 })
 
 // ---------------------------------------------------------------------------

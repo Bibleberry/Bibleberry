@@ -1,4 +1,4 @@
-import { mapPublishedChallenge, type ChallengeMappingFailure } from '../sanity/mapChallenge.ts'
+import type { ChallengeMappingFailure } from '../sanity/mapChallenge.ts'
 import type { CmsChallenge } from '../sanity/types.ts'
 import {
   defaultPublishedCatalogProvider,
@@ -79,6 +79,12 @@ export function createGatewayChallengeProvider(
       const base = rawBase.replace(/\/+$/, '')
       const url = `${base}/api/challenges/${encodeURIComponent(cleanSlug)}`
       const fetchFn = options?.fetchImpl ?? config?.fetchImpl ?? fetch
+      const signal = options?.signal
+      signal?.throwIfAborted()
+
+      // Only a detail request needs the mapper. Fetch its code alongside the
+      // gateway response, then keep HTTP and envelope checks ahead of mapping.
+      const pendingMapper = import('../sanity/mapChallenge.ts').catch(() => undefined)
 
       let response: Response
       try {
@@ -87,7 +93,7 @@ export function createGatewayChallengeProvider(
           headers: {
             Accept: 'application/json',
           },
-          signal: options?.signal,
+          signal,
         })
       } catch (err: unknown) {
         if (err instanceof DOMException && err.name === 'AbortError') {
@@ -144,10 +150,10 @@ export function createGatewayChallengeProvider(
         !payload ||
         typeof payload !== 'object' ||
         !('ok' in payload) ||
-        (payload as { ok?: unknown }).ok !== true ||
+        payload.ok !== true ||
         !('challenge' in payload) ||
-        typeof (payload as { challenge?: unknown }).challenge !== 'object' ||
-        (payload as { challenge: unknown }).challenge === null
+        typeof payload.challenge !== 'object' ||
+        payload.challenge === null
       ) {
         return {
           status: 'validationError',
@@ -165,8 +171,18 @@ export function createGatewayChallengeProvider(
         }
       }
 
-      const rawChallenge = (payload as { challenge: unknown }).challenge
-      const mapping = mapPublishedChallenge(rawChallenge)
+      signal?.throwIfAborted()
+      const mapper = await pendingMapper
+      signal?.throwIfAborted()
+      if (!mapper) {
+        return {
+          status: 'requestError',
+          message: 'Unable to load Challenge validation',
+          source: 'gateway',
+        }
+      }
+
+      const mapping = mapper.mapPublishedChallenge(payload.challenge)
 
       if (!mapping.ok) {
         return {
