@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowLeft, RotateCcw } from 'lucide-react'
+import { SaveScriptureControl } from '../../components/scriptureCapture/SaveScriptureControl.tsx'
 import { defaultGuestParticipationStore } from '../../participation/defaultGuestStore.ts'
+import { formatLocalCalendarDate } from '../../participation/identity.ts'
 import { PersistedChallengeHost } from '../../participation/PersistedChallengeHost.tsx'
 import type { ReaderParticipationStore } from '../../participation/store.ts'
 import { loadChallengeDetailForSummary } from './releasedCatalogProvider.ts'
@@ -101,6 +103,7 @@ export function ReleasedChallengeHost({
   const [detailResult, setDetailResult] = useState<ChallengeDetailResult | null>(null)
   const [loadAttempt, setLoadAttempt] = useState<number>(0)
 
+  const getToday = useCallback(() => formatLocalCalendarDate(getNow()), [getNow])
   const retry = useCallback(() => {
     setDetailResult(null)
     setLoadAttempt(prev => prev + 1)
@@ -289,6 +292,15 @@ export function ReleasedChallengeHost({
       exitLabel={effectiveExitLabel}
       banner={banner}
       footer={footer}
+      renderScriptureSave={scripture => (
+        <SaveScriptureControl
+          reference={scripture.reference}
+          translation={scripture.translation}
+          sourceChallenge={state.admittedChallenge}
+          store={store}
+          getToday={getToday}
+        />
+      )}
     />
   )
 }
