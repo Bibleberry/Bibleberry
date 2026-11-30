@@ -46,3 +46,50 @@ export async function routeIntendedFonts(page: Page, fixtures: Awaited<ReturnTyp
       }))
   }
 }
+
+export async function inspectFonts(page: Page, selector: string) {
+  const session = await page.context().newCDPSession(page)
+  try {
+    await session.send('DOM.enable')
+    await session.send('CSS.enable')
+    const { root } = await session.send('DOM.getDocument')
+    const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector })
+    return await Promise.all(nodeIds.map(async nodeId => {
+      const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId })
+      return fonts.filter(font => font.glyphCount > 0)
+    }))
+  } finally {
+    await session.detach()
+  }
+}
+
+export async function inspectIntendedWeights(page: Page) {
+  const weights = await page.evaluate(async () => {
+    const group = document.createElement('div')
+    group.id = 'quartz-ridge2-font-probes'
+    group.setAttribute('aria-hidden', 'true')
+    group.style.cssText = 'position: fixed; top: 0; left: 0; pointer-events: none'
+    document.body.append(group)
+
+    return Promise.all(['Lora', 'Poppins'].flatMap(family => [400, 500, 600].map(async weight => {
+      const probe = document.createElement('span')
+      probe.style.font = `${weight} 24px "${family}"`
+      probe.style.fontSynthesis = 'none'
+      probe.textContent = 'Quartz Ridge'
+      group.append(probe)
+      const loaded = await document.fonts.load(probe.style.font, probe.textContent)
+      return {
+        family,
+        weight,
+        effectiveWeight: getComputedStyle(probe).fontWeight,
+        faces: loaded.map(face => ({ family: face.family.replace(/["']/g, ''), weight: face.weight, status: face.status })),
+      }
+    })))
+  })
+  try {
+    const platformFonts = await inspectFonts(page, '#quartz-ridge2-font-probes > span')
+    return weights.map((weight, index) => ({ ...weight, platformFonts: platformFonts[index] }))
+  } finally {
+    await page.locator('#quartz-ridge2-font-probes').evaluate(element => element.remove())
+  }
+}
