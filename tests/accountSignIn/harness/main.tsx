@@ -5,7 +5,7 @@ import type { AuthProvider } from '../../../src/accountAuth/provider.ts'
 import type { AuthProviderSignInResult, VerifiedAuthSession } from '../../../src/accountAuth/types.ts'
 import { EmailCodeSignIn } from '../../../src/accountSignIn/EmailCodeSignIn.tsx'
 import { createMockAuthorizedAccountTransport, parseAccountId } from '../../../src/accountSync/index.ts'
-import type { AccountTransportFetchResult, AuthorizedAccountTransport } from '../../../src/accountSync/index.ts'
+import type { AccountTransportCommitResult, AccountTransportFetchResult, AuthorizedAccountTransport } from '../../../src/accountSync/index.ts'
 import '../../../src/index.css'
 import '../../../src/App.css'
 
@@ -60,6 +60,13 @@ const transport: AuthorizedAccountTransport = {
     : mockTransport.getAccount(auth, options),
   commitAccount: async (auth, payload, options) => {
     const result = await mockTransport.commitAccount(auth, payload, options)
+    if (syncMode === 'duplicate' && result.status === 'committed') {
+      // Simulate a duplicate acknowledgement that omits the original committed envelope.
+      return {
+        status: 'alreadyCommittedDuplicate',
+        receipt: { ...result.receipt, status: 'alreadyCommittedDuplicate' },
+      } as AccountTransportCommitResult
+    }
     if (syncMode === 'unverified' && result.status === 'committed') {
       return { ...result, receipt: { ...result.receipt, committedGuestFingerprint: 'wrong' } }
     }
