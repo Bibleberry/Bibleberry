@@ -60,8 +60,22 @@ const transport: AuthorizedAccountTransport = {
     : mockTransport.getAccount(auth, options),
   commitAccount: async (auth, payload, options) => {
     const result = await mockTransport.commitAccount(auth, payload, options)
+    if (syncMode === 'duplicate' && result.status === 'committed') {
+      // Submit the same idempotent commit twice so the mock returns its contract-valid duplicate.
+      const duplicate = await mockTransport.commitAccount(auth, payload, options)
+      if (duplicate.status !== 'alreadyCommittedDuplicate') {
+        throw new Error('Expected the repeated mock commit to return a duplicate acknowledgement.')
+      }
+      return duplicate
+    }
     if (syncMode === 'unverified' && result.status === 'committed') {
       return { ...result, receipt: { ...result.receipt, committedGuestFingerprint: 'wrong' } }
+    }
+    if (syncMode === 'unresolved' && result.status === 'committed') {
+      return {
+        ...result,
+        receipt: { ...result.receipt, unresolvedCount: 1, unresolvedPersistedOnServer: true },
+      }
     }
     return result
   },
