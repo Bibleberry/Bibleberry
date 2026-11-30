@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deriveMergeConfirmation, verifyMergeReceipt } from '../../src/accountFeedback/verifiedMerge.ts'
-import { accountA, accountB, day, makeController, makeGuest, resumeId } from './fixtures.ts'
+import { accountA, accountB, completedId, day, makeController, makeGuest, resumeId } from './fixtures.ts'
 
 async function successfulTransfer(setup = makeController()) {
   const action = await setup.controller.signIn({ method: 'google' })
@@ -127,4 +127,19 @@ test('does not treat unverified Shelf displacement as a preserved result', async
       data: { ...committedEnvelope.data, shelf: { months: [] } },
     },
   }), 'partial')
+})
+
+
+test('rejects malformed durable records even when their keys match the guest activity', async () => {
+  const { verified, evidence } = await successfulTransfer()
+  const { committedEnvelope } = evidence
+  for (const data of [
+    { ...committedEnvelope.data, completedChallenges: { [completedId]: null } },
+    { ...committedEnvelope.data, savedScriptures: committedEnvelope.data.savedScriptures.map(record => ({
+      ...record, reference: 'Different reference',
+    })) },
+  ]) {
+    const malformed = { ...committedEnvelope, data } as typeof committedEnvelope
+    assert.equal(deriveMergeConfirmation(verified, { ...evidence, committedEnvelope: malformed }), 'partial')
+  }
 })
