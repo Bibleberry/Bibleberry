@@ -26,7 +26,8 @@ async function releaseVerification(page: Page) {
 
 for (const device of ['Desktop Chrome', 'Pixel 5']) {
   test.describe(`G08 account feedback on ${device}`, () => {
-    test.use(devices[device])
+    const { viewport, screen, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices[device]
+    test.use({ viewport, screen, userAgent, deviceScaleFactor, isMobile, hasTouch })
 
     test('announces confirmed activity once, leaves normal focus and navigation available, and suppresses reload and replay', async ({ page }) => {
       await page.goto(`${harness}?scenario=conflict&holdVerification`)
