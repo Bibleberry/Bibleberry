@@ -4,6 +4,7 @@ export default defineConfig({
   testDir: '.',
   testMatch: [
     'shell.spec.ts',
+    'native-url/native-url.spec.ts',
     'month-shelf.spec.ts',
     'responsiveAccessibility.spec.ts',
     'foundations-overview.spec.ts',
