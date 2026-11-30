@@ -56,6 +56,27 @@ const READER_PATTERNS = [
 ];
 
 /**
+ * Files `npm run lint` (`eslint .`) lints: every JS/TS module outside the ignored build outputs
+ * (`dist`, `studio/dist`), including root files and files under docs/ or studio/.
+ */
+export const LINTED_FILE = /^(?!(?:studio\/)?dist\/).*\.(?:[cm]?[jt]sx?)$/;
+
+/**
+ * Paths positively classified as inputs to no Linux target, beyond lint (linted modules among
+ * them still select reader-core through LINTED_FILE). Every other path that matches no target
+ * pattern is unknown and runs every target.
+ */
+export const KNOWN_UNRELATED_PATTERNS = [
+  /^docs\//, // Prose, plans and prototypes (exceptions read by tests are in reader-core)
+  /^[^/]+\.md$/, // Root prose (README.md, handoff notes)
+  /^\.gitignore$/,
+  /^\.gitattributes$/,
+  /^android\//, // Native Android project, verified by native-android.yml
+  /^ios\//, // Native iOS project, verified by native-ios.yml
+  /^supabase\//, // Local Supabase config (migrations are read by reader-core tests)
+];
+
+/**
  * Pattern definitions per target subsystem.
  *
  * - `reader`: the parallel reader browser lanes (R06 shell shards, Library-to-Shelf, smoke).
@@ -74,8 +95,8 @@ export const TARGET_PATTERNS = {
     /^tests\/ci\//,
     /^scripts\/ios-simulator-smoke\.py$/, // Read by tests/ci/native-trigger-parity.test.ts
     /^eslint\.config\.js$/,
-    // `npm run lint` is `eslint .`, which lints Studio TypeScript too.
-    /^studio\/.*\.(?:[cm]?[jt]sx?)$/,
+    // `npm run lint` is `eslint .`: every JS/TS module in the repository, wherever it lives.
+    LINTED_FILE,
     // Read by the hermetic tests/accountDatabase/*Static.test.ts suites.
     /^supabase\/migrations\//,
     // Read by tests/ci/ci-coverage-repair.test.ts (pinned Node version).
@@ -202,6 +223,14 @@ export function evaluateScope(target, changedFiles, eventName = 'pull_request') 
     return { shouldRun: true, reason: 'Comparison found no changed files; safe default to execution.' };
   }
 
+  // A path must be positively classified to be skipped. An unknown path runs every target.
+  for (const normalized of normalizedFiles) {
+    if (normalized.startsWith('.github/')) continue; // classified by GITHUB_PATHS below
+    if (!isClassifiedPath(normalized)) {
+      return { shouldRun: true, reason: `Unclassified path changed: ${normalized}` };
+    }
+  }
+
   // Check universal inputs and .github classification first
   for (const normalized of normalizedFiles) {
     for (const pattern of UNIVERSAL_PATTERNS) {
@@ -239,6 +268,17 @@ export function evaluateScope(target, changedFiles, eventName = 'pull_request') 
     shouldRun: false,
     reason: `No files matching target "${target}" were modified among ${normalizedFiles.length} changed files.`,
   };
+}
+
+/**
+ * Whether a non-.github path is positively classified: it is a universal input, matches some
+ * target's own patterns, or is listed as known unrelated. Lint coverage alone does not classify
+ * a path, so a new root module or a module in a new directory runs every target.
+ */
+export function isClassifiedPath(filePath) {
+  if (KNOWN_UNRELATED_PATTERNS.some(pattern => pattern.test(filePath))) return true;
+  return Object.values(TARGET_PATTERNS).some(patterns =>
+    patterns.some(pattern => pattern !== LINTED_FILE && pattern.test(filePath)));
 }
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/;

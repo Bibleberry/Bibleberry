@@ -75,12 +75,16 @@ The required contexts verified during Pine Relay preflight are **Build reader ap
 
 The reader family has two targets:
 - `reader`: the browser lanes, meaning the R06 shell shards, Library-to-Shelf and smoke.
-- `reader-core`: lint, build, unit, hermetic and CI policy tests. It is a superset of `reader`. It adds `tests/ci/**`, `eslint.config.js`, Studio TypeScript (linted by `eslint .`), `supabase/migrations/**` (read by the account database static tests), `docs/release/r06-staging-preflight.md` (read by a CI policy test) and `scripts/ios-simulator-smoke.py` (read by a CI policy test).
+- `reader-core`: lint, build, unit, hermetic and CI policy tests. It is a superset of `reader`. It adds `tests/ci/**`, `eslint.config.js`, every JS/TS module that `eslint .` lints anywhere in the repository (including root, `docs/` and `studio/`), `supabase/migrations/**` (read by the account database static tests), `docs/release/r06-staging-preflight.md` (read by a CI policy test) and `scripts/ios-simulator-smoke.py` (read by a CI policy test).
 
-`tests/ci/scope-precision.test.ts` checks three things:
-- every tracked `.github` file is classified;
+A path must be positively classified to be skipped. It is classified if it matches some target's patterns or `KNOWN_UNRELATED_PATTERNS`. That list covers `docs/`, root `*.md`, `.gitignore`, `.gitattributes`, `android/`, `ios/` and `supabase/`. Linted modules among those paths still select `reader-core`. Any other path is unknown and runs every target, for example a new root `tool.ts` or `tools/config.yaml`. Lint coverage alone does not classify a path.
+
+`tests/ci/scope-precision.test.ts` checks five things:
+- every tracked path is classified, including every `.github` file;
 - `reader` is a subset of `reader-core`;
-- every repository path that reader-side code reads or imports is in the scope of the job that runs that code.
+- every repository path that reader-side code reads or imports is in the scope of the job that runs that code;
+- every file ESLint actually lints selects `reader-core`, queried through ESLint's own configuration API;
+- real PR comparisons for unknown files and root or `docs/` TypeScript fail safe.
 
 For a PR inside Actions, the comparison runs only when all of the following hold:
 - the checkout is full (not shallow);

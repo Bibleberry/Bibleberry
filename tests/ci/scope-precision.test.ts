@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, normalize, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { ESLint } from 'eslint'
 import {
   GITHUB_PATHS,
   UNIVERSAL_PATTERNS,
@@ -12,6 +13,7 @@ import {
   evaluateScope,
   getChangedFilesFromGit,
   getPullRequestChangedFiles,
+  isClassifiedPath,
   resolveChangedFiles,
 } from '../../scripts/ci/check-scope.mjs'
 
@@ -84,6 +86,84 @@ test('every workflow a CI policy test reads triggers reader-core', () => {
   for (const workflow of workflows) {
     if (!trackedFiles().includes(workflow)) continue // retired workflows named as history
     assert.equal(runs('reader-core', [workflow]), true, `${workflow} is read by tests/ci but does not run reader-core`)
+  }
+})
+
+test('every tracked path outside .github is positively classified', () => {
+  const unclassified = trackedFiles().filter(file => !file.startsWith('.github/') && !isClassifiedPath(file))
+  assert.deepEqual(unclassified, [], 'Classify new paths in TARGET_PATTERNS or KNOWN_UNRELATED_PATTERNS')
+})
+
+test('unknown regular files run every target, alone or mixed with known-unrelated paths', () => {
+  for (const file of [
+    'new-root-tool.ts',
+    'tools/config.yaml',
+    'notes.txt',
+    'Makefile',
+    'config/new-service.json',
+    'new-top-level-dir/script.mjs',
+  ]) {
+    assert.deepEqual(targetsFor([file]), ALL_TARGETS, file)
+    assert.match(evaluateScope('studio', [file], 'pull_request').reason, /Unclassified path changed/)
+  }
+  assert.deepEqual(targetsFor(['docs/readme.md', 'tools/config.yaml']), ALL_TARGETS)
+  assert.deepEqual(targetsFor(['.github/pull_request_template.md', 'notes.txt']), ALL_TARGETS)
+})
+
+test('known prose, native-only and audited paths keep their savings', () => {
+  for (const file of [
+    'docs/testing/draft-pr-hosted-ci.md',
+    'docs/prototypes/sketch.png',
+    'README.md',
+    'NEW_HANDOFF.md',
+    '.gitignore',
+    '.gitattributes',
+    'android/app/build.gradle',
+    'ios/App/App/AppDelegate.swift',
+    'supabase/config.toml',
+    '.github/pull_request_template.md',
+  ]) {
+    assert.deepEqual(targetsFor([file]), [], file)
+  }
+})
+
+test('every module ESLint lints selects reader-core, wherever it lives (eslint . contract)', async () => {
+  const eslint = new ESLint({ cwd: REPO_ROOT })
+  const linted = async (file: string) =>
+    !(await eslint.isPathIgnored(file)) && (await eslint.calculateConfigForFile(file)) !== undefined
+
+  const probes = [
+    'new-root-tool.ts',
+    'docs/example.ts',
+    'docs/prototypes/new-demo.js',
+    'docs/tools/build.mjs',
+    'studio/schemaTypes/new.ts',
+    'android/app/tooling.js',
+    'ios/App/tooling.cjs',
+    'supabase/functions/edge.ts',
+    'config/new.mts',
+    'scripts/new.cts',
+    'src/new.jsx',
+  ]
+  const candidates = [...trackedFiles(), ...probes]
+  const missed: string[] = []
+  let lintedCount = 0
+  for (const file of candidates) {
+    if (!(await linted(file))) continue
+    lintedCount++
+    if (!runs('reader-core', [file])) missed.push(file)
+  }
+  assert.ok(lintedCount > 500, `Expected ESLint to cover the repository (${lintedCount} files)`)
+  assert.deepEqual(missed, [], 'Every file `npm run lint` lints must run reader-core')
+
+  // Build outputs ESLint ignores are not treated as lint inputs.
+  assert.equal(await linted('studio/dist/bundle.js'), false)
+  assert.equal(runs('reader-core', ['studio/dist/bundle.js']), false)
+})
+
+test('TypeScript or JavaScript in an otherwise non-code directory runs reader-core only', () => {
+  for (const file of ['docs/example.ts', 'docs/prototypes/new-demo.js', 'android/app/tooling.js', 'ios/App/tooling.cjs', 'supabase/functions/edge.ts']) {
+    assert.deepEqual(targetsFor([file]), ['reader-core'], file)
   }
 })
 
@@ -373,6 +453,52 @@ test('resolveChangedFiles: merge_group never diffs; Actions pull_request needs t
   assert.deepEqual(resolveChangedFiles(args('pull_request', ['docs/a.md']), {}), ['docs/a.md'])
   assert.equal(resolveChangedFiles(args('pull_request'), { GITHUB_ACTIONS: 'true' }), null)
   assert.equal(resolveChangedFiles(args('pull_request'), { GITHUB_ACTIONS: 'true', GITHUB_SHA: 'a'.repeat(40) }), null)
+})
+
+function cliDecisions(pr: ReturnType<typeof prFixture>, targets: string[]) {
+  pr.git('checkout', '-q', pr.merge)
+  const decisions: Record<string, boolean> = {}
+  for (const target of targets) {
+    const output = join(pr.dir, '..', `${pr.dir.split('/').pop()}-${target}.out`)
+    const result = spawnSync(process.execPath, [SCRIPT, '--target', target], {
+      cwd: pr.dir,
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH ?? '',
+        GITHUB_ACTIONS: 'true',
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_EVENT_PATH: pr.eventPath,
+        GITHUB_SHA: pr.merge,
+        GITHUB_OUTPUT: output,
+      },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    const line = readFileSync(output, 'utf8')
+    rmSync(output, { force: true })
+    assert.match(line, /^should_run=(?:true|false)\n$/)
+    decisions[target] = line === 'should_run=true\n'
+  }
+  return decisions
+}
+
+test('real PR comparisons: unknown file, root TypeScript and docs TypeScript fail safe; known prose skips', () => {
+  const cases: Array<{ name: string; change: (repo: ReturnType<typeof makeRepo>) => void; expected: string[] }> = [
+    { name: 'unclassified regular file', change: repo => repo.write('tools/config.yaml', 'a: 1\n'), expected: ALL_TARGETS },
+    { name: 'root TypeScript', change: repo => repo.write('new-root-tool.ts', 'export const x = 1\n'), expected: ALL_TARGETS },
+    { name: 'TypeScript in docs/', change: repo => repo.write('docs/example.ts', 'export const x = 1\n'), expected: ['reader-core'] },
+    { name: 'docs prose', change: repo => repo.write('docs/guide.md', 'prose\n'), expected: [] },
+    { name: 'native Android only', change: repo => repo.write('android/app/build.gradle', 'x\n'), expected: [] },
+    { name: 'mixed prose and source', change: repo => { repo.write('docs/guide.md', 'prose\n'); repo.write('src/feature.ts', 'export {}\n') }, expected: ['reader', 'reader-core', 'cms-adapter', 'collections-browser'] },
+  ]
+  for (const { name, change, expected } of cases) {
+    const pr = prFixture(change)
+    try {
+      const decisions = cliDecisions(pr, ALL_TARGETS)
+      assert.deepEqual(ALL_TARGETS.filter(target => decisions[target]), expected, name)
+    } finally {
+      pr.cleanupAll()
+    }
+  }
 })
 
 test('CLI in an Actions-like pull_request writes the scoped decision for each target', () => {
