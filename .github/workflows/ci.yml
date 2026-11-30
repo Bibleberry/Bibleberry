@@ -487,6 +487,10 @@ jobs:
         if: steps.scope.outputs.should_run == 'true'
         run: npm run test:performance
 
+      - name: Run Account sign-in browser suite
+        if: steps.scope.outputs.should_run == 'true'
+        run: npx playwright test --config tests/accountSignIn/playwright.config.ts
+
       - name: Run App integration browser suite
         if: steps.scope.outputs.should_run == 'true'
         run: npx playwright test --config tests/appIntegration/playwright.config.ts
