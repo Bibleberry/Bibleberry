@@ -95,8 +95,11 @@ test('reader scope runs R06 reader-shell Playwright suite on relevant edits, unk
     'tests/readerShell/playwright.config.ts',
     'src/readerShell/R06ReaderShell.tsx',
     '.github/workflows/ci.yml',
-    'tests/ci/reader-shell-playwright-ci.test.ts',
   ]
+
+  // Editing this CI policy test runs the CI policy tests (reader-core), not the browser shards.
+  assert.equal(evaluateScope('reader', ['tests/ci/reader-shell-playwright-ci.test.ts'], 'pull_request').shouldRun, false)
+  assert.equal(evaluateScope('reader-core', ['tests/ci/reader-shell-playwright-ci.test.ts'], 'pull_request').shouldRun, true)
 
   for (const file of relevantFiles) {
     assert.equal(

@@ -178,19 +178,20 @@ test('reader scope runs reader-shell unit tests on relevant edits, unknown diffs
     'tests/ci/reader-shell-ci.test.ts',
   ]
 
+  // Reader-shell unit tests run in reader-core.
   for (const file of relevantFiles) {
     assert.equal(
-      evaluateScope('reader', [file], 'pull_request').shouldRun,
+      evaluateScope('reader-core', [file], 'pull_request').shouldRun,
       true,
       `Expected reader scope to run on relevant change: ${file}`,
     )
   }
 
-  assert.equal(evaluateScope('reader', null, 'pull_request').shouldRun, true)
-  assert.equal(evaluateScope('reader', undefined, 'pull_request').shouldRun, true)
-  assert.equal(evaluateScope('reader', [], 'merge_group').shouldRun, true)
-  assert.equal(evaluateScope('reader', ['docs/readme.md'], 'merge_group').shouldRun, true)
-  assert.equal(evaluateScope('reader', ['docs/readme.md'], 'push').shouldRun, true)
+  assert.equal(evaluateScope('reader-core', null, 'pull_request').shouldRun, true)
+  assert.equal(evaluateScope('reader-core', undefined, 'pull_request').shouldRun, true)
+  assert.equal(evaluateScope('reader-core', [], 'merge_group').shouldRun, true)
+  assert.equal(evaluateScope('reader-core', ['docs/readme.md'], 'merge_group').shouldRun, true)
+  assert.equal(evaluateScope('reader-core', ['docs/readme.md'], 'push').shouldRun, true)
 })
 
 test('Node test runner exits nonzero when a matched reader-shell unit test fails', () => {
