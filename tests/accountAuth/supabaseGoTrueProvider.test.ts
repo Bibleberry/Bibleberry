@@ -10,6 +10,8 @@ import {
 } from '../../src/accountAuth/index.ts'
 import type {
   AuthTokenStore,
+  AuthTokenStoreSnapshot,
+  AuthTokenStoreUpdate,
   StoredAuthTokens,
   SupabaseGoTrueAuthProviderOptions,
 } from '../../src/accountAuth/index.ts'
@@ -64,13 +66,14 @@ interface RecordedRequest {
 }
 
 type Override = (req: RecordedRequest, signal: AbortSignal | undefined) => Response | Promise<Response>
+type FakeSession = { userId: string; email: string; revoked: boolean; refresh: string }
 
 class FakeGoTrue {
   nowMs = Date.parse('2026-11-20T12:00:00.000Z')
   readonly requests: RecordedRequest[] = []
   readonly users = new Map<string, string>([[EMAIL_A, ACCT_A], [EMAIL_B, ACCT_B]])
   readonly codes = new Map<string, { code: string; used: boolean }>()
-  readonly sessions = new Map<string, { userId: string; email: string; revoked: boolean; refresh: string }>()
+  readonly sessions = new Map<string, FakeSession>()
   readonly refreshTokens = new Map<string, { access: string; used: boolean }>()
   readonly overrides = new Map<string, Override[]>()
   private counter = 0
@@ -85,14 +88,16 @@ class FakeGoTrue {
     return this.requests.filter((r) => r.path === path).length
   }
 
-  issue(email: string): Record<string, unknown> {
+  issue(email: string, existing?: FakeSession): Record<string, unknown> {
     this.counter += 1
     const userId = this.users.get(email)!
     // Access tokens look like JWTs whose (unverified) `sub` intentionally points at a *different*
     // account, proving the provider never trusts self-declared JWT claims.
     const access = fakeJwt({ sub: userId === ACCT_A ? ACCT_B : ACCT_A, n: this.counter, role: 'authenticated' })
     const refresh = `rt-${this.counter}-synthetic`
-    this.sessions.set(access, { userId, email, revoked: false, refresh })
+    const session = existing ?? { userId, email, revoked: false, refresh }
+    session.refresh = refresh
+    this.sessions.set(access, session)
     this.refreshTokens.set(refresh, { access, used: false })
     return {
       access_token: access,
@@ -129,7 +134,7 @@ class FakeGoTrue {
     return auth?.startsWith('Bearer ') ? auth.slice(7) : undefined
   }
 
-  private handle(req: RecordedRequest): Response {
+  handle(req: RecordedRequest): Response {
     const body = req.body ?? {}
     switch (req.path) {
       case '/auth/v1/otp': {
@@ -165,8 +170,7 @@ class FakeGoTrue {
         const old = this.sessions.get(entry.access)!
         if (old.revoked) return json(400, { code: 400, error_code: 'session_not_found', msg: 'Session not found' })
         entry.used = true
-        old.revoked = true
-        return json(200, this.issue(old.email))
+        return json(200, this.issue(old.email, old))
       }
       case '/auth/v1/logout': {
         assert.equal(req.search, '?scope=local')
@@ -184,26 +188,75 @@ class FakeGoTrue {
 }
 
 class RecordingStore implements AuthTokenStore {
-  record: unknown = null
+  private readonly backing = createInMemoryAuthTokenStore()
+  private currentRecord: unknown = null
+  malformedRecord?: unknown
+  get record(): unknown { return this.malformedRecord ?? this.currentRecord }
   saves = 0
   clears = 0
   failLoad = false
   failSave = false
   failClear = false
-  async load(): Promise<unknown> {
+
+  async load(): Promise<AuthTokenStoreSnapshot> {
     if (this.failLoad) throw new Error('store load failed')
-    return this.record
+    const snapshot = await this.backing.load()
+    return this.malformedRecord === undefined ? snapshot : { ...snapshot, record: this.malformedRecord }
   }
-  async save(tokens: StoredAuthTokens): Promise<void> {
-    if (this.failSave) throw new Error('store save failed')
-    this.saves += 1
-    this.record = { ...tokens }
+
+  async compareAndSet(revision: string, update: AuthTokenStoreUpdate): Promise<AuthTokenStoreSnapshot | null> {
+    if (update.kind === 'clear' ? this.failClear : this.failSave) throw new Error('store update failed')
+    const updated = await this.backing.compareAndSet(revision, update)
+    if (updated) {
+      if (update.kind === 'clear') this.clears += 1
+      else this.saves += 1
+      this.currentRecord = updated.record
+      this.malformedRecord = undefined
+    }
+    return updated
   }
-  async clear(): Promise<void> {
-    if (this.failClear) throw new Error('store clear failed')
-    this.clears += 1
-    this.record = null
+
+  withRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
+    return this.backing.withRefreshLock(operation)
   }
+}
+
+function deferUpdate(
+  store: AuthTokenStore,
+  kind: AuthTokenStoreUpdate['kind'],
+  started: ReturnType<typeof deferred<void>>,
+  release: ReturnType<typeof deferred<void>>,
+): void {
+  const commit = store.compareAndSet.bind(store)
+  store.compareAndSet = async (revision, update) => {
+    if (update.kind === kind) {
+      store.compareAndSet = commit
+      started.resolve()
+      await release.promise
+    }
+    return commit(revision, update)
+  }
+}
+
+function deferFinalLoadAfterInstall(store: AuthTokenStore) {
+  const started = deferred<void>()
+  const release = deferred<void>()
+  const commit = store.compareAndSet.bind(store)
+  const load = store.load.bind(store)
+  store.compareAndSet = async (revision, update) => {
+    const snapshot = await commit(revision, update)
+    if (update.kind === 'install' && snapshot) {
+      store.compareAndSet = commit
+      store.load = async () => {
+        store.load = load
+        started.resolve()
+        await release.promise
+        return load()
+      }
+    }
+    return snapshot
+  }
+  return { started: started.promise, release: () => release.resolve() }
 }
 
 function setup(overrides: Partial<SupabaseGoTrueAuthProviderOptions> = {}) {
@@ -460,7 +513,7 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
       const ctx = setup()
       const gateA = deferred<void>()
       const gateB = deferred<void>()
-      const handle = (req: RecordedRequest) => (ctx.gotrue as unknown as { handle(r: RecordedRequest): Response }).handle(req)
+      const handle = (req: RecordedRequest) => ctx.gotrue.handle(req)
       ctx.gotrue.override('/auth/v1/otp', async (req) => { await gateA.promise; return handle(req) })
       ctx.gotrue.override('/auth/v1/otp', async (req) => { await gateB.promise; return handle(req) })
       const pendingA = ctx.provider.signIn({ method: 'emailOtp', email: EMAIL_A })
@@ -481,7 +534,7 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
     test('out-of-order parallel OTP requests: in-order completion also leaves only the newest live', async () => {
       const ctx = setup()
       const gateA = deferred<void>()
-      const handle = (req: RecordedRequest) => (ctx.gotrue as unknown as { handle(r: RecordedRequest): Response }).handle(req)
+      const handle = (req: RecordedRequest) => ctx.gotrue.handle(req)
       ctx.gotrue.override('/auth/v1/otp', async (req) => { await gateA.promise; return handle(req) })
       const pendingA = ctx.provider.signIn({ method: 'emailOtp', email: EMAIL_A })
       const b = await ctx.provider.signIn({ method: 'emailOtp', email: EMAIL_B })
@@ -496,9 +549,11 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
       const ctx = setup()
       const challengeId = await challengeFor(ctx.provider)
       const gate = deferred<void>()
+      const started = deferred<void>()
       ctx.gotrue.override('/auth/v1/verify', async (req) => {
+        started.resolve()
         await gate.promise
-        return (ctx.gotrue as unknown as { handle(r: RecordedRequest): Response }).handle(req)
+        return ctx.gotrue.handle(req)
       })
       const firstP = ctx.provider.verifyEmailOtp({ challengeId, code: GOOD_CODE })
       const second = await ctx.provider.verifyEmailOtp({ challengeId, code: GOOD_CODE })
@@ -525,7 +580,7 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
       const ctx = setup()
       const challengeId = await challengeFor(ctx.provider, EMAIL_A)
       ctx.gotrue.override('/auth/v1/verify', (req) => {
-        const real = (ctx.gotrue as unknown as { handle(r: RecordedRequest): Response }).handle(req)
+        const real = ctx.gotrue.handle(req)
         return real.json().then((body: Record<string, unknown>) => json(200, { ...body, user: { id: ACCT_B } }))
       })
       const result = await ctx.provider.verifyEmailOtp({ challengeId, code: GOOD_CODE })
@@ -648,7 +703,7 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
       const challengeId = await challengeFor(ctx.provider)
       const controller = new AbortController()
       ctx.gotrue.override('/auth/v1/verify', (req) => {
-        const response = (ctx.gotrue as unknown as { handle(r: RecordedRequest): Response }).handle(req)
+        const response = ctx.gotrue.handle(req)
         controller.abort()
         return response
       })
@@ -705,7 +760,7 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
       ]
       for (const record of records) {
         const ctx = setup()
-        ctx.store.record = record
+        ctx.store.malformedRecord = record
         const restored = await ctx.provider.restoreSession()
         assert.equal(restored.status === 'unauthorized' && restored.reason, 'invalidToken', JSON.stringify(record))
         assert.equal(ctx.store.record, null)
@@ -835,7 +890,7 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
         if (result.status === 'networkError') assert.equal(result.retryable, c.retryable, c.name)
         assert.equal(ctx.store.record, null, c.name)
         await new Promise((r) => setImmediate(r))
-        assert.equal([...ctx.gotrue.sessions.values()].every((s) => s.revoked), true, `${c.name}: rotated session revoked`)
+        assert.equal(ctx.gotrue.count('/auth/v1/logout'), 0, `${c.name}: uncertain refresh bearer was not revoked`)
       }
     })
 
@@ -881,7 +936,7 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
       const gate = deferred<void>()
       ctx.gotrue.override('/auth/v1/token', async (req) => {
         await gate.promise
-        return (ctx.gotrue as unknown as { handle(r: RecordedRequest): Response }).handle(req)
+        return ctx.gotrue.handle(req)
       })
       const controller = new AbortController()
       const pending = ctx.provider.recoverSession({ signal: controller.signal })
@@ -891,6 +946,338 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
       await new Promise((r) => setTimeout(r, 5))
       const restored = await ctx.provider.restoreSession()
       assert.equal(restored.status, 'authenticated', 'the rotated refresh token was not stranded')
+    })
+  })
+
+  describe('Frosted Glass shared store fencing', () => {
+    test('OTP abort during the final store read discards the abandoned installation', async () => {
+      const ctx = setup()
+      const challengeId = await challengeFor(ctx.provider)
+      const gate = deferFinalLoadAfterInstall(ctx.store)
+      const abort = new AbortController()
+      const pending = ctx.provider.verifyEmailOtp({ challengeId, code: GOOD_CODE }, { signal: abort.signal })
+      await gate.started
+      assert.notEqual(ctx.store.record, null)
+      abort.abort()
+      gate.release()
+      assert.equal((await pending).status, 'aborted')
+      assert.equal((await ctx.provider.restoreSession()).status, 'guest')
+      assert.equal(ctx.gotrue.count('/auth/v1/logout'), 1)
+    })
+
+    test('a newer OTP request during the final store read supersedes the older sign-in', async () => {
+      const ctx = setup()
+      const challengeId = await challengeFor(ctx.provider)
+      const gate = deferFinalLoadAfterInstall(ctx.store)
+      const pending = ctx.provider.verifyEmailOtp({ challengeId, code: GOOD_CODE })
+      await gate.started
+      const newerChallenge = await challengeFor(ctx.provider, EMAIL_B)
+      gate.release()
+      assert.equal((await pending).status, 'cancelled')
+      assert.equal((await ctx.provider.restoreSession()).status, 'guest')
+      assert.equal(ctx.gotrue.count('/auth/v1/logout'), 1)
+      const newer = await ctx.provider.verifyEmailOtp({ challengeId: newerChallenge, code: GOOD_CODE })
+      assert.equal(newer.status === 'authenticated' && newer.session.accountId === ACCT_B, true)
+    })
+
+    test('OTP cleanup after a delayed final read preserves a replacement or rotation', async () => {
+      for (const winningUpdate of ['install', 'rotate'] as const) {
+        const ctx = setup()
+        const other = setup({ tokenStore: ctx.store, fetch: ctx.gotrue.fetch, now: () => ctx.gotrue.nowMs })
+        const challengeId = await challengeFor(ctx.provider)
+        const gate = deferFinalLoadAfterInstall(ctx.store)
+        const abort = new AbortController()
+        const pending = ctx.provider.verifyEmailOtp({ challengeId, code: GOOD_CODE }, { signal: abort.signal })
+        await gate.started
+
+        const clearStarted = deferred<void>()
+        const releaseClear = deferred<void>()
+        deferUpdate(ctx.store, 'clear', clearStarted, releaseClear)
+        abort.abort()
+        gate.release()
+        assert.equal(await Promise.race([
+          clearStarted.promise.then(() => 'cleanup'),
+          pending.then(() => 'sign-in settled'),
+        ]), 'cleanup')
+
+        try {
+          const winner = winningUpdate === 'install'
+            ? await signedIn(other, EMAIL_B)
+            : await other.provider.recoverSession().then(outcome => {
+              if (outcome.status !== 'authenticated') throw new Error('expected winning rotation')
+              return outcome.session
+            })
+          releaseClear.resolve()
+          assert.equal((await pending).status, 'aborted')
+          const restored = await other.provider.restoreSession()
+          assert.equal(restored.status === 'authenticated' && restored.session.token === winner.token, true)
+          assert.equal(ctx.gotrue.count('/auth/v1/logout'), 0)
+        } finally {
+          releaseClear.resolve()
+        }
+      }
+    })
+
+    test('store revisions fence clears and installs even when the exact same tokens return', async () => {
+      const ctx = setup()
+      await signedIn(ctx)
+      const initial = await ctx.store.load()
+      const tokens = initial.record as StoredAuthTokens
+      const rotated = await ctx.store.compareAndSet(initial.revision, { kind: 'rotate', tokens })
+      assert.ok(rotated)
+      assert.equal(rotated.owner, initial.owner)
+      const cleared = await ctx.store.compareAndSet(rotated.revision, { kind: 'clear' })
+      assert.ok(cleared)
+      assert.equal(cleared.owner, null)
+      const reinstalled = await ctx.store.compareAndSet(cleared.revision, { kind: 'install', tokens })
+      assert.ok(reinstalled)
+      assert.notEqual(reinstalled.owner, initial.owner)
+      assert.equal(await ctx.store.compareAndSet(initial.revision, { kind: 'clear' }), null)
+      assert.equal(await ctx.store.compareAndSet(cleared.revision, { kind: 'install', tokens }), null)
+      assert.equal((await ctx.store.load()).revision, reinstalled.revision)
+    })
+
+    test('a successful old refresh cannot replace a newly signed-in account', async () => {
+      const ctx = setup()
+      const other = setup({ tokenStore: ctx.store, fetch: ctx.gotrue.fetch, now: () => ctx.gotrue.nowMs })
+      await signedIn(ctx)
+      const started = deferred<void>()
+      const release = deferred<void>()
+      ctx.gotrue.override('/auth/v1/token', async (req) => {
+        const rotated = ctx.gotrue.handle(req)
+        assert.equal(rotated.status, 200)
+        started.resolve()
+        await release.promise
+        return rotated
+      })
+      const stale = ctx.provider.recoverSession()
+      await started.promise
+      const winner = await signedIn(other, EMAIL_B)
+      release.resolve()
+      assert.equal((await stale).status, 'guest')
+      assert.equal((ctx.store.record as StoredAuthTokens).accessToken, winner.token)
+    })
+
+    test('a terminal old refresh cannot clear a newly signed-in account', async () => {
+      const ctx = setup()
+      const other = setup({ tokenStore: ctx.store, fetch: ctx.gotrue.fetch, now: () => ctx.gotrue.nowMs })
+      await signedIn(ctx)
+      const started = deferred<void>()
+      const release = deferred<void>()
+      ctx.gotrue.override('/auth/v1/token', async () => {
+        started.resolve()
+        await release.promise
+        return json(400, { error_code: 'refresh_token_not_found' })
+      })
+      const stale = ctx.provider.recoverSession()
+      await started.promise
+      const winner = await signedIn(other, EMAIL_B)
+      release.resolve()
+      assert.equal((await stale).status, 'guest')
+      assert.equal((ctx.store.record as StoredAuthTokens).accessToken, winner.token)
+    })
+
+    test('late write after sign-out cannot overwrite a fresh sign-in on the same provider', async () => {
+      const ctx = setup()
+      await signedIn(ctx)
+      const started = deferred<void>()
+      const release = deferred<void>()
+      deferUpdate(ctx.store, 'rotate', started, release)
+      const stale = ctx.provider.recoverSession()
+      await started.promise
+      assert.equal((await ctx.provider.signOut()).status, 'signedOut')
+      const winner = await signedIn(ctx, EMAIL_B)
+      release.resolve()
+      assert.equal((await stale).status, 'guest')
+      assert.equal((ctx.store.record as StoredAuthTokens | null)?.accessToken, winner.token)
+    })
+
+    test('a rotation acknowledged after sign-out cannot promote or clean up a fresh sign-in', async () => {
+      const ctx = setup()
+      await signedIn(ctx)
+      const committed = deferred<void>()
+      const release = deferred<void>()
+      const commit = ctx.store.compareAndSet.bind(ctx.store)
+      ctx.store.compareAndSet = async (revision, update) => {
+        const updated = await commit(revision, update)
+        if (update.kind === 'rotate') {
+          committed.resolve()
+          await release.promise
+        }
+        return updated
+      }
+      const stale = ctx.provider.recoverSession()
+      await committed.promise
+      assert.equal((await ctx.provider.signOut()).status, 'signedOut')
+      const winner = await signedIn(ctx, EMAIL_B)
+      release.resolve()
+      assert.equal((await stale).status, 'guest')
+      const restored = await ctx.provider.restoreSession()
+      assert.equal(restored.status === 'authenticated' && restored.session.token === winner.token, true)
+      assert.equal(ctx.gotrue.count('/auth/v1/logout'), 1)
+      assert.equal(ctx.gotrue.sessions.get(winner.token!)?.revoked, false)
+    })
+
+    test('delayed terminal cleanup cannot erase a fresh sign-in on the same provider', async () => {
+      const ctx = setup()
+      await signedIn(ctx)
+      const started = deferred<void>()
+      const release = deferred<void>()
+      deferUpdate(ctx.store, 'clear', started, release)
+      ctx.gotrue.override('/auth/v1/token', () => json(400, { error_code: 'refresh_token_not_found' }))
+      const stale = ctx.provider.recoverSession()
+      await started.promise
+      const winner = await signedIn(ctx, EMAIL_B)
+      release.resolve()
+      assert.equal((await stale).status, 'guest')
+      assert.equal((ctx.store.record as StoredAuthTokens | null)?.accessToken, winner.token)
+    })
+    test('two providers coordinate refresh and the waiting provider verifies the winning bearer', async () => {
+      for (const wrongIdentity of [false, true]) {
+        const ctx = setup()
+        // Distinct adapters pointing at the same slot share coordination and atomic updates.
+        const other = setup({ tokenStore: {
+          load: () => ctx.store.load(),
+          compareAndSet: (revision, update) => ctx.store.compareAndSet(revision, update),
+          withRefreshLock: (operation) => ctx.store.withRefreshLock(operation),
+        }, fetch: ctx.gotrue.fetch, now: () => ctx.gotrue.nowMs })
+        const initial = await signedIn(ctx)
+        const started = deferred<void>()
+        const release = deferred<void>()
+        ctx.gotrue.override('/auth/v1/token', async (req) => {
+          started.resolve()
+          await release.promise
+          const response = ctx.gotrue.handle(req)
+          ctx.gotrue.override('/auth/v1/user', (verification) => ctx.gotrue.handle(verification))
+          ctx.gotrue.override('/auth/v1/user', (verification) => wrongIdentity
+            ? json(200, { id: ACCT_B, email: EMAIL_B })
+            : ctx.gotrue.handle(verification))
+          return response
+        })
+        const winner = ctx.provider.recoverSession()
+        await started.promise
+        const waiter = other.provider.recoverSession()
+        release.resolve()
+        const [first, second] = await Promise.all([winner, waiter])
+        assert.equal(ctx.gotrue.count('/auth/v1/token'), 1)
+        assert.equal(first.status, 'authenticated')
+        if (first.status !== 'authenticated') throw new Error('expected winning session')
+        assert.notEqual(first.session.token, initial.token)
+        const confirmations = ctx.gotrue.requests.filter((r) => r.path === '/auth/v1/user').slice(1)
+        assert.equal(confirmations.length, 2)
+        assert.ok(confirmations.every((r) => r.headers.authorization === `Bearer ${first.session.token}`))
+        if (wrongIdentity) {
+          assert.equal(second.status === 'unauthorized' && second.reason, 'invalidToken')
+        } else {
+          assert.equal(second.status === 'authenticated' && second.session.token === first.session.token, true)
+        }
+        assert.equal(ctx.gotrue.count('/auth/v1/logout'), 0)
+        assert.equal((await ctx.provider.restoreSession()).status, 'authenticated')
+      }
+    })
+
+    test('a lost rotation response leaves the parent available for a legitimate retry', async () => {
+      const ctx = setup()
+      await signedIn(ctx)
+      const parent = await ctx.store.load()
+      ctx.gotrue.override('/auth/v1/token', (req) => {
+        const issued = ctx.gotrue.handle(req)
+        assert.equal(issued.status, 200)
+        // Model GoTrue returning the active child on a later retry with the direct parent.
+        ctx.gotrue.override('/auth/v1/token', (retry) => {
+          assert.equal(retry.body?.refresh_token, req.body?.refresh_token)
+          return issued
+        })
+        throw new TypeError('synthetic lost response')
+      })
+      const lost = await ctx.provider.recoverSession()
+      assert.equal(lost.status === 'networkError' && lost.retryable, true)
+      assert.equal((await ctx.store.load()).revision, parent.revision)
+      assert.equal((await ctx.provider.recoverSession()).status, 'authenticated')
+      assert.equal((await ctx.store.load()).owner, parent.owner)
+      assert.notEqual((await ctx.store.load()).revision, parent.revision)
+      assert.equal(ctx.gotrue.count('/auth/v1/logout'), 0)
+    })
+
+    test('a transient verification failure cannot hold a rotation over a new sign-in', async () => {
+      const ctx = setup()
+      const other = setup({ tokenStore: ctx.store, fetch: ctx.gotrue.fetch, now: () => ctx.gotrue.nowMs })
+      await signedIn(ctx)
+      const started = deferred<void>()
+      const release = deferred<void>()
+      deferUpdate(ctx.store, 'rotate', started, release)
+      ctx.gotrue.override('/auth/v1/user', () => json(503, {}))
+      const stale = ctx.provider.recoverSession()
+      await started.promise
+      const winner = await signedIn(other)
+      release.resolve()
+      assert.equal((await stale).status, 'guest')
+      const restored = await other.provider.restoreSession()
+      assert.equal(restored.status === 'authenticated' && restored.session.token === winner.token, true)
+      assert.equal(ctx.gotrue.count('/auth/v1/logout'), 0)
+    })
+
+    test('a verified old bearer cannot be promoted across same-account reinstall', async () => {
+      const ctx = setup()
+      const other = setup({ tokenStore: ctx.store, fetch: ctx.gotrue.fetch, now: () => ctx.gotrue.nowMs })
+      await signedIn(ctx)
+      const started = deferred<void>()
+      const release = deferred<void>()
+      ctx.gotrue.override('/auth/v1/user', async (req) => {
+        const previous = ctx.gotrue.handle(req)
+        started.resolve()
+        await release.promise
+        return previous
+      })
+      const stale = ctx.provider.restoreSession()
+      await started.promise
+      const winner = await signedIn(other)
+      release.resolve()
+      assert.equal((await stale).status, 'guest')
+      assert.equal((ctx.store.record as StoredAuthTokens).accessToken, winner.token)
+    })
+
+    test('delayed sign-out clears a rotation of its own session and revokes the current bearer', async () => {
+      const ctx = setup()
+      const other = setup({ tokenStore: ctx.store, fetch: ctx.gotrue.fetch, now: () => ctx.gotrue.nowMs })
+      const previous = await signedIn(ctx)
+      const started = deferred<void>()
+      const release = deferred<void>()
+      deferUpdate(ctx.store, 'clear', started, release)
+      const out = ctx.provider.signOut()
+      await started.promise
+      const rotated = await other.provider.recoverSession()
+      assert.equal(rotated.status, 'authenticated')
+      if (rotated.status !== 'authenticated') throw new Error('expected rotation')
+      release.resolve()
+      assert.equal((await out).status, 'signedOut')
+      assert.equal((await ctx.store.load()).record, null)
+      const logout = ctx.gotrue.requests.find((r) => r.path === '/auth/v1/logout')
+      assert.equal(logout?.headers.authorization, `Bearer ${rotated.session.token}`)
+      assert.equal(ctx.gotrue.sessions.get(previous.token!)?.revoked, true)
+    })
+
+    test('delayed sign-out cannot revoke a fresh installation or another device', async () => {
+      const ctx = setup()
+      const other = setup({ tokenStore: ctx.store, fetch: ctx.gotrue.fetch, now: () => ctx.gotrue.nowMs })
+      const device = setup({ fetch: ctx.gotrue.fetch, now: () => ctx.gotrue.nowMs })
+      await signedIn(ctx)
+      const separate = await signedIn(device)
+      const started = deferred<void>()
+      const release = deferred<void>()
+      deferUpdate(ctx.store, 'clear', started, release)
+      const out = ctx.provider.signOut()
+      await started.promise
+      const winner = await signedIn(other)
+      release.resolve()
+      assert.equal((await out).status, 'signedOut')
+      assert.equal(ctx.gotrue.count('/auth/v1/logout'), 0)
+      assert.equal((ctx.store.record as StoredAuthTokens).accessToken, winner.token)
+      assert.equal((await other.provider.signOut()).status, 'signedOut')
+      assert.equal(ctx.gotrue.count('/auth/v1/logout'), 1)
+      assert.equal(ctx.gotrue.sessions.get(winner.token!)?.revoked, true)
+      assert.equal(ctx.gotrue.sessions.get(separate.token!)?.revoked, false)
+      assert.equal((await device.provider.recoverSession()).status, 'authenticated')
     })
   })
 
@@ -943,11 +1330,14 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
       const ctx = setup()
       const challengeId = await challengeFor(ctx.provider)
       const gate = deferred<void>()
+      const started = deferred<void>()
       ctx.gotrue.override('/auth/v1/verify', async (req) => {
+        started.resolve()
         await gate.promise
-        return (ctx.gotrue as unknown as { handle(r: RecordedRequest): Response }).handle(req)
+        return ctx.gotrue.handle(req)
       })
       const pending = ctx.provider.verifyEmailOtp({ challengeId, code: GOOD_CODE })
+      await started.promise
       await ctx.provider.signOut()
       gate.resolve()
       const result = await pending
@@ -963,7 +1353,7 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
       const gate = deferred<void>()
       ctx.gotrue.override('/auth/v1/user', async (req) => {
         await gate.promise
-        return (ctx.gotrue as unknown as { handle(r: RecordedRequest): Response }).handle(req)
+        return ctx.gotrue.handle(req)
       })
       const pending = ctx.provider.verifyEmailOtp({ challengeId, code: GOOD_CODE })
       await new Promise((r) => setImmediate(r))
@@ -980,7 +1370,7 @@ describe('R13-2B Supabase GoTrue email-OTP AuthProvider', () => {
       const gate = deferred<void>()
       ctx.gotrue.override('/auth/v1/token', async (req) => {
         await gate.promise
-        return (ctx.gotrue as unknown as { handle(r: RecordedRequest): Response }).handle(req)
+        return ctx.gotrue.handle(req)
       })
       const pending = ctx.provider.recoverSession()
       await new Promise((r) => setImmediate(r))
