@@ -4,6 +4,7 @@ import {
   buildReaderProfileStorageValue,
   currentThematicAwardId,
   currentThematicEarnedCard,
+  currentMonthMultiScreenSlug,
   documentId,
   monthId,
   monthIntroKey,
@@ -11,10 +12,11 @@ import {
   participationKey,
   readerProfileKey,
   RESTRICTED_MANUSCRIPT_SENTINEL,
+  teachingSlug,
+  todayDocumentId,
   todaySlug,
 } from '../readerShell/fixtures/m1aGatewayFixtures.ts'
 import { SyntheticGateway, unauthorizedSlug } from '../readerShell/g09-connected/g09Gateway.ts'
-import { nativeBackHarnessSeam } from './shellSeam.ts'
 
 let server: ViteDevServer
 let url: string
@@ -28,7 +30,15 @@ const position = (page: Page) => page.getByRole('progressbar', { name: 'Challeng
 test.beforeAll(async () => {
   server = await createServer({
     cacheDir: 'node_modules/.vite/r06-native-back-test',
-    plugins: [nativeBackHarnessSeam()],
+    plugins: [{
+      name: 'r06-native-back-test-entry',
+      configureServer(vite) {
+        vite.middlewares.use((request, _response, next) => {
+          if (request.url === '/') request.url = '/tests/nativeBack/index.html'
+          next()
+        })
+      },
+    }],
     define: {
       'import.meta.env.VITE_RELEASE_GATEWAY_ORIGIN': JSON.stringify(''),
       'import.meta.env.VITE_GATEWAY_ORIGIN': JSON.stringify(''),
@@ -284,3 +294,212 @@ test('same-turn ingress recovery wins before a queued Back can traverse', async 
   await expect(heading(page, 'Challenge unavailable')).toBeVisible()
   expect(await traversals(page)).toBe(0)
 })
+
+test('newer invalid ingress survives the actual POP from an already-issued Back', async ({ page }) => {
+  await open(page)
+  await selectTab(page, 'Library')
+  const libraryUrl = page.url()
+  await button(page, 'Browse All Months').click()
+  await expect(heading(page, 'Historical Library')).toBeVisible()
+
+  await page.evaluate(() => { window.amberBack!.deferBack = true })
+  await press(page)
+  await page.waitForFunction(() => Boolean(window.amberBack?.releaseBack))
+  await page.evaluate(() => window.amberBack!.emitUrl!('invalid warm URL'))
+  await expect(heading(page, 'Challenge unavailable')).toBeVisible()
+  const recoveryUrl = page.url()
+
+  const poppedUrl = await page.evaluate(() => new Promise<string>(resolve => {
+    window.addEventListener('popstate', () => resolve(location.href), { once: true })
+    window.amberBack!.releaseBack!()
+  }))
+  expect(poppedUrl).toBe(libraryUrl)
+  await expect(page).toHaveURL(recoveryUrl)
+  await expect(heading(page, 'Challenge unavailable')).toBeVisible()
+
+  await page.goBack()
+  await expect(page).toHaveURL(libraryUrl)
+  await expect(button(page, 'Browse All Months')).toBeFocused()
+  await page.goForward()
+  await expect(page).toHaveURL(recoveryUrl)
+  await expect(heading(page, 'Challenge unavailable')).toBeVisible()
+  await page.reload()
+  await expect(heading(page, 'Challenge unavailable')).toBeVisible()
+})
+
+for (const returnAction of ['Exit', 'Finish'] as const) {
+  test(`authorized ingress keeps its external return during stale Back repair and ${returnAction}`, async ({ page }) => {
+    await open(page)
+    await selectTab(page, 'Library')
+    const libraryUrl = page.url()
+    const browse = button(page, 'Browse All Months')
+    await browse.click()
+    await expect(heading(page, 'Historical Library')).toBeVisible()
+    const browseUrl = page.url()
+    const opener = button(page, /Open October 2026/)
+    await opener.focus()
+
+    await page.evaluate(() => {
+      window.amberBack!.deferBack = true
+      window.amberBack!.deferRepair = true
+    })
+    await press(page)
+    await page.waitForFunction(() => Boolean(window.amberBack?.releaseBack))
+    const raw = `${link(todaySlug)}?origin=month&yearMonth=${monthId}`
+    await page.evaluate(url => {
+      window.amberBack!.emitUrl!(url)
+      window.amberBack!.emitUrl!(url)
+    }, raw)
+    await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 1 of 2')
+    await expect(page).toHaveURL(new RegExp(`#/challenge/${todaySlug}$`))
+    await button(page, 'Next').click()
+    await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 2 of 2')
+    await press(page, 2)
+    expect(await traversals(page)).toBe(1)
+
+    if (returnAction === 'Exit') {
+      await button(page, 'Exit').click()
+      await expect(heading(page, 'Today')).toBeVisible()
+    }
+    await page.evaluate(() => window.amberBack!.releaseBack!())
+    await page.waitForFunction(() => Boolean(window.amberBack?.releaseRepair))
+    await expect(page).toHaveURL(browseUrl)
+    await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate', { state: history.state })))
+    if (returnAction === 'Finish') {
+      await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 2 of 2')
+      await button(page, 'Finish').click()
+      await expect.poll(() => page.evaluate(key => Object.keys(
+        JSON.parse(localStorage.getItem(key) ?? 'null')?.data?.earnedAwards ?? {},
+      ), participationKey)).toEqual([currentThematicAwardId])
+    }
+    await page.evaluate(() => window.amberBack!.releaseRepair!())
+    await expect(page).toHaveURL(/#\/$/)
+    await expect(heading(page, 'Today')).toBeVisible()
+    const participation = () => page.evaluate(key => localStorage.getItem(key), participationKey)
+    const challengeId = `cms:${todayDocumentId}`
+    if (returnAction === 'Exit') {
+      await expect.poll(async () => JSON.parse((await participation()) ?? 'null')?.data).toMatchObject({
+        completedChallenges: {},
+        inProgressChallenges: { [challengeId]: { screenId: 'nov-step-2' } },
+      })
+    } else {
+      const { completedChallenges, inProgressChallenges } = JSON.parse((await participation())!).data
+      expect(Object.keys(completedChallenges)).toEqual([challengeId])
+      expect(inProgressChallenges[challengeId]).toBeUndefined()
+    }
+    const savedParticipation = await participation()
+
+    await page.goBack()
+    await expect(page).toHaveURL(browseUrl)
+    await expect(opener).toBeFocused()
+    await page.goBack()
+    await expect(page).toHaveURL(libraryUrl)
+    await expect(browse).toBeFocused()
+    await page.goForward()
+    await expect(page).toHaveURL(browseUrl)
+    await page.goForward()
+    await expect(page).toHaveURL(/#\/$/)
+    await expect(heading(page, 'Today')).toBeVisible()
+    await page.reload()
+    await expect(heading(page, 'Today')).toBeVisible()
+    expect(await participation()).toEqual(savedParticipation)
+  })
+}
+
+for (const newerIngress of ['pending Challenge', 'verified Challenge', 'invalid URL'] as const) {
+  test(`during Back repair, a queued Challenge is superseded by a newer ${newerIngress}`, async ({ page }) => {
+    // The initial authorized link loads the mapper before these requests. Let
+    // the browser drain the authorization microtasks after each JSON body.
+    await page.addInitScript(() => {
+      const readJson = Response.prototype.json
+      Response.prototype.json = async function () {
+        const result = await readJson.call(this)
+        const path = new URL(this.url, location.href).pathname
+        if (path.startsWith('/api/challenges/')) {
+          setTimeout(() => document.dispatchEvent(new Event(`test:read:${path}`)), 0)
+        }
+        return result
+      }
+    })
+    const requestStarted = Promise.withResolvers<void>()
+    const releaseRequest = Promise.withResolvers<void>()
+    if (newerIngress === 'pending Challenge') {
+      await page.route(`**/api/challenges/${currentMonthMultiScreenSlug}`, async route => {
+        requestStarted.resolve()
+        await releaseRequest.promise
+        await route.fallback()
+      })
+    }
+    const emit = (raw: string) => page.evaluate(value => window.amberBack!.emitUrl!(value), raw)
+    const verify = (slug: string) => page.evaluate(({ slug, raw }) => new Promise<void>(resolve => {
+      document.addEventListener(`test:read:/api/challenges/${slug}`, () => resolve(), { once: true })
+      window.amberBack!.emitUrl!(raw)
+    }), { slug, raw: link(slug) })
+    const release = () => page.evaluate(() => window.amberBack!.releaseRepair!())
+    const historyLength = () => page.evaluate(() => history.length)
+
+    await open(page)
+    await selectTab(page, 'Library')
+    await button(page, 'Browse All Months').click()
+    await expect(heading(page, 'Historical Library')).toBeVisible()
+    const browseUrl = page.url()
+    await page.evaluate(() => {
+      window.amberBack!.deferBack = true
+      window.amberBack!.deferRepair = true
+    })
+    await press(page)
+    await page.waitForFunction(() => Boolean(window.amberBack?.releaseBack))
+    await emit(link(teachingSlug))
+    await expect(position(page)).toBeVisible()
+    const initialUrl = page.url()
+    const initialLength = await historyLength()
+    await page.evaluate(() => window.amberBack!.releaseBack!())
+    await page.waitForFunction(() => Boolean(window.amberBack?.releaseRepair))
+    await expect(page).toHaveURL(browseUrl)
+
+    try {
+      await verify(todaySlug)
+      // A duplicate must leave the accepted request's ownership intact.
+      await emit(link(todaySlug))
+      await expect(page).toHaveURL(browseUrl)
+
+      if (newerIngress === 'pending Challenge') {
+        await emit(link(currentMonthMultiScreenSlug))
+        await requestStarted.promise
+        await emit(link(currentMonthMultiScreenSlug))
+        await release()
+        await expect(page).toHaveURL(initialUrl)
+        expect(await historyLength()).toBe(initialLength)
+        releaseRequest.resolve()
+      } else if (newerIngress === 'verified Challenge') {
+        await verify(currentMonthMultiScreenSlug)
+        await emit(link(currentMonthMultiScreenSlug))
+        await release()
+      } else {
+        await emit('invalid warm URL')
+        await emit('invalid warm URL')
+        await release()
+      }
+
+      if (newerIngress === 'invalid URL') {
+        await expect(heading(page, 'Challenge unavailable')).toBeVisible()
+        expect(await historyLength()).toBe(initialLength)
+        await page.goBack()
+        await expect(page).toHaveURL(browseUrl)
+        await page.goForward()
+        await expect(heading(page, 'Challenge unavailable')).toBeVisible()
+      } else {
+        await expect(page).toHaveURL(new RegExp(`#/challenge/${currentMonthMultiScreenSlug}$`))
+        await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 1 of 3')
+        expect(await historyLength()).toBe(initialLength + 1)
+        await page.goBack()
+        await expect(page).toHaveURL(initialUrl)
+        await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 1 of 2')
+        await page.goForward()
+        await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 1 of 3')
+      }
+    } finally {
+      releaseRequest.resolve()
+    }
+  })
+}

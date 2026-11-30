@@ -35,25 +35,29 @@ npx playwright test --config tests/nativeBack/playwright.local.config.ts
 ```
 
 The browser suite renders `R06ReaderShell` with its actual navigation hook,
-routes, restoration, and reader state. Its local Vite server observes the
-hook's live busy and revision refs and uses its existing dispatch. The
-injected harness clicks explicit enabled Close/Exit controls for host-owned
-surfaces. This is test-only composition. The applied hook observer checks
-its insertion point and fails if the hook's return shape changes. The App
-listener and gateway data are simulated.
+routes, restoration, and reader state. Its test host connects the Back
+adapter through `connectBackNavigation`, which supplies the live frame,
+browser receipt and guarded nested dispatch. The harness clicks explicit
+enabled Close/Exit controls for host-owned surfaces. The App listener and
+gateway data are simulated.
 
-A production integration needs a supported seam for the live revision,
-busy state, navigation dispatch and active surface actions. In particular,
-the shared R06 hook owns coordination when a new ingress outcome commits
-after a Back traversal was dispatched but before its POP arrives. To
-reproduce in the harness, open Library → Browse All Months, set
+On the Harbor Irisgate base `60c0745`, the harness reproduced a stale
+browser POP displacing a newer recovery screen. Open Library → Browse All
+Months, set
 `window.amberBack.deferBack = true`, and call
 `window.amberBack.emitBack({ canGoBack: true })`. Once `releaseBack` is set,
 call `window.amberBack.emitUrl('invalid warm URL')` and wait for Challenge
-unavailable. Calling `window.amberBack.releaseBack()` then restores the older
-Library entry and replaces the recovery view. The diagnostic exercised a real
-browser POP with controlled scheduling. Dev owns coordination before any
-production hookup.
+unavailable. Calling `window.amberBack.releaseBack()` let the older Library
+entry replace the recovery view.
+
+The regression cases release the same real browser POP after invalid and
+authorized ingress. The shell keeps the newer frame and returns the browser
+to its winning entry using the managed receipts. A replacement retains the
+receipt and a push extends the chain, so ordinary Back and Forward can
+still revisit the original entries. Exit and Finish remain tied to the
+current authorized Challenge and its existing participation action. The
+test host can also hold the compensating traversal to exercise duplicate
+events and interactions while that traversal is pending.
 
 No production Back subscription is installed. With
 `disableBackButtonHandler: true` the

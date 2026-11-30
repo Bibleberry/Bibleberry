@@ -130,6 +130,8 @@ export interface R06ExternalIngressBridge {
     readonly verifiedProvider?: ChallengeDetailProvider
   } | null>
   stop(): void
+  /** Check a deferred external outcome against the controller at commit time. */
+  isCurrentOutcome(outcome: DeepLinkIngressOutcome): boolean
   handleExternalUrl(rawUrl: unknown): Promise<{
     readonly outcome: DeepLinkIngressOutcome
     readonly verifiedProvider?: ChallengeDetailProvider
@@ -269,6 +271,12 @@ export function createR06ExternalIngressBridge(
       stopped = true
       externalController.stop()
       sameOriginController.stop()
+    },
+    isCurrentOutcome(outcome) {
+      const { phase, lastOutcome } = externalController.getState()
+      // A new request enters processing before authorization, while a
+      // synchronous rejection replaces the outcome. Duplicates change neither.
+      return !stopped && phase !== 'processing' && lastOutcome === outcome
     },
     async handleExternalUrl(rawUrl: unknown) {
       directCallDepth += 1

@@ -9,7 +9,7 @@ import type { ReaderProfileStore } from '../readerProfile/store.ts'
 import { ReaderNavigation } from './chrome/ReaderNavigation.tsx'
 import { ReaderScreens } from './chrome/ReaderScreens.tsx'
 import { captureScreenRestoration, restoreScreen } from './chrome/screenRestoration.ts'
-import { useReaderNavigation } from './chrome/useReaderNavigation.ts'
+import { useReaderNavigation, type ReaderBackNavigation } from './chrome/useReaderNavigation.ts'
 import type { GuidedTutorialRenderer } from './entry/index.ts'
 import { activeRestoration, globalNavigation, type RouteRestoration } from './navigation/index.ts'
 import { readerRouteOptions } from './navigation/routeTable.ts'
@@ -26,6 +26,8 @@ export interface R06ReaderShellProps {
   readonly externalIngressSource?: ExternalDeepLinkSourceAdapter
   readonly externalIngressPolicy?: ExternalLinkIngressPolicy
   readonly lifecycleEvents?: AppLifecycleEventSource
+  /** Internal host seam. The caller owns any platform event subscription. */
+  readonly connectBackNavigation?: (navigation: ReaderBackNavigation) => () => void
 }
 
 export default function R06ReaderShell({
@@ -34,6 +36,7 @@ export default function R06ReaderShell({
   externalIngressSource,
   externalIngressPolicy,
   lifecycleEvents,
+  connectBackNavigation,
 }: R06ReaderShellProps = {}) {
   const guidedTutorialRenderer =
     renderGuidedTutorial === undefined ? defaultGuidedTutorial : renderGuidedTutorial
@@ -75,6 +78,7 @@ export default function R06ReaderShell({
     externalIngressSource,
     externalIngressPolicy,
     lifecycleEvents,
+    connectBackNavigation,
   })
   const { state } = navigation
 
