@@ -4534,6 +4534,9 @@ export async function handlePullRequestClosed(
 /**
  * Handles `pull_request_target: synchronize` events (treated purely as a wakeup;
  * re-reads live PR, commits, provenance, checks, and reviews from GitHub API).
+ * The workflow's job-level admission prefilter (Patient Quill #448) may skip, before any
+ * runner, a synchronize this function would ignore. Narrowing what this function ignores
+ * requires narrowing that prefilter too; tests/ci/merge-queue-batch.test.ts enforces this.
  */
 export async function handlePullRequestSynchronize(
   client: GitHubBatchClient,
@@ -4569,6 +4572,9 @@ export async function handlePullRequestSynchronize(
  * Handles `workflow_run: completed` wakeups from ordinary PR CI workflows.
  * Never trusts workflow_run payloads or artifacts; treats the event strictly as a
  * wakeup signal and re-reads live PR, main, checks, reviews, and protection from GitHub API.
+ * The workflow's job-level admission prefilter (Patient Quill #448) may skip, before any
+ * runner, a mismatched-SHA completion this function would ignore in `awaiting_checks`.
+ * Narrowing what this function ignores requires narrowing that prefilter too.
  */
 export async function handleChecksCompleted(
   client: GitHubBatchClient,

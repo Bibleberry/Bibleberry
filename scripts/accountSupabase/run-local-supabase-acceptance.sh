@@ -49,6 +49,7 @@ set -euo pipefail
 # Env:    SB1_IMAGE_REGISTRY   optional image registry override (e.g. ghcr.io)
 #         SB2_MUTATION_DEMOS=1 run the mutation demonstrations instead of the acceptance suites
 #         SB3_FRESH_APPLY=1    apply every migration in one CLI run (fresh path; no upgrade phases)
+#         SB1_RUN_EMAIL_OTP=1  also run Sable Harbor's real email-code suite (10-minute expiry)
 #         SB1_KEEP_STACK=1     leave the stack running afterwards
 #         SB1_DISPOSE_PREVIOUS_RUNNER_STACK=1  dispose a stack left by an earlier run of THIS
 #                              runner from THIS checkout (e.g. after SB1_KEEP_STACK=1), only if
@@ -62,6 +63,7 @@ RUN_ID="run-$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}"
 PROJECT_ID="$(sed -nE 's/^project_id = "([^"]+)"/\1/p' "${ROOT_DIR}/supabase/config.toml")"
 PROJECT_LABEL="com.supabase.cli.project=${PROJECT_ID}"
 DB_CONTAINER="supabase_db_${PROJECT_ID}"
+MAIL_CONTAINER="supabase_inbucket_${PROJECT_ID}"
 TX1="20261118000001"
 VERIFY1="20261118000002"
 SB3="20261119000001"
@@ -200,6 +202,18 @@ for v in SB1_PUBLISHABLE_KEY SB1_ANON_KEY SB1_SERVICE_ROLE_KEY SB1_SECRET_KEY SB
   [[ -n "${!v}" ]] || die "could not read $v from 'supabase status'"
 done
 
+if [[ "${SB1_RUN_EMAIL_OTP:-0}" == "1" ]]; then
+  export SB1_MAILPIT_URL="$(get MAILPIT_URL)"
+  [[ "$SB1_MAILPIT_URL" =~ ^http://127\.0\.0\.1:[0-9]+$ ]] || die "Mailpit URL is not loopback"
+  [[ "$(docker port "$MAIL_CONTAINER" 8025/tcp)" == "${SB1_MAILPIT_URL#http://}" ]] \
+    || die "Mailpit URL does not match the project's published inbox"
+  auth_mail_settings="$(docker inspect "supabase_auth_${PROJECT_ID}" --format \
+    '{{range .Config.Env}}{{if or (eq (index (split . "=") 0) "GOTRUE_SMTP_HOST") (eq (index (split . "=") 0) "GOTRUE_MAILER_OTP_EXP") (eq (index (split . "=") 0) "GOTRUE_MAILER_OTP_LENGTH")}}{{println .}}{{end}}{{end}}')"
+  grep -Fxq "GOTRUE_SMTP_HOST=${MAIL_CONTAINER}" <<<"$auth_mail_settings" || die "GoTrue SMTP does not target the disposable Mailpit"
+  grep -Fxq 'GOTRUE_MAILER_OTP_EXP=600' <<<"$auth_mail_settings" || die "GoTrue OTP expiry must be 600 seconds"
+  grep -Fxq 'GOTRUE_MAILER_OTP_LENGTH=6' <<<"$auth_mail_settings" || die "GoTrue OTP length must be six digits"
+fi
+
 admin_sql() { psql "$SB1_ADMIN_DB_URL" -XAtq -v ON_ERROR_STOP=1 "$@"; }
 
 [[ "$(admin_sql -c "select current_user || '/' || (select rolsuper from pg_roles where rolname = current_user)")" == "postgres/false" ]] \
@@ -313,7 +327,7 @@ run_sb3_checks() {
 partial_workdir() { # dir version...
   local dir="$1" v; shift
   mkdir -p "$dir/supabase/migrations"
-  cp "${ROOT_DIR}/supabase/config.toml" "$dir/supabase/"
+  cp -R "${ROOT_DIR}/supabase/config.toml" "${ROOT_DIR}/supabase/templates" "$dir/supabase/"
   for v in "$@"; do cp "${ROOT_DIR}"/supabase/migrations/"$v"_*.sql "$dir/supabase/migrations/"; done
   echo "$dir"
 }
@@ -337,7 +351,7 @@ if [[ "${SB2_MUTATION_DEMOS:-0}" == "1" ]]; then
   mutant() { # name file perl-substitution -> echoes a workdir holding the mutated migration set
     local dir="$MUT_ROOT/$1" target
     mkdir -p "$dir/supabase"
-    cp "${ROOT_DIR}/supabase/config.toml" "$dir/supabase/"
+    cp -R "${ROOT_DIR}/supabase/config.toml" "${ROOT_DIR}/supabase/templates" "$dir/supabase/"
     cp -R "${ROOT_DIR}/supabase/migrations" "$dir/supabase/"
     case "$2" in
       TX1) target="$dir/supabase/migrations/${TX1}_r13_tx1_account_reconciliation_transaction.sql" ;;
@@ -413,7 +427,7 @@ if [[ "${SB2_MUTATION_DEMOS:-0}" == "1" ]]; then
   step "Mutations caught by the CLI runner on R13-VERIFY1 (unmutated R13-TX1 applied alone first)"
   tx1_only="$MUT_ROOT/tx1-only"
   mkdir -p "$tx1_only/supabase/migrations"
-  cp "${ROOT_DIR}/supabase/config.toml" "$tx1_only/supabase/"
+  cp -R "${ROOT_DIR}/supabase/config.toml" "${ROOT_DIR}/supabase/templates" "$tx1_only/supabase/"
   cp "${ROOT_DIR}"/supabase/migrations/{"$R13_3","$TX1"}_*.sql "$tx1_only/supabase/migrations/"
   "$SUPABASE_CLI" --workdir "$tx1_only" migration up --local 2>&1 | redact | grep -E '^Applying|Error' | sed 's/^/    /' || true
   [[ "$(applied_set)" == "$R13_3 $TX1" ]] || die "unmutated R13-TX1 did not apply on its own: $(applied_set)"
@@ -497,7 +511,7 @@ apply_cli() { # label [workdir]; applies everything pending in the (default: che
 run_upgrade_phase() { # pre|post
   local out status
   set +e
-  out="$(cd "$ROOT_DIR" && SB3_PHASE="$1" SB3_STATE_FILE="$SB3_STATE_FILE" node --experimental-strip-types --test \
+  out="$(cd "$ROOT_DIR" && SB3_PHASE="$1" SB3_STATE_FILE="$SB3_STATE_FILE" node --experimental-strip-types --test --test-reporter=tap \
     tests/accountSupabase/sb3UpgradePath.supabase.test.ts 2>&1)"
   status=$?
   set -e
@@ -553,7 +567,7 @@ fi
 SUITE_PASS_EXPECTED=62
 step "Running suites A (GoTrue + PostgREST), B (verifier login + issuance), C (R13-SB2 D1-D4), D (R13-VERIFY2 verifier runtime), E (R13-SB3 service_role), F (cross-client continuity)"
 set +e
-out="$(cd "$ROOT_DIR" && node --experimental-strip-types --test --test-concurrency=1 \
+out="$(cd "$ROOT_DIR" && node --experimental-strip-types --test --test-reporter=tap --test-concurrency=1 \
   tests/accountSupabase/authPostgrestBoundary.supabase.test.ts \
   tests/accountSupabase/verifierRoleIssuance.supabase.test.ts \
   tests/accountSupabase/migrationRemediation.supabase.test.ts \
@@ -575,7 +589,7 @@ echo "$out" | redact | grep -E '^\s*# F[0-9a-z]+ observation:' || true
 step "Cinnamon Bear opt-in transport test (tests/accountSync/supabasePostgrestTransport.local.test.ts) on this stack"
 set +e
 out="$(cd "$ROOT_DIR" && BIBLEBERRY_RUN_LOCAL_SUPABASE_TRANSPORT=1 BIBLEBERRY_LOCAL_SUPABASE_URL="$SB1_API_URL" \
-  BIBLEBERRY_LOCAL_SUPABASE_PUBLISHABLE_KEY="$SB1_PUBLISHABLE_KEY" node --experimental-strip-types --test \
+  BIBLEBERRY_LOCAL_SUPABASE_PUBLISHABLE_KEY="$SB1_PUBLISHABLE_KEY" node --experimental-strip-types --test --test-reporter=tap \
   tests/accountSync/supabasePostgrestTransport.local.test.ts 2>&1)"
 transport_status=$?
 set -e
@@ -583,6 +597,22 @@ echo "$out" | redact | grep -E '^\s*(not )?ok [0-9]+ - |^# (pass|fail|skipped)'
 if [[ $transport_status -ne 0 ]] || ! grep -qx '# pass 1' <<<"$out" || ! grep -qx '# fail 0' <<<"$out" || ! grep -qx '# skipped 0' <<<"$out"; then
   echo "$out" | redact | grep -E 'error:|^\s{8}' | head -40 >&2
   die "the opt-in transport test failed or was skipped"
+fi
+
+if [[ "${SB1_RUN_EMAIL_OTP:-0}" == "1" ]]; then
+  step "Sable Harbor real email OTP (includes waiting for the 600-second GoTrue expiry)"
+  # The suite throws fixed diagnostics only. Never print mail bodies or request/response details.
+  if ! (cd "$ROOT_DIR" && node --experimental-strip-types --test --test-reporter=tap \
+    tests/accountSupabase/emailOtp.supabase.test.ts 2>&1) | awk '
+      /^(# (pass|fail|skipped) |[[:space:]]*(not )?ok [0-9]+ - )/ ||
+      /^[[:space:]]+error: \047OTP acceptance: [a-zA-Z0-9 \/_-]+\047$/ { print; fflush() }
+      $0 == "# pass 3" { passed = 1 }
+      $0 == "# fail 0" { no_failures = 1 }
+      $0 == "# skipped 0" { no_skips = 1 }
+      END { exit !(passed && no_failures && no_skips) }
+    '; then
+    die "the real email OTP suite failed or was skipped"
+  fi
 fi
 
 echo
