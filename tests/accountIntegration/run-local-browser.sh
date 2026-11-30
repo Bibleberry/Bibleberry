@@ -49,4 +49,4 @@ smtp="$(docker inspect "supabase_auth_${project}" --format   '{{range .Config.En
 
 unset TIMBER_READER_ONLY
 export PLAYWRIGHT_NO_COPY_PROMPT=1
-exec ./node_modules/.bin/playwright test --config tests/accountIntegration/playwright.config.ts
+exec ./node_modules/.bin/playwright test --config tests/accountIntegration/playwright.local.config.ts

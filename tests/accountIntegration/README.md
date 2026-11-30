@@ -6,6 +6,8 @@ The transfer mode retains guest participation and Shelf even after a clean commi
 
 The test-only IndexedDB store persists hashed account/revision keys on the dedicated loopback origin. A single read-write transaction checks and adds each claim, so same-origin tabs cannot both win. A separate context, browser profile, or origin has its own backing. A claim can survive reload, and a crash between claim and display can suppress presentation. This is a local test backing. The host's GoTrue session tokens stay in an explicitly in-memory store.
 
+The dedicated Playwright config uses the local suffix because the repository reserves standard `playwright.config.ts` suite configs for hosted workflows.
+
 ## Run against disposable Supabase
 
 Run from the repository root with Node, installed project dependencies, Playwright Chromium, Docker, `psql` and Supabase CLI 3.2.0 on PATH (or set `SUPABASE_CLI` to its path).
@@ -30,7 +32,7 @@ docker network rm bibleberry_sb1_loopback
 ## Browser checks without Supabase
 
 ```sh
-TIMBER_READER_ONLY=1 npx playwright test --config tests/accountIntegration/playwright.config.ts
+TIMBER_READER_ONLY=1 npx playwright test --config tests/accountIntegration/playwright.local.config.ts
 ```
 
 This runs the actual R06 guest Finish and Save Scripture persistence test and the same-origin acknowledgement test. It skips the four tests that require Supabase. This mode has no auth fixture and produces no OTP, transport or account readback evidence.
