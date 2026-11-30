@@ -13,18 +13,23 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
+  min-width: 44px;
   min-height: 44px;
+  max-width: 100%;
   padding: 8px 14px;
   border-radius: 6px;
   font-size: 13px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .scripture-capture__button--compact {
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 12px;
   font-size: 12px;
 }
@@ -75,8 +80,9 @@
 }
 
 .scripture-capture__retry {
-  min-height: 36px;
-  padding: 4px 10px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
   font-size: 12px;
   font-weight: 600;
   border-radius: 4px;
@@ -84,4 +90,10 @@
   background: var(--surface, #ffffff);
   color: var(--danger, #b91c1c);
   cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scripture-capture__button {
+    transition: none;
+  }
 }
