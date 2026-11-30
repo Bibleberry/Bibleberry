@@ -98,3 +98,7 @@ SB1_RUN_EMAIL_OTP=1 ./scripts/accountSupabase/run-local-supabase-acceptance.sh
 ```
 
 The runner checks GoTrue's effective SMTP destination, OTP length and expiry and verifies that the inbox URL matches the published loopback endpoint. It retains the existing migration, RLS, password-grant and cross-client suites and their pass gates. The opt-in suite adds about ten minutes for GoTrue's actual expiry window. It submits delivered codes through the accepted provider and controller, reads the transferred progress through the production PostgREST transport, and checks guest retention, rejected codes and session lifecycle. Captured mail and tokens stay out of test output.
+
+Kong reads the static templates from bind mounts. If a restrictive checkout umask gives them mode `0600`, make the two HTML files readable by the Kong container user before starting the stack. GoTrue falls back to its default link email when the template fetch is denied, and the OTP suite detects that fallback.
+
+On a managed Docker host with an injected HTTP proxy, the GoTrue image's BusyBox `wget` health probe can send its container-local request through the proxy. The acceptance run used `wget -Y off` for that exact `127.0.0.1:9999/health` probe and kept Docker's health gate enabled. It also used the runner's `SB1_IMAGE_REGISTRY=ghcr.io` setting and let GoTrue reach Kong's template endpoint on the private Docker network.
