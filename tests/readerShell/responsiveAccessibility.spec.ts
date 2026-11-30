@@ -94,6 +94,7 @@ async function seedDiscoveries(page: Page) {
 
 test.beforeAll(async () => {
   await mkdir('test-results/issue-355', { recursive: true })
+  await mkdir('test-results/issue-419', { recursive: true })
   server = await startReader()
 })
 test.afterAll(async () => { await server?.close() })
@@ -106,6 +107,55 @@ test.beforeEach(async ({ page }) => {
 })
 
 for (const width of [320, 375]) {
+  test(`R06 navigation keeps its 2×2 large-text layout with a wide local fallback at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 })
+    await mockGateway(page)
+    await page.goto(url)
+
+    const nav = primaryNav(page)
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+    await nav.evaluate(element => {
+      for (const button of element.querySelectorAll('button')) {
+        button.style.setProperty('font-family', 'monospace', 'important')
+      }
+    })
+
+    const layout = await nav.getByRole('button').evaluateAll(buttons => buttons.map(button => {
+      const { top, height, width, left, right } = button.getBoundingClientRect()
+      const text = document.createRange()
+      text.selectNodeContents(button)
+      const bounds = text.getBoundingClientRect()
+      return {
+        label: button.textContent,
+        top,
+        height,
+        width,
+        textLines: text.getClientRects().length,
+        textFits: bounds.left >= left && bounds.right <= right && bounds.top >= top && bounds.bottom <= top + height,
+      }
+    }))
+    const rows = [...new Set(layout.map(button => button.top))]
+    const viewport = page.locator('.r06-viewport')
+    const viewportBounds = (await viewport.boundingBox())!
+    const navBounds = (await nav.boundingBox())!
+
+    console.log(`Quartz Ridge ${width}px wide fallback`, JSON.stringify({
+      rows: rows.length,
+      buttons: layout,
+      readerHeight: viewportBounds.height,
+      navHeight: navBounds.height,
+      documentWidth: await page.evaluate(() => document.documentElement.scrollWidth),
+    }))
+    await page.screenshot({ path: `test-results/issue-419/fallback-${width}px-200-percent.png`, fullPage: true })
+
+    expect(rows).toHaveLength(2)
+    expect(layout.every(button => button.width >= 44 && button.height >= 44 && button.textFits)).toBe(true)
+    expect(viewportBounds.height).toBeGreaterThanOrEqual(640 * 0.75)
+    expect(viewportBounds.y + viewportBounds.height).toBe(navBounds.y)
+    expect(navBounds.y + navBounds.height).toBe(640)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  })
+
   test(`R06 navigation and shared buttons reflow at ${width}px with normal and 200% text`, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 })
     await mockGateway(page)
