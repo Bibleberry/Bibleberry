@@ -46,7 +46,9 @@ jobs:
 
       - name: Evaluate change scope
         id: scope
-        run: node scripts/ci/check-scope.mjs --target reader
+        # reader-core is a superset of the reader browser lanes: it also covers CI policy,
+        # workflow, lint-only and other files these steps read outside the reader tree.
+        run: node scripts/ci/check-scope.mjs --target reader-core
 
       - name: Install dependencies
         if: steps.scope.outputs.should_run == 'true'
@@ -132,7 +134,7 @@ jobs:
       - name: Report skipped reader verification
         if: steps.scope.outputs.should_run != 'true'
         run: |
-          echo "Change-scope skip (irrelevant files; not Draft PR suppression): Reader core verification skipped because no reader source or shared dependencies changed."
+          echo "Change-scope skip (irrelevant files; not Draft PR suppression): Reader core verification skipped because no reader, CI policy, lint or shared inputs changed."
 
   reader-shell-acceptance-1:
     name: Reader R06 shell Playwright acceptance (shard 1/2)
@@ -414,7 +416,8 @@ jobs:
     name: Build reader application
     # Brisk Current (#427): protected check. Fail-closed aggregate of the parallel reader jobs.
     # always() so a failed, cancelled or skipped child fails this check instead of skipping it;
-    # scripts/ci/reader-aggregate.mjs accepts only success, the same commit and an agreed scope.
+    # scripts/ci/reader-aggregate.mjs accepts only success, the same commit and an agreed scope
+    # (reader-core uses the reader-core target; the browser lanes use reader).
     needs:
       - reader-core
       - reader-shell-acceptance-1
@@ -438,10 +441,15 @@ jobs:
         id: scope
         run: node scripts/ci/check-scope.mjs --target reader
 
+      - name: Evaluate reader-core change scope
+        id: core_scope
+        run: node scripts/ci/check-scope.mjs --target reader-core
+
       - name: Verify reader child jobs
         env:
           READER_NEEDS_JSON: ${{ toJSON(needs) }}
           READER_SCOPE_SHOULD_RUN: ${{ steps.scope.outputs.should_run }}
+          READER_CORE_SCOPE_SHOULD_RUN: ${{ steps.core_scope.outputs.should_run }}
         run: |
           set -euo pipefail
           head_sha="$(git rev-parse HEAD)"
@@ -451,7 +459,7 @@ jobs:
       - name: Report skipped reader verification
         if: steps.scope.outputs.should_run != 'true'
         run: |
-          echo "Change-scope skip (irrelevant files; not Draft PR suppression): Reader application tests skipped because no reader source or shared dependencies changed."
+          echo "Change-scope skip (irrelevant files; not Draft PR suppression): Reader browser lanes skipped because no reader source or shared dependencies changed. The step summary states whether reader-core verification executed."
 
   reader-browser-suites:
     name: Reader browser suites (Chromium)

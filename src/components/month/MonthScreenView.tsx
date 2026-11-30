@@ -48,6 +48,7 @@ export type MonthScreenViewProps = {
   onOpenEarnedCard?: (discovery: MonthDiscoveryPresentation) => void
   onCloseEarnedCard?: () => void
   renderEarnedCardScriptureCapture?: EarnedScriptureCardViewerProps['renderScriptureCapture']
+  renderCardShare?: EarnedScriptureCardViewerProps['renderShare']
 }
 
 function SlotStatusIcon({ status }: { status: MonthSlotPresentation['status'] }) {
@@ -95,6 +96,7 @@ export function MonthScreenView({
   onOpenEarnedCard,
   onCloseEarnedCard,
   renderEarnedCardScriptureCapture,
+  renderCardShare,
 }: MonthScreenViewProps) {
   const lastCardTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [jumpDraft, setJumpDraft] = useState<{ monthId: string; value: string }>({
@@ -438,6 +440,7 @@ export function MonthScreenView({
             discoveryTitle={activeEarnedCardDiscovery.title}
             returnFocusRef={lastCardTriggerRef}
             renderScriptureCapture={renderEarnedCardScriptureCapture}
+            renderShare={renderCardShare}
             onClose={onCloseEarnedCard}
           />
         )}

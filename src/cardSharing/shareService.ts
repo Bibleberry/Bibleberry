@@ -86,6 +86,10 @@ export function createBrowserCardSharePlatformAdapter(): CardSharePlatformAdapte
       }
     },
 
+    hasTransientUserActivation() {
+      return typeof navigator !== 'undefined' && navigator.userActivation?.isActive === true
+    },
+
     async webShare(input: WebShareFileInput): Promise<void> {
       if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
         throw new CardShareError('unsupported', 'Web Share is not available in this browser.')
@@ -151,7 +155,14 @@ export function createCardSharingService(
       return evaluateCardShareEligibility(input)
     },
 
-    async shareEarnedCard(input: CardShareInput): Promise<CardShareOutcome> {
+    async shareEarnedCard(input: CardShareInput, isCurrent = () => true): Promise<CardShareOutcome> {
+      const noLongerAvailable = {
+        status: 'failed',
+        code: 'not-earned',
+        message: 'This earned Scripture Card is no longer available to share.',
+      } as const
+      if (!isCurrent()) return noLongerAvailable
+
       const eligibility = evaluateCardShareEligibility(input)
       if (!eligibility.eligible) {
         return {
@@ -172,6 +183,8 @@ export function createCardSharingService(
           message: failure.message,
         }
       }
+
+      if (!isCurrent()) return noLongerAvailable
 
       const payload = buildCardSharePayload(
         eligibility.award,
@@ -217,55 +230,54 @@ export function createCardSharingService(
         }
       }
 
-      if (typeof File !== 'undefined') {
-        const shareFile = new File([payload.blob], payload.fileName, {
-          type: payload.mimeType,
-        })
+      const download = async (): Promise<CardShareOutcome> => {
+        if (!isCurrent()) return noLongerAvailable
+        try {
+          await platform.downloadFile(payload.fileName, payload.blob)
+          return {
+            status: 'downloaded',
+            method: 'download-fallback',
+            payload: payload.summary,
+          }
+        } catch (error) {
+          return { status: 'failed', ...classifyFailure(error, 'unsupported') }
+        }
+      }
 
+      if (typeof File !== 'undefined') {
+        const shareFile = new File([payload.blob], payload.fileName, { type: payload.mimeType })
         if (platform.canShareFiles([shareFile])) {
-          try {
-            await platform.webShare({
-              title: payload.title,
-              text: payload.text,
-              files: [shareFile],
-            })
-            return {
-              status: 'shared',
-              method: 'web-share',
-              payload: payload.summary,
-            }
-          } catch (error) {
-            if (isAbortError(error)) {
-              return {
-                status: 'cancelled',
-                message: 'Sharing was cancelled. No changes were made to your earned cards.',
+          const continueShare = async (): Promise<CardShareOutcome> => {
+            if (!isCurrent()) return noLongerAvailable
+            try {
+              // Invoke Web Share synchronously from the gesture that starts this action.
+              await platform.webShare({
+                title: payload.title,
+                text: payload.text,
+                files: [shareFile],
+              })
+              return { status: 'shared', method: 'web-share', payload: payload.summary }
+            } catch (error) {
+              if (isAbortError(error)) {
+                return {
+                  status: 'cancelled',
+                  message: 'Sharing was cancelled. No changes were made to your earned cards.',
+                }
               }
-            }
-            const failure = classifyFailure(error, 'export-failed')
-            return {
-              status: 'failed',
-              code: failure.code,
-              message: failure.message,
+              return { status: 'failed', ...classifyFailure(error, 'export-failed'), download }
             }
           }
+
+          // Fetch, image decoding and PNG encoding may outlast transient activation.
+          // Keep the prepared file for the reader's next action.
+          if (platform.hasTransientUserActivation?.() === false) {
+            return { status: 'awaiting-activation', continueShare, download }
+          }
+          return continueShare()
         }
       }
 
-      try {
-        await platform.downloadFile(payload.fileName, payload.blob)
-        return {
-          status: 'downloaded',
-          method: 'download-fallback',
-          payload: payload.summary,
-        }
-      } catch (error) {
-        const failure = classifyFailure(error, 'unsupported')
-        return {
-          status: 'failed',
-          code: failure.code,
-          message: failure.message,
-        }
-      }
+      return download()
     },
   }
 }
