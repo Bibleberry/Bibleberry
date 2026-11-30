@@ -8,6 +8,7 @@ import {
   createBrowserNavigation,
   restoreBrowserLocation,
   serializeBrowserNavigation,
+  supersededBackDistance,
   type BrowserAddress,
   type BrowserNavigation,
   type BrowserRestore,
@@ -106,6 +107,28 @@ test('recognizes existing Month, Challenge, collection and News hashes and legac
   const disabled = { ...options, monthScreenEnabled: false, releasedChallengeRouteEnabled: false, newsReaderEnabled: false }
   assert.deepEqual(parseNavigationHash(forged, disabled), { kind: 'invalid', challenge: true })
   assert.deepEqual(parseNavigationHash('#/news', disabled), { kind: 'invalid', challenge: false })
+})
+
+test('stale Back repair follows only the winning history lineage through the issued predecessor', () => {
+  const app = browser()
+  const todayAddress = app.address
+  app.act({ type: 'selectTab', tab: 'library' })
+  const predecessor = app.address
+  app.act({ type: 'push', route: { kind: 'browseMonths' } })
+  const source = app.address
+  const issued = applyNavigationAction(app.navigation, { type: 'pop' }).history
+  assert.equal(issued.type, 'back')
+  const { targetId } = issued
+  app.act({ type: 'enterExternalChallenge', slug: released.slug })
+
+  assert.equal(supersededBackDistance(app.navigation, source, targetId), 1)
+  assert.equal(supersededBackDistance(app.navigation, predecessor, targetId), 2)
+  assert.equal(supersededBackDistance(app.navigation, todayAddress, targetId), undefined)
+  assert.equal(supersededBackDistance(app.navigation, { hash: source.hash }, targetId), undefined)
+  assert.equal(supersededBackDistance(app.navigation, { ...source, hash: predecessor.hash }, targetId), undefined)
+
+  app.act({ type: 'finishChallenge' })
+  assert.equal(supersededBackDistance(app.navigation, predecessor, targetId), 2)
 })
 
 test('Back, Forward and reload restore the visited frame, latest other tabs and route context', () => {

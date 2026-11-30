@@ -55,7 +55,8 @@ export interface BrowserNavigation {
 }
 
 export type NavigationHistoryEffect =
-  | { readonly type: 'none' | 'back' }
+  | { readonly type: 'none' }
+  | { readonly type: 'back'; readonly targetId: number }
   | {
       readonly type: 'push' | 'replace'
       readonly hash: string
@@ -150,9 +151,9 @@ export function applyNavigationAction(navigation: BrowserNavigation, action: Nav
     const previousId = currentEntry(navigation)?.previousId
     const previous = previousId && navigation.entries[previousId]
     const external = navigation.state.focused?.kind === 'challenge' && navigation.state.focused.entry === 'external'
-    if (!external && previous && sameFrame(previous.frame, frameFor(state))) {
+    if (!external && previousId && previous && sameFrame(previous.frame, frameFor(state))) {
       // The following POP restores the entry. The effect itself never records a Finish.
-      return { navigation, history: { type: 'back' } }
+      return { navigation, history: { type: 'back', targetId: previousId } }
     }
     return writeEntry(navigation, state, 'replace')
   }
@@ -178,6 +179,28 @@ function matchEntry(navigation: BrowserNavigation, address: BrowserAddress) {
     }
   }
   return { ...navigation, state, currentId: navId }
+}
+
+/** Find the winning entry from a POP on the branch affected by an issued Back. */
+export function supersededBackDistance(
+  navigation: BrowserNavigation,
+  address: BrowserAddress,
+  targetId: number,
+): number | undefined {
+  const landedId = matchEntry(navigation, address)?.currentId
+  if (landedId == null || landedId < targetId) return
+
+  // A replace keeps the source receipt. A push adds a receipt, so a Back
+  // resolved after the push can land on the source instead of its predecessor.
+  let distance = 0
+  let id = navigation.currentId
+  while (id !== null && id >= landedId) {
+    if (id === landedId) return distance
+    const previousId = navigation.entries[id]?.previousId
+    if (previousId == null || previousId >= id) return
+    id = previousId
+    distance += 1
+  }
 }
 
 /**

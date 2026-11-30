@@ -22,6 +22,7 @@ export {
   replaceFirstUseGuidance,
   restoreBrowserLocation,
   serializeBrowserNavigation,
+  supersededBackDistance,
   type BrowserAddress,
   type BrowserNavigation,
   type BrowserRestore,

@@ -1,9 +1,10 @@
 import type { BackButtonListener } from '@capacitor/app'
-import { StrictMode, useLayoutEffect } from 'react'
+import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createCapacitorBackSource } from '../../src/native/capacitorBackSource.ts'
 import { createCapacitorUrlSource } from '../../src/native/capacitorUrlSource.ts'
 import R06ReaderShell from '../../src/readerShell/R06ReaderShell.tsx'
+import type { ReaderBackNavigation } from '../../src/readerShell/chrome/useReaderNavigation.ts'
 import { connectNativeBackHarness } from './harnessBridge.ts'
 import '../../src/index.css'
 
@@ -19,6 +20,8 @@ declare global {
       registrations?: number
       deferBack?: boolean
       releaseBack?: () => void
+      deferRepair?: boolean
+      releaseRepair?: () => void
       traversals?: number
     }
   }
@@ -28,6 +31,7 @@ const controls = (window.amberBack ??= {})
 controls.traversals = 0
 controls.registrations = 0
 const browserBack = history.back.bind(history)
+const browserGo = history.go.bind(history)
 history.back = () => {
   controls.traversals = (controls.traversals ?? 0) + 1
   if (!controls.deferBack) {
@@ -38,6 +42,17 @@ history.back = () => {
     delete controls.releaseBack
     controls.deferBack = false
     browserBack()
+  }
+}
+history.go = delta => {
+  if (!controls.deferRepair || !delta || delta < 0) {
+    browserGo(delta)
+    return
+  }
+  controls.releaseRepair = () => {
+    delete controls.releaseRepair
+    controls.deferRepair = false
+    browserGo(delta)
   }
 }
 
@@ -73,12 +88,14 @@ const urlSource = createCapacitorUrlSource({
   }),
 })
 
+const connectBackNavigation = (navigation: ReaderBackNavigation) => connectNativeBackHarness(backSource, navigation)
+
 export function Harness() {
-  useLayoutEffect(() => connectNativeBackHarness(backSource), [])
   return (
     <R06ReaderShell
       externalIngressSource={urlSource}
       externalIngressPolicy={{ allowedHttpsHosts: ['reader.example.test'] }}
+      connectBackNavigation={connectBackNavigation}
     />
   )
 }
