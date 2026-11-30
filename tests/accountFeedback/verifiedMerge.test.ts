@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deriveMergeConfirmation, verifyMergeReceipt } from '../../src/accountFeedback/verifiedMerge.ts'
-import { accountA, accountB, makeController, makeGuest } from './fixtures.ts'
+import { accountA, accountB, day, makeController, makeGuest, resumeId } from './fixtures.ts'
 
 async function successfulTransfer(setup = makeController()) {
   const action = await setup.controller.signIn({ method: 'google' })
@@ -85,4 +85,46 @@ test('duplicate reply requires evidence of the original committed reconciliation
     categories: ['completions', 'savedScripture', 'earnedCards', 'resumableReading'],
     shelfConflict: true,
   })
+})
+
+test('omits an award without a Card snapshot and resume superseded by an account completion', async () => {
+  const guest = makeGuest()
+  const guestData = structuredClone(guest.envelope.data) as {
+    earnedAwards: Record<string, { earnedCard?: unknown }>
+  }
+  for (const award of Object.values(guestData.earnedAwards)) delete award.earnedCard
+  const { evidence: previous } = await successfulTransfer()
+  const setup = makeController({
+    guest: { ...guest, envelope: { schemaVersion: 2, data: guestData } },
+    initialEnvelope: {
+      ...previous.committedEnvelope,
+      data: {
+        ...previous.committedEnvelope.data,
+        completedChallenges: {
+          ...previous.committedEnvelope.data.completedChallenges,
+          [resumeId]: { completedOn: day, dateProvenance: 'serverVerified' },
+        },
+      },
+    },
+  })
+  const { verified, evidence } = await successfulTransfer(setup)
+  assert.deepEqual(deriveMergeConfirmation(verified, evidence), {
+    categories: ['completions', 'savedScripture'],
+    shelfConflict: false,
+  })
+})
+
+test('does not treat unverified Shelf displacement as a preserved result', async () => {
+  const { verified, evidence } = await successfulTransfer(makeController({
+    shelf: 'conflict',
+    guest: makeGuest({ withShelf: true }),
+  }))
+  const { committedEnvelope } = evidence
+  assert.equal(deriveMergeConfirmation(verified, {
+    ...evidence,
+    committedEnvelope: {
+      ...committedEnvelope,
+      data: { ...committedEnvelope.data, shelf: { months: [] } },
+    },
+  }), 'partial')
 })

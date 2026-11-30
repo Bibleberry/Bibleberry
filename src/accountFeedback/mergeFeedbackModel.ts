@@ -40,7 +40,7 @@ export function createMergeFeedbackModel({ controller, acknowledgements, getEvid
   let state = idle
   let generation = new AbortController()
   let activeReceipt: MergeReceiptIdentity | undefined
-  let runningRetry: RetryAction | undefined
+  let runningRetry: { readonly action: RetryAction } | undefined
   const listeners = new Set<() => void>()
 
   function publish(next: MergeFeedbackState) {
@@ -82,7 +82,7 @@ export function createMergeFeedbackModel({ controller, acknowledgements, getEvid
       return
     }
     if (session.syncStatus === 'syncing') {
-      publish({ status: 'pending', retry: runningRetry })
+      publish({ status: 'pending', retry: runningRetry?.action })
       return
     }
     if (session.syncStatus === 'syncFailed') {
@@ -94,7 +94,7 @@ export function createMergeFeedbackModel({ controller, acknowledgements, getEvid
       finish({ status: 'error', reason: verified === 'partial' ? 'partial' : 'unverified', retry: 'verify' })
       return
     }
-    publish({ status: 'pending', retry: runningRetry })
+    publish({ status: 'pending', retry: runningRetry?.action })
 
     try {
       const acknowledged = await acknowledgements.isAcknowledged(receipt, signal)
@@ -142,15 +142,22 @@ export function createMergeFeedbackModel({ controller, acknowledgements, getEvid
       if (generation.signal.aborted || state.status !== 'error' || !state.retry || runningRetry) return
       const session = controller.getState()
       if (session.status !== 'authenticated' || session.session.verificationSource !== 'serverVerified') return
-      runningRetry = state.retry
-      if (runningRetry === 'verify') {
+      const attempt = { action: state.retry }
+      runningRetry = attempt
+      if (attempt.action === 'verify') {
         await observe(session, true)
       } else {
         try {
           const idempotencyKey = getRetryKey?.(session.session.accountId)
           if (idempotencyKey?.trim()) await controller.retrySync({ idempotencyKey })
+        } catch {
+          const current = controller.getState()
+          if (runningRetry === attempt && !generation.signal.aborted && current.status === 'authenticated' &&
+              current.session.accountId === session.session.accountId && current.syncStatus === 'syncFailed') {
+            finish({ status: 'error', reason: 'failed', retry: 'sync' })
+          }
         } finally {
-          runningRetry = undefined
+          if (runningRetry === attempt) runningRetry = undefined
         }
       }
     },

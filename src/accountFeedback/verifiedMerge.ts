@@ -12,7 +12,6 @@ import {
   parseAccountId,
   reconcileGuestIntoAccount,
 } from '../accountSync/reconcile.ts'
-
 import { validateEarnedCardSnapshot } from '../participation/awards.ts'
 import { parseLocalCalendarDate } from '../participation/identity.ts'
 
@@ -46,6 +45,11 @@ export interface MergeConfirmation {
   readonly shelfConflict: boolean
 }
 
+function matchingCommitStatus(status: 'committed' | 'alreadyCommittedDuplicate', receiptStatus: CommitAckReceipt['status']) {
+  // Some transports replay the original committed receipt unchanged on a duplicate reply.
+  return receiptStatus === status || (status === 'alreadyCommittedDuplicate' && receiptStatus === 'committed')
+}
+
 export function verifyMergeReceipt(
   accountId: string,
   outcome: CoordinateGuestSyncOutcome,
@@ -54,11 +58,14 @@ export function verifyMergeReceipt(
   if (!parseAccountId(accountId) || outcome.ok !== true ||
       (status !== 'committed' && status !== 'alreadyCommittedDuplicate') ||
       !reconciliation?.ok || !receipt || receipt.ok !== true ||
-      (receipt.status !== status && !(status === 'alreadyCommittedDuplicate' && receipt.status === 'committed')) ||
+      !matchingCommitStatus(status, receipt.status) ||
       reconciliation.mergedAccount.accountId !== accountId || outcome.mode !== reconciliation.mode ||
-      !reconciliation.idempotencyKey?.trim() || !reconciliation.guestPayloadFingerprint.trim() ||
+      (outcome.mode !== 'newAccountTransfer' && outcome.mode !== 'existingAccountMerge') ||
+      typeof reconciliation.idempotencyKey !== 'string' || !reconciliation.idempotencyKey.trim() ||
+      typeof reconciliation.guestPayloadFingerprint !== 'string' || !reconciliation.guestPayloadFingerprint.trim() ||
       !Number.isSafeInteger(receipt.durableRevision) || outcome.committedRevision !== receipt.durableRevision ||
       !Number.isSafeInteger(receipt.unresolvedCount) || receipt.unresolvedCount < 0 ||
+      typeof receipt.unresolvedPersistedOnServer !== 'boolean' ||
       receipt.accountId !== accountId || receipt.idempotencyKey !== reconciliation.idempotencyKey ||
       receipt.committedGuestFingerprint !== reconciliation.guestPayloadFingerprint) {
     return 'unverified'
