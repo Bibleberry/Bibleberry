@@ -1,8 +1,97 @@
 # R06 connected G09 acceptance — Full M1 evidence matrix (Saffron Pavilion, Issue #328)
 
-**Assignment:** Saffron Pavilion, [Issue #328](https://github.com/Bibleberry/Bibleberry/issues/328) (WP-09b in the [R06 audit](../project/r06-production-implementation-audit.md)). The assignment record is on the Issue.
-**Base:** verified `main` `ebb08449323a5a4e679b069729d075851c998ae6`. The exact tested head, commands and hosted CI runs are recorded in the Saffron Pavilion pull request and its evidence comments, because a document cannot name its own commit.
-**Recommendation:** **HOLD.** The reasons and the conditions for PASS are in §7.
+**Assignment:** Saffron Pavilion4, [Issue #328](https://github.com/Bibleberry/Bibleberry/issues/328) (WP-09b in the [R06 audit](../project/r06-production-implementation-audit.md)).
+
+## Saffron Pavilion4 qualification — November 30, 2026
+
+The pinned guest-web candidate is accepted `main` `0cfa1e5d6405314b417c91d6d6c1dddd31b8b680`, the merge of Quartz Ridge3. The evidence below concerns that commit. The original evidence record and its HOLD are retained in §§1–8 for traceability. [Dispatch](https://github.com/Bibleberry/Bibleberry/issues/328#issuecomment-7284190520) · [Quartz Ridge3](https://github.com/Bibleberry/Bibleberry/pull/472)
+
+| Hosted evidence | Result |
+| --- | --- |
+| Canonical guest preflight | Build, manifest verification, dry-run and packaged Worker smoke passed. The manifest SHA-256 was `362437fdfc171f485804ebbacea0fa75b031baaffb9779e3b5ac1a4a7a288d2b`. |
+| Canonical artifact | SHA-256 `c929598622bff0632be3be9406c984f8357e33515a8f945a10d7c661fc56b4bf`. The browser step verified the same digest and served its `dist/`. |
+| Canonical browser suite | 25 passed on the first attempt, with zero skips or retries. The result validator counted 15 G09 (including a separately built flag-off legacy case), four Notebook and six tablet. |
+| Supplemental reader browser acceptance | 83 passed in shard 1 and 75 in shard 2. Shard 1 skipped the six opt-in font profiles. The ordinary shards supply same-commit supporting coverage, including J3 advance previews and J4 G02/G03 cases. |
+| Reader and Gateway checks | Hosted lint, reader build and Gateway verification passed. The Gateway job reported 134 passing tests. Reader Core reported 93 reader-shell tests and passing participation, Shelf and reader-profile suites. |
+
+[Hosted CI](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794) · [Artifact job log](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794/job/141960318071) · [Hosted browser diagnostics](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794/artifacts/15393927317) · [Reader shard 1](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794/job/141960318161) · [Reader shard 2](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794/job/141960318366) · [Gateway](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794/job/141960318076) · [Reader Core](https://github.com/Bibleberry/Bibleberry/actions/runs/46450755794/job/141960318356)
+
+### Post-merge font and responsive replay
+
+The local canonical build independently produced artifact SHA-256 `c929598622bff0632be3be9406c984f8357e33515a8f945a10d7c661fc56b4bf`, matching the hosted artifact. The local manifest SHA-256 was `7ad62e75ca570be69b341f006fe9f52c8addc024bfa19789f3a4e6cef75cc29c`. The verifier checked the commit, local manifest digest and artifact file hashes before the strict suite served the bundle.
+
+All **six strict profiles passed** across 320px and 375px at 100% and 200% text. Seven supplemental dev-server responsive cases also passed. The strict checks used Node 24.22.1, Playwright 1.64.1 and system Chromium 156.0.8078.79 on Linux x64, with all six pinned fixture and license file hashes verified. Chromium reported actual rendered glyphs and font weight probes. [Font fixture and replay procedure](../../tests/readerShell/issue-419/README.md)
+
+| Profile at each width | Rendered navigation glyphs | 100% rows / minimum target height | 200% rows / minimum target height |
+| --- | --- | --- | --- |
+| Intended | Poppins Regular and SemiBold | 4 / 44px | 2 + 2 / 54.39px |
+| Blocked webfonts | Liberation Sans Regular and Bold | 4 / 44px | 2 + 2 / 54.39px |
+| Size-matched monospace | DejaVu Sans Mono Regular and Bold | 4 / 44px | 2 + 2 / 54.39px |
+
+At both widths the 640px viewport retained 583px of reading height at normal text and 505.22px (78.9%) at 200%, above the 75% threshold. Navigation occupied 57px and 134.78px respectively. The tests verified full single-line labels, fixed navigation while the reader scrolls, visible keyboard focus, correct destinations and Today focus/scroll restoration. The intended-font probes independently verified Lora at weights 400/500/600 and Poppins Regular/Medium/SemiBold at those weights. The local report contains geometry, glyph records and viewport and focus screenshots for all six profiles. [Quartz Ridge3 screenshots and before/after record](https://github.com/Bibleberry/Bibleberry/tree/0cfa1e5d6405314b417c91d6d6c1dddd31b8b680/tests/readerShell/issue-419)
+
+### Connected journey results
+
+| Journey | Candidate evidence |
+| --- | --- |
+| J1 · First use | Pass. An empty guest profile completes Introduction and Tutorial, enters Today, exits and reloads a Challenge at the saved position, and explicitly finishes once. The Tutorial produces no award. |
+| J2 · External Challenge | Pass. Cold web hash and path entry reach the authorized Challenge before onboarding. Exit and Finish return to Today. Unreviewed, embargoed, withdrawn and invalid targets fail closed without rendering the held teaching or granting credit. |
+| J3 · Month and preview | Pass. The continuous journey verifies first and later Month entry, Welcome, progress and scroll/focus restoration. The same-commit hosted reader shard exercises pre-release previews at the December/January and February/March boundaries, including the leap-year case. |
+| J4 · Continuity and rollover | Pass. The artifact verifies one Continue, restoration and November-to-December gateway-clock rollover without loss of reading, awards or preferences. Same-commit hosted coverage verifies G02 one-time consumption and G03 protected Shelf, retry and corrupt-data handling. |
+| J5 · Library, Shelf and Foundations | Pass. The artifact exercises Library, empty Shelf, Foundations' bounded available-content state, retaining a Month and setting Active Focus. Supplemental hosted coverage covers historical catalogue and Shelf cases. The owner-deferred Foundations content remains outside this replay. |
+| J6 · Collections, sharing and Saved Scripture | Pass. The artifact verifies one combined Today announcement, earned-only art and Notebook search, gallery/viewer restoration, full-view-only sharing and export/recovery, and R06 Scripture capture with durable independent records and Bible-book browsing. G07 is qualified for the earned-only absence behavior described below. |
+| J7 · More, News, appearance and replay | Pass. The artifact verifies guest prompting and dismissal, the device-local disclosure, News and focus restoration, the supported appearance state and Introduction/Tutorial replay without storage changes. Owner-deferred palette and seasonal content remain outside this replay. |
+| J8 · Accounts | Outside the guest-only qualification. Hosted sign-in and sync belong to later account acceptance. |
+
+The artifact also passed reload/Back/Forward restoration, truthful completion-write failure and retry, idempotent Finish, no duplicate award, keyboard and reduced-motion checks, 44px controls at 320px and 375px with 200% text, 768/1024 tablet composition, and the separate flag-off production-build regression.
+
+### Original findings on the pinned candidate
+
+| Finding | Disposition |
+| --- | --- |
+| F1 · Inaccessible completion recovery | Corrected by [#410](https://github.com/Bibleberry/Bibleberry/pull/410). The positive canonical test verifies the heading, focus transfer and 44px controls; the retry case verifies one truthful durable completion. |
+| F2 · Stale tutorial mock routes | Corrected in the original assignment. The six guided-tutorial cases passed on the same commit in hosted reader acceptance. |
+| F3 · Missing in-shell Card Share | Corrected by [#413](https://github.com/Bibleberry/Bibleberry/pull/413). Canonical export and recovery cases pass, including denial/cancellation, artwork failure and rejection of ineligible export paths. Browser share behavior is exercised through controlled fixtures. |
+| F4 · Missing in-shell Scripture capture and book browser | Corrected by [#404](https://github.com/Bibleberry/Bibleberry/pull/404). The canonical capture/browse case and the independent-records case pass. |
+| F5 · Navigation reflow with actual and fallback fonts | Corrected by [#472](https://github.com/Bibleberry/Bibleberry/pull/472). Independent Review approved the correction on the PR and it merged into this candidate. The strict opt-in replay supplies the post-merge measurement. |
+| F6 · Combined Today announcement timing | Expected behavior, reconfirmed by the continuous canonical test. An award reconciled after the current Today arrival joins the next arrival's combined announcement. |
+
+G07's Foundations & Learning and Special Experiences entries are conditional on an eligible earned Card. The canonical Notebook suite checks that those entries and locked placeholders are absent and rejects unsupported persisted award kinds without requesting their artwork. Positive nonmonthly issuance remains unimplemented under [R06 audit §6.6](../project/r06-production-implementation-audit.md#66-why-g07-collections-can-be-deferred-without-violating-the-spec).
+
+### Technical recommendation
+
+**PASS for the automated Full M1 guest-web qualification** on `0cfa1e5d6405314b417c91d6d6c1dddd31b8b680`. The hosted canonical run and the strict post-merge font replay satisfy the scoped checks. F1 through F5 have passing evidence and F6 matches the accepted behavior. The original technical HOLD is superseded for this candidate. Independent Review owns exact-head disposition of the qualification record. Aaron's hands-on M1a walkthrough and Glass Atlas visual disposition remain owner acceptance items. [Roadmap §6.1](../product/application-development-roadmap.md#61-critical-path-to-a-connected-r06-reader-m1) · [Glass Atlas #265](https://github.com/Bibleberry/Bibleberry/issues/265)
+
+Browser coverage used desktop Chromium emulation, gateway-shaped synthetic responses, offline fonts and controlled browser sharing. Live private staging, hosted accounts and J8, physical devices and native WebViews, OS text scaling, true screen readers and live Google Fonts delivery remain unverified. M2 and release decisions remain separate.
+
+### Local verification commands
+
+The local canonical suite also passed 25/25 on the first attempt with zero skips, and the result validator confirmed the 15/4/6 split. The packaged Worker smoke passed static-header, direct Challenge URL and synthetic 404/503/200 checks. The local Node regression command passed 33 test files, and ESLint passed.
+
+These commands use the pinned checkout, a scratch artifact directory and the verified font files from the fixture procedure above. The local browser runs used `PLAYWRIGHT_BROWSERS_PATH=/workspace/.bibleberry-playwright-system`. A fresh build supplies its own manifest digest.
+
+```sh
+sha=0cfa1e5d6405314b417c91d6d6c1dddd31b8b680
+manifest=7ad62e75ca570be69b341f006fe9f52c8addc024bfa19789f3a4e6cef75cc29c
+node scripts/release/r06-preflight.mjs build "$sha" "$artifact" "$npm_cache"
+node scripts/release/r06-preflight.mjs verify "$sha" "$manifest" "$artifact"
+node scripts/release/r06-verify-staging.mjs smoke "$sha" "$manifest" "$artifact"
+export R06_G09_ARTIFACT_DIR="$artifact/dist"
+PLAYWRIGHT_JSON_OUTPUT_FILE="$canonical_report" \
+  npx --no-install playwright test --config tests/readerShell/playwright.config.ts \
+  '(g09-connected/journeys|notebook-journeys/shell|tablet-composition/shell)\.spec\.ts$' --reporter=list,json
+node tests/readerShell/g09-connected/verifyArtifactResults.mjs "$canonical_report"
+R06_QUARTZ_FONT_FIXTURE="$fixture" R06_QUARTZ_SOURCE_SHA="$sha" \
+  R06_QUARTZ_MANIFEST_SHA256="$manifest" \
+  npx --no-install playwright test --config tests/readerShell/playwright.config.ts \
+  responsiveAccessibility.spec.ts --reporter=list,html,json
+node --experimental-strip-types --test tests/{gateway,participation,shelfPersistence,readerProfile,readerShell}/*.test.ts tests/release/r06-preflight.test.mjs
+npx --no-install eslint .
+```
+
+## Original qualification evidence
+
+The original Saffron Pavilion implementation used `main` `ebb08449323a5a4e679b069729d075851c998ae6`. Its initial HOLD and proposals are historical. See the current qualification above for the disposition of each finding.
 
 ## 1. What this proves and what it does not
 
