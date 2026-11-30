@@ -65,6 +65,9 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
+      # actions: read lets the read-only preflight prove workflow provenance (deleted state,
+      # superseding runs) for historical check evidence (Distant Ember #435). Read-only.
+      actions: read
       contents: read
       pull-requests: read
       issues: read
@@ -97,6 +100,7 @@ jobs:
     environment: copper-turnstile-runtime
     permissions:
       actions: read
+      checks: read # Distant Ember #435: read-only REST check provenance via GITHUB_TOKEN
       contents: read
       pull-requests: read
     steps:
@@ -175,6 +179,7 @@ jobs:
     environment: copper-turnstile-runtime
     permissions:
       actions: read
+      checks: read # Distant Ember #435: read-only REST check provenance via GITHUB_TOKEN
       contents: read
       pull-requests: read
     steps:
@@ -257,6 +262,7 @@ jobs:
     environment: copper-turnstile-runtime
     permissions:
       actions: read
+      checks: read # Distant Ember #435: read-only REST check provenance via GITHUB_TOKEN
       contents: read
       pull-requests: read
     steps:
@@ -334,6 +340,7 @@ jobs:
     environment: copper-turnstile-runtime
     permissions:
       actions: read
+      checks: read # Distant Ember #435: read-only REST check provenance via GITHUB_TOKEN
       contents: read
       pull-requests: read
     steps:
