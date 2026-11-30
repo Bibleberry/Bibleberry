@@ -1,6 +1,7 @@
 import { validateEarnedCardSnapshot } from '../participation/awards.ts'
 import {
   parseCanonicalMonthlyAwardId,
+  parseCanonicalMonthlyDiscoveryId,
   parseLocalCalendarDate,
   parsePublicationYearMonth,
 } from '../participation/identity.ts'
@@ -94,7 +95,14 @@ export function evaluateCardShareEligibility(
   const validYearMonth = parsePublicationYearMonth(award.publicationYearMonth)
   const validEarnedOn = parseLocalCalendarDate(award.earnedOn)
 
-  if (!canonicalAwardId || !validYearMonth || !validEarnedOn) {
+  const discovery = parseCanonicalMonthlyDiscoveryId(award.discoveryId)
+  if (
+    !canonicalAwardId || !validYearMonth || !validEarnedOn
+    || !discovery
+    || discovery.awardId !== canonicalAwardId
+    || discovery.publicationYearMonth !== validYearMonth
+    || discovery.kind !== award.kind
+  ) {
     return {
       eligible: false,
       code: 'not-earned',

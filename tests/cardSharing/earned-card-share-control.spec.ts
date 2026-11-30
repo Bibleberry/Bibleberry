@@ -192,7 +192,7 @@ test.describe('Earned Scripture Card sharing control and canvas export', () => {
 
     expect(download.suggestedFilename()).toBe('card-2026-11-light-path-bibleberry.png')
     await expect(page.getByRole('status')).toContainText(
-      'Downloaded card-2026-11-light-path-bibleberry.png with the original illustration, complete Scripture reference, explanation, and attribution.',
+      'Download requested for card-2026-11-light-path-bibleberry.png with the original illustration, complete Scripture reference, explanation, and attribution.',
     )
     await expect(page.getByRole('button', { name: 'Copy card text' })).toBeVisible()
 

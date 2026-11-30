@@ -23,6 +23,7 @@ export interface EarnedScriptureCardViewerProps {
   readonly renderScriptureCapture?: (
     scripture: EarnedScriptureCardSnapshot['scripture'],
   ) => ReactNode
+  readonly renderShare?: (card: EarnedScriptureCardSnapshot) => ReactNode
   readonly onClose: () => void
 }
 
@@ -48,6 +49,7 @@ export function EarnedScriptureCardViewer({
   discoveryTitle,
   returnFocusRef,
   renderScriptureCapture,
+  renderShare,
   onClose,
 }: EarnedScriptureCardViewerProps) {
   const validatedCard = useMemo(() => resolveValidatedCardSnapshot(card), [card])
@@ -231,6 +233,7 @@ export function EarnedScriptureCardViewer({
         </section>
 
         <footer className="earned-card-viewer__footer">
+          {renderShare?.(validatedCard)}
           <p className="earned-card-viewer__rights">
             <span>Attribution: {validatedCard.attribution}</span>
             <span>Rights: {validatedCard.rightsStatus}</span>

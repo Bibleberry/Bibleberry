@@ -13,6 +13,7 @@ import type { ReaderParticipationStore } from '../../participation/store.ts'
 import type { CanonicalAwardId } from '../../participation/types.ts'
 import { useReaderParticipation } from '../../participation/useReaderParticipation.ts'
 import { isHistoricalPublicationYearMonth, parseValidPublicationYearMonth } from '../../shelf/validation.ts'
+import { CommittedEarnedCardShare } from '../cardSharing/CommittedEarnedCardShare.tsx'
 import { SaveScriptureControl } from '../scriptureCapture/SaveScriptureControl.tsx'
 import { MonthIntroductionView } from './MonthIntroductionView.tsx'
 import { MonthShelfAction } from './MonthShelfAction.tsx'
@@ -594,7 +595,9 @@ function MonthScreen({
     monthState.month.discoveries,
     progressData,
     monthState.month.monthId,
-    participationData,
+    inReaderShell && participationSnapshot.status === 'ready'
+      ? participationSnapshot.committedData
+      : participationData,
   )
   const openAwardId =
     viewerState?.yearMonth === monthState.month.monthId ? viewerState.awardId : null
@@ -643,6 +646,9 @@ function MonthScreen({
       activeEarnedCardDiscovery={activeEarnedCardDiscovery}
       onOpenEarnedCard={handleOpenEarnedCard}
       onCloseEarnedCard={handleCloseEarnedCard}
+      renderCardShare={inReaderShell && openAwardId ? card => (
+        <CommittedEarnedCardShare awardId={openAwardId} card={card} store={store} />
+      ) : undefined}
       renderEarnedCardScriptureCapture={scripture => (
         <SaveScriptureControl
           reference={scripture.reference}
