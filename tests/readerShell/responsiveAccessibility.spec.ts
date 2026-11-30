@@ -232,7 +232,12 @@ for (const width of [320, 375]) {
     await page.keyboard.press('Enter')
     const card = page.getByRole('dialog', { name: fixtures.currentThematicEarnedCard.title })
     await expect(card).toBeVisible()
-    expect(await card.locator('.button--small').evaluate(element => getComputedStyle(element).fontSize)).toBe('24px')
+    const close = card.getByRole('button', { name: 'Close Scripture card', exact: true })
+    const share = card.getByRole('button', { name: `Share ${fixtures.currentThematicEarnedCard.title}`, exact: true })
+    expect(await close.evaluate(element => getComputedStyle(element).fontSize)).toBe('24px')
+    expect(await share.evaluate(element => getComputedStyle(element).fontSize)).toBe('24px')
+    expect(await share.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+    expect(await card.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
     await page.keyboard.press('Escape')
     await expect(thumbnail).toBeFocused()
 
