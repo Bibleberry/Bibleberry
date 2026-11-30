@@ -1,11 +1,12 @@
-import { createServer, type ViteDevServer } from 'vite'
+import { createServer } from 'vite'
 import type { Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { verifyArtifact } from '../../scripts/release/r06-preflight.mjs'
 import { expect, test } from '../smoke/helpers/frameSafeTest.ts'
 import * as fixtures from './fixtures/m1aGatewayFixtures.ts'
-
-let server: ViteDevServer
-let url: string
+import { serveProductionBundle, type ServedBundle } from './g09-connected/productionBundle.ts'
+import { inspectFonts, inspectIntendedWeights, readFontFixtures, routeIntendedFonts } from './issue-419/fontFixtures.ts'
 
 async function startReader() {
   const vite = await createServer({
@@ -23,8 +24,7 @@ async function startReader() {
   await vite.listen()
   const address = vite.httpServer?.address()
   if (!address || typeof address === 'string') throw new Error('Reader test server did not bind a port')
-  url = `http://127.0.0.1:${address.port}/`
-  return vite
+  return { vite, url: `http://127.0.0.1:${address.port}/` }
 }
 
 async function mockGateway(page: Page) {
@@ -75,6 +75,30 @@ function primaryNav(page: Page) {
   return page.getByRole('navigation', { name: 'Primary navigation' })
 }
 
+async function useMonospaceFallback(page: Page) {
+  await primaryNav(page).evaluate(element => {
+    for (const button of element.querySelectorAll('button')) {
+      button.style.setProperty('font-family', 'monospace', 'important')
+    }
+  })
+}
+
+function readTabLayout(page: Page) {
+  return primaryNav(page).getByRole('button').evaluateAll(buttons => buttons.map(button => {
+    const range = document.createRange()
+    range.selectNodeContents(button)
+    const text = range.getBoundingClientRect()
+    const { top, right, bottom, left, width, height } = button.getBoundingClientRect()
+    const { fontSize, fontWeight } = getComputedStyle(button)
+    return {
+      fontSize, fontWeight,
+      textLines: range.getClientRects().length,
+      textFits: text.left >= left && text.right <= right && text.top >= top && text.bottom <= bottom,
+      top, right, bottom, left, width, height,
+    }
+  }))
+}
+
 async function seedDiscoveries(page: Page) {
   await page.addInitScript(({ key, data }: { key: string; data: object }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ schemaVersion: 3, data }))
@@ -92,12 +116,20 @@ async function seedDiscoveries(page: Page) {
   })
 }
 
-test.beforeAll(async () => {
-  await mkdir('test-results/issue-355', { recursive: true })
-  await mkdir('test-results/issue-419', { recursive: true })
-  server = await startReader()
+const devTest = test.extend<object, { readerUrl: string }>({
+  // Playwright requires a destructured fixture argument even without dependencies.
+  // eslint-disable-next-line no-empty-pattern
+  readerUrl: [async ({}, provide) => {
+    await mkdir('test-results/issue-355', { recursive: true })
+    await mkdir('test-results/issue-419', { recursive: true })
+    const { vite, url } = await startReader()
+    try {
+      await provide(url)
+    } finally {
+      await vite.close()
+    }
+  }, { scope: 'worker' }],
 })
-test.afterAll(async () => { await server?.close() })
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-10T12:00:00Z'))
   await page.route('https://**', route => route.abort())
@@ -107,18 +139,14 @@ test.beforeEach(async ({ page }) => {
 })
 
 for (const width of [320, 375]) {
-  test(`R06 navigation keeps its 2×2 large-text layout with a wide local fallback at ${width}px`, async ({ page }) => {
+  devTest(`R06 navigation keeps its 2×2 large-text layout with a wide local fallback at ${width}px`, async ({ page, readerUrl }) => {
     await page.setViewportSize({ width, height: 640 })
     await mockGateway(page)
-    await page.goto(url)
+    await page.goto(readerUrl)
 
     const nav = primaryNav(page)
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
-    await nav.evaluate(element => {
-      for (const button of element.querySelectorAll('button')) {
-        button.style.setProperty('font-family', 'monospace', 'important')
-      }
-    })
+    await useMonospaceFallback(page)
 
     const layout = await nav.getByRole('button').evaluateAll(buttons => buttons.map(button => {
       const { top, height, width, left, right } = button.getBoundingClientRect()
@@ -156,10 +184,10 @@ for (const width of [320, 375]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
   })
 
-  test(`R06 navigation and shared buttons reflow at ${width}px with normal and 200% text`, async ({ page }) => {
+  devTest(`R06 navigation and shared buttons reflow at ${width}px with normal and 200% text`, async ({ page, readerUrl }) => {
     await page.setViewportSize({ width, height: 640 })
     await mockGateway(page)
-    await page.goto(url)
+    await page.goto(readerUrl)
 
     const nav = primaryNav(page)
     const tabs = nav.getByRole('button')
@@ -169,20 +197,7 @@ for (const width of [320, 375]) {
     await expect(primaryAction).toBeVisible()
     expect(await primaryAction.evaluate(element => getComputedStyle(element).fontSize)).toBe('13px')
 
-    const readLayout = () => tabs.evaluateAll(buttons => buttons.map(button => {
-      const range = document.createRange()
-      range.selectNodeContents(button)
-      const text = range.getBoundingClientRect()
-      const { top, right, bottom, left, width, height } = button.getBoundingClientRect()
-      return {
-        fontSize: getComputedStyle(button).fontSize,
-        textLines: range.getClientRects().length,
-        textFits: text.left >= left && text.right <= right && text.top >= top && text.bottom <= bottom,
-        top, right, bottom, left, width, height,
-      }
-    }))
-
-    const defaultLayout = await readLayout()
+    const defaultLayout = await readTabLayout(page)
     expect(defaultLayout.map(button => button.fontSize)).toEqual(Array(4).fill('16px'))
     expect(defaultLayout.map(button => button.textLines)).toEqual([1, 1, 1, 1])
     expect(new Set(defaultLayout.map(button => button.top)).size).toBe(1)
@@ -195,7 +210,7 @@ for (const width of [320, 375]) {
 
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
     expect(await primaryAction.evaluate(element => getComputedStyle(element).fontSize)).toBe('26px')
-    const largeTextLayout = await readLayout()
+    const largeTextLayout = await readTabLayout(page)
     expect(largeTextLayout.map(button => button.fontSize)).toEqual(Array(4).fill('32px'))
     expect(largeTextLayout.map(button => button.textLines)).toEqual([1, 1, 1, 1])
     expect(largeTextLayout.every(button => button.textFits && button.width >= 44 && button.height >= 44)).toBe(true)
@@ -243,11 +258,11 @@ for (const width of [320, 375]) {
     }
   })
 
-  test(`R06 Today discovery actions and gallery stay usable at ${width}px and 200% text`, async ({ page }) => {
+  devTest(`R06 Today discovery actions and gallery stay usable at ${width}px and 200% text`, async ({ page, readerUrl }) => {
     await page.setViewportSize({ width, height: 640 })
     await mockGateway(page)
     await seedDiscoveries(page)
-    await page.goto(url)
+    await page.goto(readerUrl)
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
 
     const notice = page.getByTestId('today-card-announcement')
@@ -297,10 +312,10 @@ for (const width of [320, 375]) {
   })
 }
 
-test('R06 desktop navigation stays in a sidebar beside the reader', async ({ page }) => {
+devTest('R06 desktop navigation stays in a sidebar beside the reader', async ({ page, readerUrl }) => {
   await page.setViewportSize({ width: 1024, height: 640 })
   await mockGateway(page)
-  await page.goto(url)
+  await page.goto(readerUrl)
 
   const nav = primaryNav(page)
   await expect(nav).toHaveCSS('display', 'grid')
@@ -318,5 +333,158 @@ test('R06 desktop navigation stays in a sidebar beside the reader', async ({ pag
   expect(new Set(positions.map(button => button.left)).size).toBe(1)
   for (let index = 1; index < positions.length; index += 1) {
     expect(positions[index].top).toBeGreaterThan(positions[index - 1].bottom)
+  }
+})
+
+test.describe('Quartz Ridge2 canonical artifact', () => {
+  const fixtureDir = process.env.R06_QUARTZ_FONT_FIXTURE
+  const sourceSha = process.env.R06_QUARTZ_SOURCE_SHA
+  const manifestSha = process.env.R06_QUARTZ_MANIFEST_SHA256
+  const artifactDist = process.env.R06_G09_ARTIFACT_DIR
+  test.skip(![fixtureDir, sourceSha, manifestSha].some(value => value !== undefined),
+    'Opt in with a verified artifact and pinned offline fonts. See issue-419/README.md.')
+
+  let bundle: ServedBundle
+  let fonts: Awaited<ReturnType<typeof readFontFixtures>>
+  test.beforeAll(async () => {
+    if (!fixtureDir || !artifactDist || !sourceSha || !manifestSha) {
+      throw new Error('Quartz Ridge2 requires R06_QUARTZ_FONT_FIXTURE, R06_G09_ARTIFACT_DIR, R06_QUARTZ_SOURCE_SHA and R06_QUARTZ_MANIFEST_SHA256.')
+    }
+    const dist = resolve(artifactDist)
+    const root = dirname(dist)
+    if (dist !== resolve(root, 'dist')) throw new Error('R06_G09_ARTIFACT_DIR must point to the verified artifact’s dist directory.')
+    const { manifest } = await verifyArtifact(root, sourceSha, manifestSha)
+    fonts = await readFontFixtures(fixtureDir)
+    bundle = await serveProductionBundle('r06')
+    console.log('Quartz Ridge2 artifact', JSON.stringify({
+      sourceSha, manifestSha, artifactSha: manifest.artifactSha256,
+      fonts: Object.fromEntries(fonts.map(({ file, hash }) => [file, hash])),
+    }))
+  })
+
+  test.afterAll(async () => { await bundle?.close() })
+
+  for (const width of [320, 375]) {
+    for (const font of ['intended', 'system', 'monospace']) {
+      test(`${width}px, ${font} fonts at normal and 200% text`, async ({ page, browserName }, info) => {
+        expect(browserName).toBe('chromium')
+        await page.setViewportSize({ width, height: 640 })
+        await page.route(requestUrl => requestUrl.origin !== new URL(bundle.url).origin, route => route.abort())
+        await mockGateway(page)
+        if (font === 'intended') await routeIntendedFonts(page, fonts)
+        await page.goto(bundle.url)
+
+        const nav = primaryNav(page)
+        const tabs = nav.getByRole('button')
+        const labels = ['Today', 'Library', 'Collections', 'More']
+        await expect(tabs).toHaveText(labels)
+        for (const [index, label] of labels.entries()) {
+          await expect(tabs.nth(index)).toHaveAccessibleName(label)
+        }
+        await expect(tabs.first()).toHaveAttribute('aria-current', 'page')
+        const cta = page.getByTestId('today-primary-cta')
+        await expect(cta).toBeVisible()
+        if (font === 'monospace') {
+          await nav.evaluate(element => {
+            // Chromium gives generic monospace a smaller default size. Keep the same root-relative size.
+            element.style.fontFamily = 'monospace'
+            element.style.fontSize = '1rem'
+          })
+          await expect(tabs.first()).toHaveCSS('font-family', 'monospace')
+        }
+
+        if (font === 'intended') {
+          await expect(page.locator('#google-fonts')).toHaveAttribute('media', 'all')
+          const weights = await inspectIntendedWeights(page)
+          await info.attach('browser font weight evidence', { body: JSON.stringify(weights, null, 2), contentType: 'application/json' })
+          for (const { family, weight, effectiveWeight, faces, platformFonts } of weights) {
+            expect(effectiveWeight).toBe(String(weight))
+            expect(faces).toEqual([{ family, weight: family === 'Lora' ? '400 600' : String(weight), status: 'loaded' }])
+            const postScriptName = family === 'Lora' ? 'Lora-Regular' : `Poppins-${({ 400: 'Regular', 500: 'Medium', 600: 'SemiBold' })[weight]}`
+            expect(platformFonts).toEqual([expect.objectContaining({
+              familyName: family === 'Lora' ? 'Lora' : expect.stringMatching(/^Poppins(?: Medium| SemiBold)?$/),
+              postScriptName, isCustomFont: true,
+            })])
+          }
+        }
+
+        const viewport = page.locator('.r06-viewport')
+        for (const scale of [100, 200]) {
+          if (scale === 200) await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+          const layout = await readTabLayout(page)
+          const navFonts = await inspectFonts(page, '.r06-primary-nav button')
+          expect(navFonts).toHaveLength(labels.length)
+          for (const [index, renderedFonts] of navFonts.entries()) {
+            expect(renderedFonts).toHaveLength(1)
+            if (font === 'intended') {
+              expect(renderedFonts[0]).toMatchObject({
+                familyName: expect.stringMatching(/^Poppins(?: SemiBold)?$/), isCustomFont: true,
+                postScriptName: index === 0 ? 'Poppins-SemiBold' : 'Poppins-Regular',
+              })
+            } else {
+              expect(renderedFonts[0].isCustomFont).toBe(false)
+            }
+          }
+          const reader = (await viewport.boundingBox())!
+          const bar = (await nav.boundingBox())!
+          const documentWidth = await page.evaluate(() => document.documentElement.scrollWidth)
+          const readerWidth = await viewport.evaluate(element => element.scrollWidth)
+          const measurement = { width, font, scale, layout, reader, bar, documentWidth, readerWidth, navFonts }
+          await info.attach(`${scale}% geometry and rendered fonts`, {
+            body: JSON.stringify(measurement, null, 2), contentType: 'application/json',
+          })
+          await info.attach(`${scale}% navigation`, { body: await page.screenshot(), contentType: 'image/png' })
+
+          expect.soft(layout.map(button => button.fontSize)).toEqual(Array(4).fill(scale === 200 ? '32px' : '16px'))
+          expect.soft(layout.map(button => button.fontWeight)).toEqual(['600', '400', '400', '400'])
+          expect.soft(layout.every(button => button.textFits && button.textLines === 1 && button.width >= 44 && button.height >= 44)).toBe(true)
+          const rows = [...Map.groupBy(layout, button => button.top).values()]
+          expect.soft(rows.map(row => row.length), `${width}px ${font} at ${scale}%: tabs per row`)
+            .toEqual(scale === 200 ? [2, 2] : [4])
+          for (const [index, row] of rows.entries()) {
+            for (let column = 1; column < row.length; column += 1) {
+              expect.soft(row[column].left).toBeGreaterThan(row[column - 1].right)
+            }
+            if (index > 0) {
+              expect.soft(row[0].top).toBeGreaterThan(Math.max(...rows[index - 1].map(button => button.bottom)))
+            }
+          }
+          expect.soft(reader.height).toBeGreaterThanOrEqual(640 * 0.75)
+          expect.soft(reader.y + reader.height).toBe(bar.y)
+          expect.soft(bar.y + bar.height).toBe(640)
+          expect.soft(documentWidth).toBe(width)
+          expect.soft(readerWidth).toBe(width)
+        }
+
+        const bar = await nav.boundingBox()
+        await cta.focus()
+        await viewport.evaluate(element => { element.scrollTop = 100 })
+        const scrollTop = () => viewport.evaluate(element => element.scrollTop)
+        await expect.poll(scrollTop).toBe(100)
+        expect(await nav.boundingBox()).toEqual(bar)
+
+        await tabs.first().focus()
+        for (let index = 1; index < labels.length; index += 1) {
+          await page.keyboard.press('Tab')
+          await expect(tabs.nth(index)).toBeFocused()
+          await expect(tabs.nth(index)).toHaveCSS('outline-style', 'solid')
+          await expect(tabs.nth(index)).toHaveCSS('outline-width', '2px')
+          await expect(tabs.nth(index)).toHaveCSS('outline-offset', '-2px')
+        }
+        await info.attach('200% keyboard focus', { body: await page.screenshot(), contentType: 'image/png' })
+
+        await page.keyboard.press('Enter')
+        await expect(tabs.last()).toHaveAttribute('aria-current', 'page')
+        await expect(page.getByRole('heading', { name: 'More', exact: true, level: 1 })).toBeVisible()
+        for (const index of [1, 2, 0]) {
+          await tabs.nth(index).click()
+          await expect(tabs.nth(index)).toHaveAttribute('aria-current', 'page')
+          await expect(page.getByRole('heading', { name: index === 1 ? 'Shelf' : labels[index], exact: true, level: 1 })).toBeVisible()
+        }
+        await expect(cta).toBeFocused()
+        await expect.poll(scrollTop).toBe(100)
+        expect(await nav.boundingBox()).toEqual(bar)
+      })
+    }
   }
 })
