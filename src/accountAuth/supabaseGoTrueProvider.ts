@@ -290,14 +290,20 @@ function parseStoredTokens(value: unknown): StoredAuthTokens | null {
 
 type HttpResult =
   | { readonly kind: 'ok'; readonly status: number; readonly body: unknown }
-  | { readonly kind: 'http'; readonly status: number; readonly errorCode?: string }
+  | { readonly kind: 'http'; readonly status: number; readonly errorCode?: string; readonly retryAfterMs?: number }
   | { readonly kind: 'network'; readonly timedOut: boolean }
   | { readonly kind: 'malformed' }
   | { readonly kind: 'aborted' }
 
 type VerifiedUserResult =
   | { readonly ok: true; readonly accountId: AccountId; readonly email?: string }
-  | { readonly ok: false; readonly failure: 'unauthorized' | 'rateLimited' | 'network' | 'malformed' | 'aborted'; readonly retryable: boolean }
+  | { readonly ok: false; readonly failure: 'unauthorized' | 'rateLimited' | 'network' | 'malformed' | 'aborted'; readonly retryable: boolean; readonly retryAfterMs?: number }
+
+function parseRetryAfter(value: string | null, now: number): number | undefined {
+  if (!value) return undefined
+  const delay = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now
+  return Number.isFinite(delay) ? Math.max(0, delay) : undefined
+}
 
 type StoredSession = { snapshot: AuthTokenStoreSnapshot; tokens: StoredAuthTokens }
 type LoadedSession =
@@ -567,6 +573,7 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
   private createLifecycleCheck(session?: VerifiedAuthSession): AuthSessionCheck {
     const generation = this.generation
     let owner = session ? this.sessionOwners.get(session) ?? null : undefined
+    let accountId = session?.accountId
     return async options => {
       const signal = options?.signal
       if (signal?.aborted) return { status: 'aborted', message: MSG.aborted }
@@ -579,6 +586,8 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
         },
       })
       if (loaded.kind === 'result') return loaded.result
+      accountId ??= loaded.stored.tokens.accountId
+      if (accountId !== loaded.stored.tokens.accountId) return { status: 'guest' }
       return this.restoreStored(loaded.stored, generation, signal)
     }
   }
@@ -603,7 +612,7 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
       return this.discardStored(stored, generation, this.identityMismatch(), signal)
     }
     return this.confirmCurrent(stored, generation,
-      verified.ok ? this.authenticated(stored) : this.verificationFailure(verified.failure), signal)
+      verified.ok ? this.authenticated(stored) : this.verificationFailure(verified.failure, verified.retryAfterMs), signal)
   }
 
   async recoverSession(options?: AuthOperationOptions): Promise<AuthProviderRestoreResult> {
@@ -736,12 +745,18 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     return { status: 'authenticated', session }
   }
 
-  private verificationFailure(failure: Extract<VerifiedUserResult, { ok: false }>['failure']): AuthProviderRestoreResult {
+  private verificationFailure(
+    failure: Extract<VerifiedUserResult, { ok: false }>['failure'],
+    retryAfterMs?: number,
+  ): AuthProviderRestoreResult {
     switch (failure) {
       case 'aborted':
         return { status: 'aborted', message: MSG.aborted }
       case 'rateLimited':
-        return { status: 'unauthorized', reason: 'rateLimited', message: MSG.rateLimited }
+        return {
+          status: 'unauthorized', reason: 'rateLimited', message: MSG.rateLimited,
+          ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+        }
       case 'network':
         return { status: 'networkError', retryable: true, message: MSG.network }
       case 'malformed':
@@ -805,7 +820,7 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     if (signal?.aborted) return { status: 'aborted', message: MSG.aborted }
     const current = await this.tokenStore.load()
     if (generation !== this.generation || current.revision !== winner.revision) return { status: 'guest' }
-    if (!verified.ok) return this.verificationFailure(verified.failure)
+    if (!verified.ok) return this.verificationFailure(verified.failure, verified.retryAfterMs)
     return verified.accountId === tokens.accountId
       ? this.authenticated({ snapshot: winner, tokens })
       : this.identityMismatch()
@@ -887,7 +902,7 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
         return this.confirmCurrent(stored, generation, this.nonRetryableError(MSG.malformed))
       case 'http':
         if (result.status === 429) {
-          return this.confirmCurrent(stored, generation, this.verificationFailure('rateLimited'))
+          return this.confirmCurrent(stored, generation, this.verificationFailure('rateLimited', result.retryAfterMs))
         }
         if (result.status >= 500) {
           return this.confirmCurrent(stored, generation, this.verificationFailure('network'))
@@ -922,7 +937,8 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
     }
     if (!rotated) return this.confirmCurrent(stored, generation, { status: 'guest' })
     return this.confirmCurrent({ snapshot: rotated, tokens: record }, generation,
-      verified.ok ? this.authenticated({ snapshot: rotated, tokens: record }) : this.verificationFailure(verified.failure))
+      verified.ok ? this.authenticated({ snapshot: rotated, tokens: record })
+        : this.verificationFailure(verified.failure, verified.retryAfterMs))
   }
 
   private makeRecord(tokens: ParsedTokenResponse, accountId: AccountId): StoredAuthTokens {
@@ -1002,7 +1018,9 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
       case 'malformed':
         return { ok: false, failure: 'malformed', retryable: false }
       case 'http':
-        if (result.status === 429) return { ok: false, failure: 'rateLimited', retryable: true }
+        if (result.status === 429) {
+          return { ok: false, failure: 'rateLimited', retryable: true, retryAfterMs: result.retryAfterMs }
+        }
         if (result.status >= 500) return { ok: false, failure: 'network', retryable: true }
         return { ok: false, failure: 'unauthorized', retryable: false }
       case 'ok':
@@ -1073,7 +1091,12 @@ export class SupabaseGoTrueAuthProvider implements AuthProvider {
         }
       }
       if (!response.ok) {
-        return { kind: 'http', status: response.status, ...(parseFailed ? {} : { errorCode: errorCodeOf(body) }) }
+        const retryAfterMs = response.status === 429 ? parseRetryAfter(response.headers.get('Retry-After'), this.now()) : undefined
+        return {
+          kind: 'http', status: response.status,
+          ...(parseFailed ? {} : { errorCode: errorCodeOf(body) }),
+          ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+        }
       }
       if (parseFailed) return { kind: 'malformed' }
       return { kind: 'ok', status: response.status, body }
