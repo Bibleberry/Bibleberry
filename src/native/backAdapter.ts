@@ -83,15 +83,21 @@ export function attachR06NativeBack(source: NativeBackEventSource, host: R06Back
   let handling = false
   const unsubscribe = source.subscribe(() => {
     if (!active || handling) return
-    // Capacitor provides no press ID. Suppress reentrant/same-turn deliveries,
-    // then consult the live R06 guards and current receipt on every later event.
+    // Capacitor provides no press ID. Coalesce same-turn deliveries and read
+    // live state after synchronous ingress has had a chance to claim the turn.
     handling = true
-    queueMicrotask(() => { handling = false })
-    const frame = host.readFrame()
-    if (!frame) return
-    const decision = decideR06NativeBack(frame)
-    if (decision.kind === 'nestedBack') host.dispatch(decision.action)
-    else if (decision.kind !== 'noAction') decision.run()
+    queueMicrotask(() => {
+      try {
+        if (!active) return
+        const frame = host.readFrame()
+        if (!frame) return
+        const decision = decideR06NativeBack(frame)
+        if (decision.kind === 'nestedBack') host.dispatch(decision.action)
+        else if (decision.kind !== 'noAction') decision.run()
+      } finally {
+        handling = false
+      }
+    })
   })
 
   return () => {
