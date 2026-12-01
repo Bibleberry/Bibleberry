@@ -1079,7 +1079,7 @@ test('Studio Structure deterministically creates/opens month-YYYY-MM and news-pr
 })
 
 test('Studio withholds a versioned Month and an unassigned managed Challenge during compatibility staging', async () => {
-  const month = makePopulatedScheduledMonth(2098, 4, {
+  const {doc: month} = makePopulatedScheduledMonth(2098, 4, {
     releaseContractVersion: 2,
     availableAt: '2098-04-01T00:00:00Z',
   })
@@ -1091,6 +1091,6 @@ test('Studio withholds a versioned Month and an unassigned managed Challenge dur
     const results = await validateDocument({
       document, schema, client: noNetworkClient, getDocumentExists: async () => true,
     })
-    assert.ok(results.some(result => result.level === 'error' && expected.test(result.message)))
+    assert.ok(results.markers.some(result => result.level === 'error' && expected.test(result.message)))
   }
 })
