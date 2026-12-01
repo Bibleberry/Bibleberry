@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react'
+import { useCallback, useId, useRef } from 'react'
 import { BookOpen, Trash2, X } from 'lucide-react'
 import type { SavedScriptureCollectionItem } from './savedScriptureCollectionModel.ts'
 import { useModalDialogFocus } from './useModalDialogFocus.ts'
@@ -8,7 +8,7 @@ export interface SavedScriptureDetailsDialogProps {
   readonly restoreFocusOnClose?: boolean
   readonly returnFocusEl?: HTMLElement | null
   readonly onClose: () => void
-  readonly onRequestRemove: (item: SavedScriptureCollectionItem) => void
+  readonly onRequestRemove?: (item: SavedScriptureCollectionItem) => void
 }
 
 /**
@@ -29,6 +29,14 @@ export function SavedScriptureDetailsDialog({
   const descId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const restoreFocusFromRemove = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return
+    return () => {
+      if (document.activeElement === button) {
+        closeButtonRef.current?.focus({ preventScroll: true })
+      }
+    }
+  }, [])
 
   useModalDialogFocus({
     isOpen: item !== null,
@@ -118,13 +126,16 @@ export function SavedScriptureDetailsDialog({
         </p>
 
         <div className="saved-scripture-dialog__actions">
-          <button
-            type="button"
-            className="button button--text danger-link"
-            onClick={() => onRequestRemove(item)}
-          >
-            <Trash2 size={16} aria-hidden="true" /> Remove from Saved Scripture
-          </button>
+          {onRequestRemove && (
+            <button
+              ref={restoreFocusFromRemove}
+              type="button"
+              className="button button--text danger-link"
+              onClick={() => onRequestRemove(item)}
+            >
+              <Trash2 size={16} aria-hidden="true" /> Remove from Saved Scripture
+            </button>
+          )}
           <button
             type="button"
             className="button button--primary"

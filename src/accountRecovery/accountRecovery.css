@@ -3,9 +3,3 @@
   border: 0;
   padding: 0;
 }
-
-/* The shared details dialog renders its removal button unconditionally.
-   Recovery supplies no removal callback to the collection and hides this control. */
-.account-recovery__citations .saved-scripture-dialog__actions .danger-link {
-  display: none;
-}
