@@ -23,12 +23,13 @@ set -euo pipefail
 #      fixture; no real Sanity request is made.
 #   7. Tears down only what this run created (SB1_KEEP_STACK=1 keeps it for inspection).
 #
-#   R13-SB3 (Issue #236, Granite Sparrow) by default applies in TWO stages to prove the local
+#   R13-SB3 (Issue #236, Granite Sparrow) by default uses two historical stages to prove the local
 #   upgrade path: the three accepted migrations first, then suite U phase "pre" reproduces finding
 #   F1 (service_role direct award/evidence writes) and seeds legitimately earned history, then the
 #   CLI applies 20261119000001 on top, then phase "post" proves denial + byte-identical history.
 #   Suite E (serviceRoleAwardGrant) and the SB3 privilege checks then run with A-D.
-#   SB3_FRESH_APPLY=1 instead applies all four migrations in ONE CLI run on the fresh stack.
+#   G08 is applied after the historical upgrade proof, before the full-stack acceptance suites.
+#   SB3_FRESH_APPLY=1 instead applies all five migrations in ONE CLI run on the fresh stack.
 #
 #   R13 Quartz Meadow (Issue #246) adds suite F (cross-client account continuity through the
 #   PRODUCTION SupabasePostgrestTransport + coordinateGuestSync + private verifier, two simulated
@@ -68,6 +69,10 @@ TX1="20261118000001"
 VERIFY1="20261118000002"
 SB3="20261119000001"
 R13_3="20261116000001"
+G08="20261130000001"
+HISTORY_BEFORE_SB3="$R13_3 $TX1 $VERIFY1"
+HISTORY_THROUGH_SB3="$HISTORY_BEFORE_SB3 $SB3"
+CURRENT_HISTORY="$HISTORY_THROUGH_SB3 $G08"
 
 redact() {
   sed -E \
@@ -98,6 +103,16 @@ grep -qE '^\s*schemas = \["public", "graphql_public"\]' "${ROOT_DIR}/supabase/co
 for tool in docker psql node "$SUPABASE_CLI"; do
   command -v "$tool" >/dev/null 2>&1 || die "'$tool' is not installed or not on PATH"
 done
+# Reject unreviewed, missing, or duplicate versions before starting the disposable stack.
+checkout_versions=()
+for migration in "${ROOT_DIR}"/supabase/migrations/*.sql; do
+  filename="${migration##*/}"
+  [[ -f "$migration" && "$filename" =~ ^([0-9]{14})_.+\.sql$ ]] || die "unexpected migration filename: $filename"
+  checkout_versions+=("${BASH_REMATCH[1]}")
+done
+checkout_history="$(printf '%s\n' "${checkout_versions[@]}" | LC_ALL=C sort | paste -sd ' ' -)"
+[[ "$checkout_history" == "$CURRENT_HISTORY" ]] || die "unexpected checkout migration set: $checkout_history"
+
 docker info >/dev/null 2>&1 || die "Docker daemon is not reachable"
 echo "Supabase CLI $("$SUPABASE_CLI" --version 2>/dev/null) | $(docker version --format 'Docker {{.Server.Version}} ({{.Server.Os}}/{{.Server.Arch}})') | node $(node --version) | $(psql --version)"
 
@@ -350,9 +365,7 @@ if [[ "${SB2_MUTATION_DEMOS:-0}" == "1" ]]; then
   trap 'rm -rf "$MUT_ROOT"; cleanup' EXIT
   mutant() { # name file perl-substitution -> echoes a workdir holding the mutated migration set
     local dir="$MUT_ROOT/$1" target
-    mkdir -p "$dir/supabase"
-    cp -R "${ROOT_DIR}/supabase/config.toml" "${ROOT_DIR}/supabase/templates" "$dir/supabase/"
-    cp -R "${ROOT_DIR}/supabase/migrations" "$dir/supabase/"
+    partial_workdir "$dir" "$R13_3" "$TX1" "$VERIFY1" >/dev/null
     case "$2" in
       TX1) target="$dir/supabase/migrations/${TX1}_r13_tx1_account_reconciliation_transaction.sql" ;;
       VERIFY1) target="$dir/supabase/migrations/${VERIFY1}_r13_verify1_trusted_card_admission.sql" ;;
@@ -473,8 +486,9 @@ if [[ "${SB2_MUTATION_DEMOS:-0}" == "1" ]]; then
   echo "ok - failed R13-SB3 mutants left every account table ACL exactly as before"
 
   step "Unmutated R13-SB3 applies; restoring any dangerous grant afterwards is caught (rolled back)"
-  sb migration up --local 2>&1 | redact | grep -E '^Applying|Error' | sed 's/^/    /' || true
-  [[ "$(applied_set)" == "$R13_3 $TX1 $VERIFY1 $SB3" ]] || die "R13-SB3 did not apply: $(applied_set)"
+  "$SUPABASE_CLI" --workdir "$(partial_workdir "$MUT_ROOT/sb3-control" "$R13_3" "$TX1" "$VERIFY1" "$SB3")" migration up --local 2>&1 \
+    | redact | grep -E '^Applying|Error' | sed 's/^/    /' || true
+  [[ "$(applied_set)" == "$HISTORY_THROUGH_SB3" ]] || die "R13-SB3 did not apply: $(applied_set)"
   run_sb3_checks | grep -E '^ok - |SB3 service_role checks|ERROR' | sed 's/^/    /' || die "SB3 checks failed (positive control)"
   for grant in \
     'GRANT ALL ON TABLE public.account_earned_awards TO service_role;' \
@@ -522,34 +536,38 @@ run_upgrade_phase() { # pre|post
 
 apply_started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 if [[ "${SB3_FRESH_APPLY:-0}" == "1" ]]; then
-  step "Fresh path: applying all migrations (R13-3, TX1, VERIFY1, SB3) in ONE 'supabase migration up --local' (identity postgres, no pre-unblock)"
+  step "Fresh path: applying all migrations (R13-3, TX1, VERIFY1, SB3, G08) in ONE 'supabase migration up --local' (identity postgres, no pre-unblock)"
   apply_cli "the migrations"
-  [[ "$(applied_set)" == "$R13_3 $TX1 $VERIFY1 $SB3" ]] || die "unexpected applied set: $(applied_set)"
-  echo "ok - all 4 migrations applied, in order, by the CLI runner in one run: $(applied_set)"
+  [[ "$(applied_set)" == "$CURRENT_HISTORY" ]] || die "unexpected applied set: $(applied_set)"
+  echo "ok - all 5 migrations applied, in order, by the CLI runner in one run: $(applied_set)"
 else
   step "Upgrade path 1/3: applying the accepted R13-3, R13-TX1, R13-VERIFY1 only (identity postgres, no pre-unblock)"
   apply_cli "the accepted migrations" "$(partial_workdir "$STAGE_ROOT/accepted" "$R13_3" "$TX1" "$VERIFY1")"
-  [[ "$(applied_set)" == "$R13_3 $TX1 $VERIFY1" ]] || die "unexpected applied set: $(applied_set)"
+  [[ "$(applied_set)" == "$HISTORY_BEFORE_SB3" ]] || die "unexpected applied set: $(applied_set)"
   echo "ok - the 3 accepted migrations applied, in order, by the CLI runner: $(applied_set)"
   step "Upgrade path 2/3: suite U phase 'pre' (reproduce F1 on the accepted schema; seed earned history)"
   run_upgrade_phase pre
   step "Upgrade path 3/3: applying R13-SB3 on top of the populated database"
-  apply_cli "R13-SB3"
-  [[ "$(applied_set)" == "$R13_3 $TX1 $VERIFY1 $SB3" ]] || die "unexpected applied set: $(applied_set)"
+  apply_cli "R13-SB3" "$(partial_workdir "$STAGE_ROOT/sb3" "$R13_3" "$TX1" "$VERIFY1" "$SB3")"
+  [[ "$(applied_set)" == "$HISTORY_THROUGH_SB3" ]] || die "unexpected applied set: $(applied_set)"
   echo "ok - R13-SB3 applied by the CLI runner on top: $(applied_set)"
 fi
 
-step "Migration WARNING scan (database log, runner session, this apply only)"
-# Capture first: `grep -q` closing the pipe early would SIGPIPE `docker logs` under pipefail.
-db_log="$(docker logs --since "$apply_started" "$DB_CONTAINER" 2>&1)"
-# Zero WARNINGs, zero ERRORs. The single allowed line is the CLI's OWN first-run probe of its
-# history table on a fresh database (`SELECT version FROM supabase_migrations.schema_migrations`,
-# immediately followed by its `CREATE SCHEMA IF NOT EXISTS supabase_migrations`).
-CLI_HISTORY_PROBE='ERROR: relation "supabase_migrations.schema_migrations" does not exist at character 21'
-warnings="$(grep -E 'postgres@postgres (WARNING|ERROR):' <<<"$db_log" | sed -E 's/.*(WARNING|ERROR):  /\1: /' \
-            | grep -vxF "$CLI_HISTORY_PROBE" | sort -u || true)"
-[[ -z "$warnings" ]] || { echo "$warnings" | sed 's/^/  /' >&2; grep -E -A2 'postgres@postgres (WARNING|ERROR):' <<<"$db_log" | redact | head -20 >&2; die "the migration session logged warnings/errors"; }
-echo "ok - zero WARNING and zero ERROR lines from the migration session (besides the CLI's own history-table probe)"
+assert_clean_migration_log() { # start time [expected history-table probe]
+  step "Migration WARNING scan (database log, runner session, this apply only)"
+  local db_log warnings
+  db_log="$(docker logs --since "$1" "$DB_CONTAINER" 2>&1)" || die "could not read the database migration log"
+  warnings="$(grep -E 'postgres@postgres (WARNING|ERROR):' <<<"$db_log" | sed -E 's/.*(WARNING|ERROR):  /\1: /' \
+              | grep -vxF "${2:-}" | sort -u || true)"
+  if [[ -n "$warnings" ]]; then
+    echo "$warnings" | redact | sed 's/^/  /' >&2
+    grep -E -A2 'postgres@postgres (WARNING|ERROR):' <<<"$db_log" | redact | head -20 >&2 || true
+    die "the migration session logged warnings/errors"
+  fi
+  echo "ok - no unexpected WARNING or ERROR lines from the migration session"
+}
+# The only exception is the CLI probing its history table on a fresh database.
+assert_clean_migration_log "$apply_started" 'ERROR: relation "supabase_migrations.schema_migrations" does not exist at character 21'
 
 step "Post-apply catalog: no owner-role CREATE; D1-D4 and SB3 checks as postgres (rolled back)"
 assert_no_owner_create "after apply"
@@ -559,6 +577,13 @@ run_sb3_checks | grep -E '^ok - |SB3 service_role checks|ERROR' | sed 's/^/    /
 if [[ "${SB3_FRESH_APPLY:-0}" != "1" ]]; then
   step "Upgrade path: suite U phase 'post' (F1 denied, history byte-identical, pending claim still admissible)"
   run_upgrade_phase post
+
+  step "Applying G08 after the historical SB3 upgrade proof"
+  apply_started="$(node -p 'new Date().toISOString()')"
+  apply_cli "G08"
+  [[ "$(applied_set)" == "$CURRENT_HISTORY" ]] || die "unexpected applied set: $(applied_set)"
+  assert_clean_migration_log "$apply_started"
+  echo "ok - full migration history applied: $(applied_set)"
 fi
 
 # ---------------------------------------------------------------------------

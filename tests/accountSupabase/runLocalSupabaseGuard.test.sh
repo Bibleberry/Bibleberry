@@ -11,6 +11,7 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/scripts/accountSupabase" "$WORK/supabase"
 cp "$ROOT_DIR/scripts/accountSupabase/run-local-supabase-acceptance.sh" "$WORK/scripts/accountSupabase/"
 cp "$ROOT_DIR/supabase/config.toml" "$WORK/supabase/"
+cp -R "$ROOT_DIR/supabase/migrations" "$WORK/supabase/"
 RUNNER="$WORK/scripts/accountSupabase/run-local-supabase-acceptance.sh"
 
 clean_env=(env -u SUPABASE_ACCESS_TOKEN -u SUPABASE_DB_URL -u SUPABASE_DB_PASSWORD -u SUPABASE_PROJECT_ID
@@ -47,8 +48,6 @@ cp "$ROOT_DIR/supabase/config.toml" "$WORK/supabase/"
 sed -i 's/^schemas = .*/schemas = ["public", "graphql_public", "account_issuance"]/' "$WORK/supabase/config.toml"
 expect_refusal "refuses a config exposing a private schema through the Data API" "only public/graphql_public"
 cp "$ROOT_DIR/supabase/config.toml" "$WORK/supabase/"
-
-expect_refusal "refuses when the Supabase CLI is missing" "not installed or not on PATH"
 
 # ---------------------------------------------------------------------------
 # Existing-resource collisions (review of PR #224, finding 2). Stub `docker` and `supabase`
@@ -96,7 +95,17 @@ echo "supabase $*" >> "$STUB_LOG"
 [[ "$1" == "--version" ]] && echo "stub"
 exit 0
 STUB
-chmod +x "$STUBS/docker" "$STUBS/supabase"
+cat > "$STUBS/psql" <<'STUB'
+#!/usr/bin/env bash
+if [[ "$1" == "--version" ]]; then
+  echo "psql stub"
+  exit 0
+fi
+echo "psql $*" >> "$STUB_LOG"
+exit 1
+STUB
+chmod +x "$STUBS/docker" "$STUBS/supabase" "$STUBS/psql"
+expect_refusal "refuses when the Supabase CLI is missing" "supabase.*not installed or not on PATH" "PATH=$STUBS:$PATH"
 
 NET=bibleberry_sb1_loopback
 CONTAINER=supabase_db_bibleberry-sb1-local
@@ -114,7 +123,7 @@ expect_collision_refusal() {
     echo "not ok - $label (exit $status): $output" >&2
     exit 1
   fi
-  if grep -qE '^supabase (stop|start|migration)|^docker network (rm|create)|^docker (rm|volume rm|exec)' "$log"; then
+  if grep -qE '^supabase (stop|start|migration)|^docker network (rm|create)|^docker (rm|volume rm|exec)|^psql( |$)' "$log"; then
     echo "not ok - $label: destructive/creating command issued:" >&2
     grep -E '^supabase (stop|start|migration)|^docker network (rm|create)|^docker (rm|volume rm|exec)' "$log" >&2
     exit 1
@@ -123,6 +132,20 @@ expect_collision_refusal() {
 }
 
 RUNNER_NET=(STUB_NET_EXISTS=1 STUB_NET_LOCAL=local STUB_NET_OWNER=run-earlier STUB_NET_BINDING=127.0.0.1)
+
+# The accepted checkout includes G08; only historical stages may omit it. Every runner mode
+# rejects an unexpected checkout set before even probing Docker.
+G08_FILE="$WORK/supabase/migrations/20261130000001_g08_merge_acknowledgements.sql"
+mv "$G08_FILE" "$WORK/g08.sql"
+expect_collision_refusal "current checkout cannot omit G08" "unexpected checkout migration set"
+[[ ! -s "$WORK/stub-calls.log" ]] || { echo "not ok - migration preflight contacted tools"; exit 1; }
+mv "$WORK/g08.sql" "$G08_FILE"
+cp "$G08_FILE" "$WORK/supabase/migrations/20261130000001_duplicate.sql"
+expect_collision_refusal "fresh mode rejects a duplicate migration version" "unexpected checkout migration set" SB3_FRESH_APPLY=1
+rm "$WORK/supabase/migrations/20261130000001_duplicate.sql"
+touch "$WORK/supabase/migrations/20990101000000_unreviewed.sql"
+expect_collision_refusal "mutation mode rejects an unreviewed migration version" "unexpected checkout migration set" SB2_MUTATION_DEMOS=1
+rm "$WORK/supabase/migrations/20990101000000_unreviewed.sql"
 
 expect_collision_refusal "refuses an existing project container by default" "refusing to touch pre-existing" \
   STUB_CONTAINERS="$CONTAINER|$WORK|$NET" "${RUNNER_NET[@]}"
