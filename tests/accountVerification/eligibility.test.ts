@@ -227,3 +227,25 @@ test('internal evaluator never exposes qualifying IDs for unearned awards', () =
     if (!e.isEarned) assert.deepEqual(e.basisBaseIds, [], e.awardId)
   }
 })
+
+test('malformed Welcome content prevents trusted award admission without editorial metadata', () => {
+  const month = makeTrustedMonth(YM)
+  const claim = {
+    awardId: 'card:monthly:' + YM + ':shepherd-theme',
+    completedChallengeIds: [canonical(YM, 1), canonical(YM, 3)],
+  }
+  const publication = { ...month, publicationStatus: 'scheduled', editorialStatus: undefined, editorialReview: undefined }
+  assert.equal(decide({ ...claim, month: found(publication) }).decision, 'admit')
+  const rejected = decide({ ...claim, month: found({
+    ...publication,
+    introduction: {
+      ...publication.introduction,
+      welcomeScreen: {
+        ...publication.introduction.welcomeScreen,
+        blocks: [{ _key: 'malformed', _type: 'statementBlock', label: 'INVALID_WELCOME_SENTINEL' }],
+      },
+    },
+  }) })
+  assert.equal(rejected.decision, 'defer')
+  assert.doesNotMatch(JSON.stringify(rejected), /INVALID_WELCOME_SENTINEL|trusted-2026-09/)
+})

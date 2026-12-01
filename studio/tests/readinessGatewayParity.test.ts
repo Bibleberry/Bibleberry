@@ -307,9 +307,9 @@ const EXPECTED: Record<string, {readiness: string; preview: string; detail: stri
   'month missing title': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
 
   'no advance preview screens': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
-  'no welcome screen': {readiness: 'blocked', preview: 'ok', detail: 'malformedDocument'},
+  'no welcome screen': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
   'preview introduction screen has unlicensed scriptureBlock': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
-  'welcome screen has unsupported block type': {readiness: 'blocked', preview: 'ok', detail: 'malformedDocument'},
+  'welcome screen has unsupported block type': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
 
   'slot date misaligned with its day': {readiness: 'blocked', preview: 'invalidCalendarAssignment', detail: 'invalidCalendarAssignment'},
   'slot left unassigned': {readiness: 'blocked', preview: 'invalidCalendarAssignment', detail: 'invalidCalendarAssignment'},
@@ -896,6 +896,12 @@ test('D-3: preview News readiness matches actual Gateway validateAndProjectNewsA
       expectedReadiness: 'blocked',
       expectedGatewayReason: 'malformedDocument',
       mutate: n => { n.summary = '' },
+    },
+    {
+      label: 'preview News missing body',
+      expectedReadiness: 'blocked',
+      expectedGatewayReason: 'malformedDocument',
+      mutate: n => { delete n.body },
     },
     {
       label: 'preview News publishOnDate precedes advance preview start',

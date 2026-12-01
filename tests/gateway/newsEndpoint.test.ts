@@ -394,3 +394,46 @@ test('GET /api/news enforces minimal monthlyPreview allowlist (strips sentinel b
     })
   }
 })
+
+test('News excludes missing or malformed bodies and keeps a valid preview summary-only', async () => {
+  const badBodies = [
+    undefined,
+    [],
+    [{ _type: 'image', _key: 'not-text' }],
+    [{ _type: 'block', _key: 'broken', style: 'normal', markDefs: [], children: [] }],
+  ]
+  const invalidArticles = badBodies.flatMap((body, index) => [
+    makeNewsDoc({
+      _id: 'invalid-body-' + index,
+      slug: 'invalid-body-' + index,
+      title: 'INVALID_NEWS_SENTINEL',
+      editorialReview: undefined,
+      body,
+    }),
+    makePreviewNewsDoc('2098-02', {
+      publishOnDate: '2098-02-01',
+      title: 'INVALID_NEWS_SENTINEL',
+      editorialReview: undefined,
+      body,
+    }),
+  ])
+  const validNews = makeNewsDoc({ editorialReview: undefined })
+  const validPreview = makePreviewNewsDoc('2098-03', { editorialReview: undefined })
+  const response = await handleGatewayRequest(
+    new Request('http://localhost/api/news'),
+    TEST_ENV,
+    {
+      getNow: () => new Date('2098-02-27T16:00:00Z'),
+      fetchImpl: createMockFetch(() => Response.json({ result: [...invalidArticles, validNews, validPreview] })),
+    },
+  )
+  assert.equal(response.status, 200)
+  const text = await response.text()
+  assert.doesNotMatch(text, /INVALID_NEWS_SENTINEL/)
+  const { articles } = JSON.parse(text)
+  assert.equal(articles.length, 2)
+  assert.ok(articles.find(article => article.category === 'ministryUpdate')?.body.length)
+  const preview = articles.find(article => article.category === 'monthlyPreview')
+  assert.deepEqual(preview?.destination, { kind: 'month', monthId: '2098-03' })
+  assert.equal(preview?.body, undefined)
+})

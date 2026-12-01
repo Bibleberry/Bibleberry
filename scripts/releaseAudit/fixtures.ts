@@ -69,8 +69,9 @@ export function buildAuditFixtureBundle(): AuditFixtureBundle {
   injectPrivateParticipationFields(previewDoc209803)
   const previewIntro209803 = previewDoc209803.introduction as Record<string, unknown>
   previewIntro209803.welcomeScreen = {
-    id: 'welcome-sentinel',
-    title: 'SENTINEL_PREMATURE_WELCOME_SCREEN',
+    _type: 'introductionScreen',
+    _key: 'welcome-sentinel',
+    heading: 'SENTINEL_PREMATURE_WELCOME_SCREEN',
     blocks: [{ _key: 'wb1', _type: 'statementBlock', text: 'SENTINEL_PREMATURE_WELCOME_SCREEN' }],
   }
   previewDoc209803.discoveries = [

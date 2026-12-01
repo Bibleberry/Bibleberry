@@ -131,6 +131,9 @@ test('withdrawn, unreleased and malformed documents never return an order', asyn
     ['ambiguous slot', publishedChallenge({ monthlyAssignments: [monthlyAssignment({}, { slots: [
       ...monthlyAssignment().slots, ...monthlyAssignment().slots,
     ] })] }), 'unavailable'],
+    ['invalid companion metadata', publishedChallenge({
+      companionLinks: [{ _key: 'related', _type: 'companionLink', provider: 'other', label: 'Related', url: 'javascript:invalid' }],
+    }), 'notFound'],
     ['missing screens', publishedChallenge({ screens: undefined }), 'notFound'],
     ['duplicate screen', publishedChallenge({ screens: [screens[0], screens[0]] }), 'notFound'],
     ['changed whitespace key', publishedChallenge({ screens: [{ ...screens[0], _key: ` ${FIRST.screenId}` }] }), 'unavailable'],

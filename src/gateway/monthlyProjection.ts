@@ -10,6 +10,9 @@ import {
 import {
   hasNamespaceDelimiter,
   hasValidChallengeScreens,
+  hasValidCompanionLinks,
+  hasValidIntroductionScreen,
+  hasValidPortableText,
   isPlainObject,
   sanitizeBlock,
   sanitizePortableText,
@@ -38,7 +41,6 @@ export interface MonthlyProjectionOptions {
   readonly sanityDataset?: string
 }
 
-const ALLOWED_INTRO_BLOCK_TYPES = new Set(['statementBlock', 'richTextBlock', 'scriptureBlock'])
 const ALLOWED_CHALLENGE_TYPES = new Set(['teaching', 'discipline', 'reflection', 'memorization'])
 const ALLOWED_NEWS_CATEGORIES = new Set<GatewayNewsCategory>([
   'monthlyPreview',
@@ -107,16 +109,9 @@ function sanitizeIntroScreen(
   rawScreen: unknown,
   fallbackId: string,
 ): GatewayIntroductionScreen | null {
-  if (!isPlainObject(rawScreen)) return null
-  if (!Array.isArray(rawScreen.blocks) || rawScreen.blocks.length === 0) return null
-
+  if (!hasValidIntroductionScreen(rawScreen)) return null
   const cleanBlocks: Record<string, unknown>[] = []
   for (const rawBlock of rawScreen.blocks) {
-    if (!isPlainObject(rawBlock)) return null
-    const blockType = rawBlock._type
-    if (typeof blockType !== 'string' || !ALLOWED_INTRO_BLOCK_TYPES.has(blockType)) {
-      return null
-    }
     const sanitized = sanitizeBlock(rawBlock)
     if (!sanitized) return null
     cleanBlocks.push(sanitized)
@@ -180,7 +175,7 @@ interface ValidatedMonthBase {
   readonly rosterVersion: number
   readonly finalizedChallengeIds: ReadonlySet<string>
   readonly previewScreens: readonly GatewayIntroductionScreen[]
-  readonly welcomeScreen?: GatewayIntroductionScreen
+  readonly welcomeScreen: GatewayIntroductionScreen
   readonly slots: readonly NormalizedSlot[]
   readonly activeChallengeIds: ReadonlySet<string>
   readonly withdrawnChallengeIds: ReadonlySet<string>
@@ -190,7 +185,7 @@ function validateMonthlyBase(
   rawDoc: unknown,
   requestedYearMonth: string,
   authorizedLocalDate: string,
-  options: { readonly requireWelcomeAndChallengeRoutes: boolean },
+  options: { readonly requireChallengeRoutes: boolean },
 ): ProjectionValidationResult<ValidatedMonthBase> {
   const parsedYM = parseYearMonth(requestedYearMonth)
   if (!parsedYM || !isValidCivilDate(authorizedLocalDate)) {
@@ -380,6 +375,9 @@ function validateMonthlyBase(
     if (ch._type !== 'challenge' || !hasValidChallengeScreens(ch.screens)) {
       return { ok: false, reason: 'invalidScreens' }
     }
+    if (!hasValidCompanionLinks(ch.companionLinks)) {
+      return { ok: false, reason: 'malformedDocument' }
+    }
     if (!sanitizeScripture(ch.primaryScripture)) {
       return { ok: false, reason: 'unlicensedScripture' }
     }
@@ -391,7 +389,7 @@ function validateMonthlyBase(
 
     let challengeSlug: string | undefined
     let challengeType: string | undefined
-    if (options.requireWelcomeAndChallengeRoutes) {
+    if (options.requireChallengeRoutes) {
       challengeSlug = typeof ch.slug === 'string' ? ch.slug.trim() : ''
       if (!challengeSlug) {
         return { ok: false, reason: 'malformedDocument' }
@@ -439,21 +437,19 @@ function validateMonthlyBase(
   }
 
   const previewScreens: GatewayIntroductionScreen[] = []
+  const previewScreenIds = new Set<string>()
   for (let i = 0; i < doc.introduction.previewScreens.length; i++) {
     const clean = sanitizeIntroScreen(doc.introduction.previewScreens[i], `intro-${i + 1}`)
-    if (!clean) {
+    if (!clean || previewScreenIds.has(clean.id)) {
       return { ok: false, reason: 'malformedDocument' }
     }
+    previewScreenIds.add(clean.id)
     previewScreens.push(clean)
   }
 
-  let welcomeScreen: GatewayIntroductionScreen | undefined
-  if (options.requireWelcomeAndChallengeRoutes) {
-    const cleanWelcome = sanitizeIntroScreen(doc.introduction.welcomeScreen, 'welcome')
-    if (!cleanWelcome) {
-      return { ok: false, reason: 'malformedDocument' }
-    }
-    welcomeScreen = cleanWelcome
+  const welcomeScreen = sanitizeIntroScreen(doc.introduction.welcomeScreen, 'welcome')
+  if (!welcomeScreen) {
+    return { ok: false, reason: 'malformedDocument' }
   }
 
   return {
@@ -470,7 +466,7 @@ function validateMonthlyBase(
       rosterVersion,
       finalizedChallengeIds,
       previewScreens,
-      ...(welcomeScreen ? { welcomeScreen } : {}),
+      welcomeScreen,
       slots: normalizedSlots,
       activeChallengeIds,
       withdrawnChallengeIds,
@@ -928,7 +924,7 @@ export function validateAndProjectMonthPreview(
     rawDoc,
     requestedYearMonth,
     serverContext.authorizedLocalDate,
-    { requireWelcomeAndChallengeRoutes: false },
+    { requireChallengeRoutes: false },
   )
   if (!baseResult.ok) {
     return baseResult
@@ -996,7 +992,7 @@ export function validateAndProjectMonthDetail(
     rawDoc,
     requestedYearMonth,
     serverContext.authorizedLocalDate,
-    { requireWelcomeAndChallengeRoutes: true },
+    { requireChallengeRoutes: true },
   )
   if (!baseResult.ok) {
     return baseResult
@@ -1111,7 +1107,7 @@ export function evaluateMonthProgress(
     rawDoc,
     requestedYearMonth,
     serverContext.authorizedLocalDate,
-    { requireWelcomeAndChallengeRoutes: true },
+    { requireChallengeRoutes: true },
   )
   if (!baseResult.ok) {
     return baseResult
@@ -1263,6 +1259,10 @@ export function validateAndProjectNewsArticle(
     return { ok: false, reason: 'embargoed' }
   }
 
+  if (!hasValidPortableText(doc.body)) {
+    return { ok: false, reason: 'malformedDocument' }
+  }
+
   if (typedCategory === 'monthlyPreview') {
     const idMatch = NEWS_PREVIEW_ID_PATTERN.exec(id)
     if (!idMatch) {
@@ -1331,8 +1331,6 @@ export function validateAndProjectNewsArticle(
     return { ok: false, reason: 'malformedDocument' }
   }
 
-  const body = sanitizePortableText(doc.body)
-
   return {
     ok: true,
     document: {
@@ -1342,7 +1340,7 @@ export function validateAndProjectNewsArticle(
       publishedOn: doc.publishOnDate,
       title,
       summary,
-      ...(body.length > 0 ? { body } : {}),
+      body: sanitizePortableText(doc.body),
       ...(coverCheck.coverImage ? { coverImage: coverCheck.coverImage } : {}),
     },
   }
@@ -1523,7 +1521,7 @@ export function evaluateTrustedMonthAwardEligibility(
   options?: MonthlyProjectionOptions,
 ): ProjectionValidationResult<TrustedMonthAwardEligibility> {
   const baseResult = validateMonthlyBase(rawDoc, requestedYearMonth, authorizedLocalDate, {
-    requireWelcomeAndChallengeRoutes: true,
+    requireChallengeRoutes: true,
   })
   if (!baseResult.ok) {
     return baseResult

@@ -639,6 +639,7 @@ export function toDereferencedMonthlyPreviewDoc(
     withdrawn: monthDoc.withdrawn,
     introduction: {
       previewScreens: monthDoc.introduction.previewScreens,
+      welcomeScreen: monthDoc.introduction.welcomeScreen,
     },
     slots: monthDoc.slots.map(slot => {
       const ref = slot.challenge?._ref

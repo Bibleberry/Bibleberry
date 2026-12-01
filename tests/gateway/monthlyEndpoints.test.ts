@@ -1272,3 +1272,44 @@ test('canonical dot-ID rejection is consistent fail-closed (404 / draftDocument)
     )
   }
 })
+
+test('malformed Introduction or Welcome blocks withhold the month across public routes', async () => {
+  const valid = makeMonthlyPublicationDoc('2098-04', {
+    publicationStatus: 'scheduled',
+    editorialStatus: undefined,
+    editorialReview: undefined,
+  })
+  const missingStatementText = { _key: 'invalid-intro', _type: 'statementBlock', label: 'INVALID_INTRO_SENTINEL' }
+  const malformedRichText = {
+    _key: 'invalid-welcome',
+    _type: 'richTextBlock',
+    body: [{ _type: 'block', _key: 'INVALID_WELCOME_SENTINEL', style: 'normal', children: [], markDefs: [] }],
+  }
+
+  for (const doc of [
+    valid,
+    { ...valid, introduction: { ...valid.introduction, previewScreens: [
+      { ...valid.introduction.previewScreens[0], blocks: [missingStatementText] },
+    ] } },
+    { ...valid, introduction: { ...valid.introduction, welcomeScreen: {
+      ...valid.introduction.welcomeScreen, blocks: [malformedRichText],
+    } } },
+  ]) {
+    for (const [path, date] of [
+      ['/api/months/2098-04/preview', '2098-03-28T15:00:00Z'],
+      ['/api/months/2098-04', '2098-04-01T15:00:00Z'],
+      ['/api/library/months', '2098-05-01T15:00:00Z'],
+    ]) {
+      const listing = path === '/api/library/months'
+      const response = await handleGatewayRequest(new Request('http://localhost' + path), TEST_ENV, {
+        getNow: () => new Date(date),
+        fetchImpl: createMockFetch(() => Response.json({ result: listing ? [doc] : doc })),
+      })
+      assert.equal(response.status, doc === valid || listing ? 200 : 404, path)
+      const body = await response.text()
+      assert.doesNotMatch(body, /INVALID_(INTRO|WELCOME)_SENTINEL|card-2098-04-shepherd-theme/)
+      if (listing) assert.equal(JSON.parse(body).items.length, doc === valid ? 1 : 0)
+      if (path.endsWith('/preview')) assert.doesNotMatch(body, /Welcome statement visible only at month start/)
+    }
+  }
+})

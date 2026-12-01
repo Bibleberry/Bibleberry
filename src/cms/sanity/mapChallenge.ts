@@ -227,7 +227,7 @@ const explicitInstant = z.string().refine(value => {
 }, 'A valid date-time with an explicit UTC offset is required.')
 
 const optionalHttpUrl = z.string().nullish().refine(value => {
-  if (!value) return true
+  if (value == null) return true
   try {
     const url = new URL(value)
     return url.protocol === 'http:' || url.protocol === 'https:'

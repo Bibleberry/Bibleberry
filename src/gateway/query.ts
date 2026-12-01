@@ -87,6 +87,18 @@ export const CHALLENGE_SCREENS_PROJECTION_GROQ = `
     }
 `
 
+export const COMPANION_LINKS_PROJECTION_GROQ = `
+  "companionLinks": select(defined(companionLinks) => coalesce(companionLinks[]{
+    _key,
+    _type,
+    provider,
+    label,
+    description,
+    url,
+    availability
+  }, false), null)
+`
+
 /**
  * Parameterized GROQ query for currently released catalog summaries.
  */
@@ -119,6 +131,7 @@ export const CATALOG_GROQ_QUERY = `
       practiceStatus
     },
     ${CHALLENGE_SCREENS_PROJECTION_GROQ},
+    ${COMPANION_LINKS_PROJECTION_GROQ},
     ${MONTHLY_ASSIGNMENTS_PROJECTION_GROQ}
   }
 `
@@ -149,15 +162,7 @@ const CHALLENGE_DETAIL_FIELDS_GROQ = `
       practiceStatus
     },
     ${CHALLENGE_SCREENS_PROJECTION_GROQ},
-    "companionLinks": companionLinks[]{
-      _key,
-      _type,
-      provider,
-      label,
-      description,
-      url,
-      availability
-    },
+    ${COMPANION_LINKS_PROJECTION_GROQ},
     ${MONTHLY_ASSIGNMENTS_PROJECTION_GROQ}
 `
 
@@ -248,7 +253,7 @@ const LINKED_SCRIPTURE_CARD_PROJECTION_GROQ = `
 
 /**
  * Parameterized GROQ query for advance-preview monthly publication metadata.
- * Omits welcomeScreen, discoveries, fullMonthCard, and Challenge slugs. Screens stay server-side for validation.
+ * Fetches Welcome and Challenge screens for private validation. Omits discoveries, fullMonthCard, and Challenge slugs.
  */
 export const MONTHLY_PREVIEW_BY_ID_GROQ_QUERY = `
   *[_type == "monthlyPublication"
@@ -272,6 +277,9 @@ export const MONTHLY_PREVIEW_BY_ID_GROQ_QUERY = `
     "introduction": {
       "previewScreens": introduction.previewScreens[]{
         ${INTRO_SCREEN_PROJECTION_GROQ}
+      },
+      "welcomeScreen": introduction.welcomeScreen{
+        ${INTRO_SCREEN_PROJECTION_GROQ}
       }
     },
     "slots": slots[]{
@@ -286,6 +294,7 @@ export const MONTHLY_PREVIEW_BY_ID_GROQ_QUERY = `
         title,
         withdrawn,
         ${CHALLENGE_SCREENS_PROJECTION_GROQ},
+        ${COMPANION_LINKS_PROJECTION_GROQ},
         primaryScripture{
           reference,
           translation,
@@ -339,6 +348,7 @@ const MONTHLY_DETAIL_FIELDS_GROQ = `
         challengeType,
         withdrawn,
         ${CHALLENGE_SCREENS_PROJECTION_GROQ},
+        ${COMPANION_LINKS_PROJECTION_GROQ},
         primaryScripture{
           reference,
           translation,

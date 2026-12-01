@@ -305,10 +305,10 @@ function sanitizeCompanionLinks(links: unknown): Record<string, unknown>[] {
     .map(link => {
       const l = link as Record<string, unknown>
       const clean: Record<string, unknown> = {
-        _key: String(l._key ?? ''),
+        _key: l._key,
         _type: 'companionLink',
-        provider: String(l.provider ?? 'other'),
-        label: String(l.label ?? ''),
+        provider: l.provider,
+        label: l.label,
       }
       if (typeof l.description === 'string') clean.description = l.description
       if (typeof l.url === 'string') clean.url = l.url
@@ -513,7 +513,7 @@ function isHttpLink(value: unknown): boolean {
   }
 }
 
-function hasValidPortableText(value: unknown): boolean {
+export function hasValidPortableText(value: unknown): boolean {
   return isUniqueKeyedArray(value, 1, entry =>
     entry._type === 'block' &&
     ['normal', 'h2', 'h3', 'blockquote'].some(style => style === entry.style) &&
@@ -569,6 +569,28 @@ function hasValidChallengeBlock(block: Record<string, unknown>): boolean {
     default:
       return false
   }
+}
+
+export function hasValidCompanionLinks(links: unknown): boolean {
+  return links == null || isUniqueKeyedArray(links, 0, link =>
+    link._type === 'companionLink' &&
+    ['social', 'patreon', 'podcast', 'walkingReel', 'youtube', 'other'].some(provider => provider === link.provider) &&
+    hasText(link.label) &&
+    isOptionalText(link.description) && isOptionalText(link.availability) &&
+    (link.url == null || isHttpLink(link.url)),
+  )
+}
+
+export function hasValidIntroductionScreen(
+  screen: unknown,
+): screen is Record<string, unknown> & { blocks: Record<string, unknown>[] } {
+  return isPlainObject(screen) && screen._type === 'introductionScreen' &&
+    (screen._key == null || hasText(screen._key)) &&
+    isOptionalText(screen.screenLabel) && isOptionalText(screen.heading) && isOptionalText(screen.ctaLabel) &&
+    isUniqueKeyedArray(screen.blocks, 1, block =>
+      (block._type === 'statementBlock' || block._type === 'richTextBlock' || block._type === 'scriptureBlock') &&
+      hasValidChallengeBlock(block),
+    )
 }
 
 /** Validate promised reader content before sanitization can discard damaged structure. */
@@ -636,6 +658,7 @@ function validateAndProjectBase(
   if (doc._type !== 'challenge' || typeof doc.title !== 'string' || !doc.title.trim()
     || typeof doc.slug !== 'string' || !doc.slug.trim()
     || !['teaching', 'discipline', 'reflection', 'memorization'].some(type => type === doc.challengeType)
+    || !hasValidCompanionLinks(doc.companionLinks)
     || doc.seriesRef != null && (!isPlainObject(doc.series) || doc.series._id !== doc.seriesRef)) {
     return { ok: false, reason: 'malformedDocument' }
   }

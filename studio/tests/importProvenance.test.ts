@@ -289,3 +289,15 @@ test('November 2 initial values and Challenge Series remain compatible and prove
   })
   assert.deepEqual(seriesResult.markers, [])
 })
+
+test('new Statements have no attribution default and the authored November 2 label is preserved', () => {
+  const blockType = schema.get('statementBlock')
+  assert.ok(blockType && 'fields' in blockType)
+  const labelField = blockType.fields.find(field => field.name === 'label')
+  assert.ok(labelField)
+  assert.equal(labelField.type.initialValue, undefined)
+  const historicalLabels = nov2InitialValue.screens.flatMap(screen =>
+    screen.blocks.filter(block => block._type === 'statementBlock').map(block => block.label),
+  )
+  assert.ok(historicalLabels.includes('Alexis’s teaching'))
+})

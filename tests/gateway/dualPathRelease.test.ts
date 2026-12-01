@@ -864,3 +864,48 @@ test('a scheduled Challenge with a valid structured block needs no approval meta
   assert.equal(mapPublishedChallenge(challenge).ok, true)
   assert.equal(Object.hasOwn(challenge, 'editorialEligibility'), false)
 })
+
+test('catalog and detail consistently withhold malformed supplied companion metadata', async () => {
+  const link = { _key: 'companion', _type: 'companionLink', provider: 'podcast', label: 'Related episode' }
+  const valid = [
+    link,
+    { ...link, _key: 'external', url: 'https://example.test/episode' },
+  ]
+  for (const [links, eligible] of [
+    [undefined, true],
+    [valid, true],
+    [{ ...link }, false],
+    [[{ ...link, url: 'javascript:invalid' }], false],
+    [[{ ...link, url: '' }], false],
+    [[{ ...link, provider: 'unknown' }], false],
+    [[{ ...link, label: ' ' }], false],
+    [[{ ...link, _type: 'article' }], false],
+    [[{ ...link, _key: undefined }], false],
+    [[{ ...link, description: 42 }], false],
+    [[link, link], false],
+  ]) {
+    const doc = makeSlottedChallengeDoc({
+      editorialEligibility: undefined,
+      unapprovedBlockCount: undefined,
+      companionLinks: links,
+    })
+    for (const path of ['/api/challenges', '/api/challenges/the-true-vine']) {
+      const catalog = path === '/api/challenges'
+      const response = await handleGatewayRequest(new Request('http://localhost' + path), TEST_ENV, {
+        getNow: () => new Date('2027-03-02T20:00:00Z'),
+        fetchImpl: createMockFetch(() => Response.json({ result: catalog ? [doc] : doc })),
+      })
+      assert.equal(response.status, catalog || eligible ? 200 : 404, path)
+      const body = await response.json()
+      if (catalog) {
+        assert.equal(body.challenges.length, eligible ? 1 : 0)
+        assert.equal(body.challenges[0]?.companionLinks, undefined)
+      } else if (eligible) {
+        assert.equal(mapPublishedChallenge(body.challenge).ok, true)
+        assert.deepEqual(body.challenge.companionLinks, links)
+      } else {
+        assert.doesNotMatch(JSON.stringify(body), /Related episode|javascript/)
+      }
+    }
+  }
+})

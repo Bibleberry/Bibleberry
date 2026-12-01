@@ -1,4 +1,4 @@
-import { CHALLENGE_SCREENS_PROJECTION_GROQ } from '../../gateway/query.ts'
+import { CHALLENGE_SCREENS_PROJECTION_GROQ, COMPANION_LINKS_PROJECTION_GROQ } from '../../gateway/query.ts'
 
 export const SANITY_PROJECT_ID = '80016lrq'
 export const SANITY_DATASET = 'production'
@@ -40,15 +40,7 @@ export const PUBLISHED_CHALLENGE_QUERY = `
       practiceStatus
     },
     ${CHALLENGE_SCREENS_PROJECTION_GROQ},
-    "companionLinks": companionLinks[]{
-      _key,
-      _type,
-      provider,
-      label,
-      description,
-      url,
-      availability
-    }
+    ${COMPANION_LINKS_PROJECTION_GROQ}
   }
 `
 

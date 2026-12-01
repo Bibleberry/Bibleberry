@@ -1854,6 +1854,16 @@ export function evaluateMonthlyReadiness(
         editorTarget: previewNewsEditorTarget,
       })
     }
+    if (activeNewsDoc.hasBody !== true) {
+      pushFinding({
+        severity: 'blocking',
+        category: 'previewNews',
+        perspective: newsPerspective,
+        path: 'body',
+        message: 'Preview News requires a nonempty article body in Sanity.',
+        editorTarget: previewNewsEditorTarget,
+      })
+    }
     if (!isNonEmptyString(activeNewsDoc.slug)) {
       pushFinding({
         severity: 'blocking',
