@@ -1487,8 +1487,10 @@ test('D-1 regression: isolated artwork URL-only defects (with valid image asset 
 })
 
 test('compatibility queries and Studio readiness agree on v2 exclusion from legacy serving', async () => {
-  const docs = baseDocs()
-  const month = aprilMonth(docs)
+  const source = baseDocs()
+  const month = aprilMonth(source)
+  const refs = new Set(month.slots.map(slot => slot.challenge._ref))
+  const docs = source.filter(doc => doc === month || refs.has(doc._id))
   const challenge = aprilChallenge(docs, 1)
   const nowUtc = '2098-04-10T12:00:00Z'
   const authorizedLocalDate = '2098-04-10'
@@ -1504,8 +1506,9 @@ test('compatibility queries and Studio readiness agree on v2 exclusion from lega
     fetchLimit: 24,
     category: 'monthlyPreview',
   }
+  // groq-js requires literal slice bounds when evaluating the parameterized Sanity query.
   const run = async (query: string) => createGroqReadOnlyTestClient(docs).client
-    .withConfig({perspective: 'published'}).fetch(query, params)
+    .withConfig({perspective: 'published'}).fetch(query.replace('[0...$fetchLimit]', '[0...24]'), params)
 
   const before = await run(queries.CHALLENGE_BY_SLUG_GROQ_QUERY)
   assert.ok(validateAndProjectChallenge(before, Date.parse(nowUtc), authorizedLocalDate).ok)
