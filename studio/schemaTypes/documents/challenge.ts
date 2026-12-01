@@ -4,17 +4,7 @@ type ChallengeValue = {
   _id?: unknown
   importProvenance?: unknown
   slug?: {current?: unknown}
-  editorialReview?: {adaptationReviewed?: boolean}
-  screens?: {blocks?: {_type?: string; reviewStatus?: string}[]}[]
 }
-
-const reviewedBlockTypes = new Set([
-  'comparisonBlock',
-  'visualCardsBlock',
-  'connectedSequenceBlock',
-  'reflectionBlock',
-  'optionalStudyBlock',
-])
 
 export const challenge = defineType({
   name: 'challenge',
@@ -23,7 +13,6 @@ export const challenge = defineType({
   groups: [
     {name: 'content', title: 'Challenge content', default: true},
     {name: 'publishing', title: 'Series & release'},
-    {name: 'review', title: 'Editorial review'},
     {name: 'provenance', title: 'Technical provenance'},
   ],
   fields: [
@@ -146,36 +135,22 @@ export const challenge = defineType({
     }),
     defineField({
       name: 'editorialReview',
-      title: 'Editorial review',
+      title: 'Source notes',
       type: 'editorialReview',
-      group: 'review',
-      validation: Rule => Rule.required(),
+      group: 'provenance',
     }),
     defineField({
       name: 'importProvenance',
       title: 'BerryMark import provenance',
       type: 'importProvenance',
       group: 'provenance',
-      description: 'Read-only technical lineage supplied by the future authenticated importer. This is not editorial approval and never satisfies review or publication requirements.',
+      description: 'Read-only technical lineage supplied by the future authenticated importer. Optional lineage for BerryMark imports. Other sources can supply valid content independently.',
       readOnly: true,
     }),
   ],
   validation: Rule => Rule.custom((value) => {
     const document = value as ChallengeValue | undefined
     const issues: {message: string; path: (string)[]}[] = []
-    if (!document?.editorialReview?.adaptationReviewed) {
-      issues.push({
-        message: 'Alexis must review the adapted Challenge before publication.',
-        path: ['editorialReview', 'adaptationReviewed'],
-      })
-    }
-    const proposedCount = document?.screens?.reduce((count, screen) => count + (screen.blocks?.filter(block => reviewedBlockTypes.has(block._type || '') && block.reviewStatus !== 'approved').length || 0), 0) || 0
-    if (proposedCount > 0) {
-      issues.push({
-        message: `${proposedCount} structured editorial block${proposedCount === 1 ? ' is' : 's are'} still awaiting Alexis’s approval.`,
-        path: ['screens'],
-      })
-    }
     if (document?.importProvenance !== undefined) {
       const slug = document.slug?.current
       if (typeof slug !== 'string' || slug.length === 0) {
@@ -216,13 +191,12 @@ export const challenge = defineType({
       title: 'title',
       challengeType: 'challengeType',
       sequence: 'sequence',
-      reviewed: 'editorialReview.adaptationReviewed',
       withdrawn: 'withdrawn',
     },
-    prepare({title, challengeType, sequence, reviewed, withdrawn}) {
+    prepare({title, challengeType, sequence, withdrawn}) {
       return {
         title: title || 'Untitled Challenge',
-        subtitle: `${challengeType || 'challenge'}${sequence ? ` · Sequence ${sequence}` : ''} · ${reviewed ? 'Reviewed' : 'Review pending'}${withdrawn ? ' · WITHDRAWN' : ''}`,
+        subtitle: `${challengeType || 'challenge'}${sequence ? ` · Sequence ${sequence}` : ''}${withdrawn ? ' · WITHDRAWN' : ''}`,
       }
     },
   },

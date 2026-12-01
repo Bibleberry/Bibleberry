@@ -596,7 +596,7 @@ export function toDereferencedCatalogItem(
       adaptationReviewed: doc.editorialReview.adaptationReviewed,
       reviewedAt: doc.editorialReview.reviewedAt,
     },
-    unapprovedBlockCount: calculateUnapprovedBlockCount(doc.screens),
+    screens: doc.screens,
   }
 }
 

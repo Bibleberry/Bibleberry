@@ -212,7 +212,7 @@ const STATUS_BADGE_MAP: Record<
     border: '#b91c1c',
   },
   needsReview: {
-    label: 'Needs Review / Incomplete',
+    label: 'Needs Attention',
     prefix: '[~]',
     bg: '#fffbeb',
     fg: '#78350f',
@@ -315,7 +315,7 @@ export function MonthlyReadinessView({
 
   return (
     <section
-      aria-label="Monthly editorial readiness inspector"
+      aria-label="Monthly publication readiness inspector"
       aria-busy={loading ? 'true' : 'false'}
       style={containerStyle}
     >
@@ -323,7 +323,7 @@ export function MonthlyReadinessView({
         <div>
           <h2 style={titleStyle}>Monthly Editorial Readiness Inspector</h2>
           <p style={subtitleStyle}>
-            Read-only preparation, review, finalization, and scheduling checklist for Sanity Studio.
+            Read-only validation, finalization, and scheduling checklist for Sanity Studio.
           </p>
         </div>
         {report && (
@@ -391,7 +391,7 @@ export function MonthlyReadinessView({
                 {statusConfig.prefix} {statusConfig.label} — <code>{report.expectedMonthDocumentId}</code>
               </div>
               <div style={{fontSize: '12.5px', marginTop: '4px'}}>
-                Blocking: <strong>{report.counts.blocking}</strong> · Needs review:{' '}
+                Blocking: <strong>{report.counts.blocking}</strong> · Needs attention:{' '}
                 <strong>{report.counts.needsReview}</strong> · Unknown:{' '}
                 <strong>{report.counts.unknown}</strong> · Informational:{' '}
                 <strong>{report.counts.informational}</strong>
@@ -416,7 +416,7 @@ export function MonthlyReadinessView({
 
           <div style={gridStyle}>
             <div style={cardStyle}>
-              <h3 style={cardHeadingStyle}>Month Identity &amp; Review</h3>
+              <h3 style={cardHeadingStyle}>Month Identity &amp; Publication</h3>
               <div>
                 <strong>Document:</strong> <code>{report.expectedMonthDocumentId}</code>
               </div>
@@ -427,15 +427,11 @@ export function MonthlyReadinessView({
                 <strong>Active view:</strong> {report.monthSummary.activeSourcePerspective}
               </div>
               <div>
-                <strong>Editorial status:</strong>{' '}
-                <code>{report.monthSummary.editorialStatus ?? 'unset'}</code>
+                <strong>Release intent:</strong>{' '}
+                <code>{report.monthSummary.publicationStatus ?? 'unset'}</code>
               </div>
               <div>
                 <strong>Month withdrawn:</strong> {report.monthSummary.withdrawn ? 'YES' : 'No'}
-              </div>
-              <div>
-                <strong>Reviewer role:</strong>{' '}
-                <code>{report.monthSummary.reviewerRole ?? 'unset'}</code>
               </div>
               {report.monthSummary.editorTarget && renderEditorLink && (
                 <div style={{marginTop: '8px'}}>
@@ -479,10 +475,6 @@ export function MonthlyReadinessView({
               <div>
                 <strong>Draft-only:</strong> {report.challengeSummary.draftOnlyCount} ·{' '}
                 <strong>Missing:</strong> {report.challengeSummary.missingCount}
-              </div>
-              <div>
-                <strong>Unreviewed / unapproved blocks:</strong>{' '}
-                {report.challengeSummary.unreviewedOrUnapprovedCount}
               </div>
               <div>
                 <strong>Withdrawn:</strong> {report.challengeSummary.withdrawnCount} ·{' '}
@@ -536,7 +528,7 @@ export function MonthlyReadinessView({
               </div>
               <div>
                 <strong>Linked Cards ready (published):</strong>{' '}
-                {report.discoveryAndCardSummary.publishedApprovedCardCount} /{' '}
+                {report.discoveryAndCardSummary.publishedReleasedCardCount} /{' '}
                 {report.discoveryAndCardSummary.linkedCardCount}
               </div>
               <div>

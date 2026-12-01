@@ -1,5 +1,4 @@
 import {defineArrayMember, defineField, defineType} from 'sanity'
-import {reviewStatusField} from '../fields'
 
 type SequenceValue = {cycle?: boolean; returnCaption?: string}
 
@@ -18,7 +17,7 @@ export const connectedSequenceBlock = defineType({
     defineField({name: 'cycle', title: 'Return to the first step', type: 'boolean', initialValue: false}),
     defineField({name: 'returnCaption', title: 'Return caption', type: 'string', description: 'Required when the sequence forms a cycle.'}),
     defineField({name: 'conclusion', title: 'Concluding question or statement', type: 'text', rows: 2}),
-    reviewStatusField(),
+    defineField({name: 'reviewStatus', type: 'string', hidden: true, readOnly: true}),
   ],
   validation: Rule => Rule.custom((value) => {
     const sequence = value as SequenceValue | undefined
@@ -26,11 +25,10 @@ export const connectedSequenceBlock = defineType({
     return true
   }),
   preview: {
-    select: {steps: 'steps', reviewStatus: 'reviewStatus'},
-    prepare({steps, reviewStatus}) {
+    select: {steps: 'steps'},
+    prepare({steps}) {
       return {
         title: steps?.map((step: {title?: string}) => step.title).filter(Boolean).join(' → ') || 'Connected sequence',
-        subtitle: reviewStatus === 'approved' ? 'Approved' : 'Proposed · Review required',
       }
     },
   },

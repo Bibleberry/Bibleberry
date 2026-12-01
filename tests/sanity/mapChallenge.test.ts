@@ -30,7 +30,7 @@ test('maps a valid published Challenge with canonical identity and release metad
   assert.equal(challenge.sequence, 2)
   assert.equal(challenge.releaseAt, '2026-11-02T09:00:00-05:00')
   assert.equal(challenge.releaseAtUtc, '2026-11-02T14:00:00.000Z')
-  assert.equal(challenge.editorial.adaptationReviewed, true)
+  assert.equal(challenge.editorial, undefined)
   assert.equal('editorialReview' in challenge, false)
   assert.equal(JSON.stringify(challenge).includes('projection exclusion'), false)
 })
@@ -268,14 +268,14 @@ test('rejects missing, date-only, and invalid release metadata', () => {
   assert.equal(mapPublishedChallenge(invalid).ok, false)
 })
 
-test('rejects unreviewed documents and proposed structured blocks', () => {
-  const unreviewed = fixture()
-  unreviewed.editorialEligibility.adaptationReviewed = false
-  assert.equal(mapPublishedChallenge(unreviewed).ok, false)
-
-  const proposed = fixture()
-  proposed.screens[0].blocks[3].reviewStatus = 'proposed'
-  assert.equal(mapPublishedChallenge(proposed).ok, false)
+test('accepts valid structured content without review metadata and rejects withdrawn documents', () => {
+  const document = fixture()
+  delete document.editorialEligibility
+  for (const screen of document.screens) {
+    for (const block of screen.blocks) delete block.reviewStatus
+  }
+  assert.equal(mapPublishedChallenge(document).ok, true)
+  assert.equal(mapPublishedChallenge({ ...document, withdrawn: true }).ok, false)
 })
 
 test('rejects a cycle without its required return caption', () => {

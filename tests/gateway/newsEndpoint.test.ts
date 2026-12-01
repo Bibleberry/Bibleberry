@@ -77,8 +77,8 @@ function makePreviewNewsDoc(yearMonth: string, overrides: Record<string, unknown
   })
 }
 
-test('GET /api/news serves reviewed general articles and monthlyPreview strictly at preview start while excluding broken/unreviewed/withdrawn/future articles', async () => {
-  const generalUpdate = makeNewsDoc()
+test('GET /api/news serves general articles without review metadata and monthlyPreview strictly at preview start while excluding broken/malformed/withdrawn/future articles', async () => {
+  const generalUpdate = makeNewsDoc({ editorialReview: undefined })
   const announcement = makeNewsDoc({
     _id: 'news-announcement-1',
     title: 'General Announcement',
@@ -93,11 +93,11 @@ test('GET /api/news serves reviewed general articles and monthlyPreview strictly
     slug: 'future-1',
     publishOnDate: '2098-03-05',
   })
-  const unreviewedArticle = makeNewsDoc({
+  const malformedArticle = makeNewsDoc({
     _id: 'news-unreviewed-1',
     title: 'SECRET_UNREVIEWED_NEWS',
     slug: 'unreviewed-1',
-    editorialReview: { reviewerRole: 'technical_synthetic' },
+    summary: '',
   })
   const withdrawnArticle = makeNewsDoc({
     _id: 'news-withdrawn-1',
@@ -142,7 +142,7 @@ test('GET /api/news serves reviewed general articles and monthlyPreview strictly
     announcement,
     marchPreview,
     futureArticle,
-    unreviewedArticle,
+    malformedArticle,
     withdrawnArticle,
     draftArticle,
     brokenPreviewMonth,

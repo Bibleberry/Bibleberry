@@ -50,13 +50,6 @@ const baseChallenge = {
     heading: 'Schema fixture',
     blocks: [{_key: 'statement-one', _type: 'statementBlock', text: 'Schema fixture teaching.'}],
   }],
-  editorialReview: {
-    _type: 'editorialReview',
-    sourceTitle: 'Schema fixture manuscript',
-    adaptationReviewed: true,
-    reviewedBy: 'Alexis, author',
-    reviewedAt: '2026-11-04T12:00:00Z',
-  },
 }
 
 const validProvenance: Provenance = {
@@ -255,21 +248,15 @@ test('provenance rejects absolute local source paths and email-shaped operator d
   assert.ok(markerPaths(importedBy).includes('importProvenance.importedBy'))
 })
 
-test('provenance never satisfies editorial or structured-block review', async () => {
+test('a valid structured block needs no approval metadata', async () => {
   const unreviewed = challengeWith(validProvenance) as ValidationDocument & {
     editorialReview?: Record<string, unknown>
     screens: Array<{ blocks: Array<Record<string, unknown>> }>
   }
-  unreviewed.editorialReview = {
-    _type: 'editorialReview',
-    sourceTitle: 'Schema fixture manuscript',
-    adaptationReviewed: false,
-  }
   unreviewed.screens[0].blocks.push({
     _key: 'reflection-proposed',
     _type: 'reflectionBlock',
-    question: 'Does provenance bypass this proposed reflection review?',
-    reviewStatus: 'proposed',
+    question: 'A reflection without approval metadata.',
   })
   const result = await validateDocument({
     document: unreviewed,
@@ -277,9 +264,7 @@ test('provenance never satisfies editorial or structured-block review', async ()
     client: noNetworkClient,
     getDocumentExists: async () => true,
   })
-  const paths = markerPaths(result)
-  assert.ok(paths.includes('editorialReview.adaptationReviewed'))
-  assert.ok(paths.includes('screens'))
+  assert.deepEqual(result.markers, [])
 })
 
 test('November 2 initial values and Challenge Series remain compatible and provenance-free', async () => {

@@ -25,6 +25,15 @@
 
 ---
 
+## Olive Passage publication eligibility
+
+[Issue #512](https://github.com/Bibleberry/Bibleberry/issues/512) revises the Challenge, Month, Scripture Card and News eligibility rules in §§3, 5, 6 and 8 under [Golden Harvest #504](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7314974473). Use the technical contract in the [CMS architecture](content-management-and-publishing.md#technical-publication-eligibility-for-olive-passage) for those paths. Published perspective and canonical IDs, validated content and references, explicit applicable release intent, embargoes, withdrawal, artwork and Scripture rights, and earned-only disclosure govern access.
+
+- The Month uses publicationStatus scheduled. A published legacy Month retains its explicit scheduled intent when publicationStatus is absent. New Studio Months default to held. The advance preview date, full civil calendar, roster finalization, and emergency amendment rules still apply.
+- A linked Card uses publicationStatus released. The historical Card editorialStatus approved is read as its explicit release toggle only if publicationStatus is absent. A held Card stays unavailable. Valid earning and account verification still apply before Card disclosure or issuance.
+- Challenges use the existing published month slot or elapsed standalone release timestamp. Catalog, detail, month and trusted reads validate guided screen structure. The private source query may retrieve screens to validate them. Advance previews expose only title and date for slots, and catalogs omit screens. Reader payloads omit historical review fields.
+- News uses the published document and elapsed civil publishOnDate, and monthly preview News requires its scheduled published month and the preview date. Editors can author News directly. Studio readiness uses metadata-only diagnostics, while authoring validation and gateway projection validate the content itself.
+
 ## 1. Executive Recommendation
 
 Bibleberry should adopt **`monthlyPublication` as the single authoritative calendar, slot, preview, introduction, and discovery-roster organizer**, while preserving existing `challenge` identities (`cms:<publishedSanityBaseId>`), keeping `challengeSeries` as an optional independent thematic grouping, and extending the proven R05 Cloudflare Worker release gateway rather than introducing a parallel delivery service.
@@ -41,7 +50,7 @@ Bibleberry should adopt **`monthlyPublication` as the single authoritative calen
    - Calendar-slotted Challenges project an explicit `calendarSlot` (`publicationDate: "YYYY-MM-DD"`, `dayOfMonth`, `monthId`) and **never synthesize a misleading UTC-midnight `releaseAt` timestamp**. All existing reader, catalog, and Lab consumers are updated first (`R08A-1`) to tolerate optional `series`, `sequence`, and `releaseAt` before any schema or gateway change omits them.
 3. **Simple Server-Time + Reader IANA Timezone Release Policy (`Option 1C`):**
    - The Cloudflare Worker determines `authorizedLocalDate` (`YYYY-MM-DD`) from **authoritative server time (`serverNowUtc`)** formatted in the **reader-reported IANA timezone** (`X-Bibleberry-Timezone`), falling back explicitly to `'America/New_York'` (`CMS_EDITORIAL_TIME_ZONE`) whenever the header is absent or invalid.
-   - Client device clock timestamps are never trusted. Bibleberry intentionally avoids IP-geolocation clamping and HMAC travel-continuity tokens: we do not add fragile anti-spoofing machinery to stop a determined user from shifting their timezone within Earth's current `[UTC-12, UTC+14]` window to read free, already-approved daily teaching a few hours early, while **strictly protecting actual editorial privacy** (drafts, unreviewed content, withdrawn content, multi-day future Challenges beyond `UTC+14`, pre-preview months, hidden discovery rules, and unearned card metadata).
+   - Client device clock timestamps are never trusted. Bibleberry intentionally avoids IP-geolocation clamping and HMAC travel-continuity tokens: we do not add fragile anti-spoofing machinery to stop a determined user from shifting their timezone within Earth's current `[UTC-12, UTC+14]` window to read free, already-approved daily teaching a few hours early, while **strictly protecting actual editorial privacy** (drafts, technically invalid content, withdrawn content, multi-day future Challenges beyond `UTC+14`, pre-preview months, hidden discovery rules, and unearned card metadata).
 4. **Dual Disclosure API & Confidentiality-Preserving Progress Calculation:**
    - Extend [handler.ts](../../src/gateway/handler.ts) with:
      - `GET /api/months/:yearMonth/preview` — eligible starting on the **28th of the preceding month, or February 27**; exposes theme, `previewScreens[]`, and slot `date` + `title` only (no `welcomeScreen`, no discoveries, no Challenge bodies, slugs, or document IDs).
@@ -423,7 +432,7 @@ Because `serverNowUtc` is the Worker's NTP clock and every real IANA timezone on
 
 | Property | Classification | Explanation |
 | --- | --- | --- |
-| Drafts, unreviewed manuscripts, unapproved CB4–CB8 blocks, withdrawn Challenges/months | **Strictly Server-Enforceable** | Never returned by the gateway regardless of headers, slugs, or timezones. |
+| Drafts, structurally invalid content, withdrawn Challenges/months | **Strictly Server-Enforceable** | Never returned by the gateway regardless of headers, slugs, or timezones. |
 | Multi-day future Challenges & pre-preview months (`date > localDate(serverNowUtc, UTC+14)`) | **Strictly Server-Enforceable** | Impossible to access from anywhere on Earth because `serverNowUtc` + real IANA zones cannot exceed `UTC+14`. |
 | Device clock manipulation immunity | **Strictly Server-Enforceable** | Client timestamps (`Date` header, query params) are completely ignored. |
 | Hidden discovery `qualifyingChallenges` & unearned card URL withholding | **Strictly Server-Enforceable** | Stripped by gateway allowlist projection; `POST /progress` ignores any `challengeId` whose `slot.date > authorizedLocalDate`. |
@@ -436,7 +445,7 @@ Because `serverNowUtc` is the Worker's NTP clock and every real IANA timezone on
 1. **Monthly Slotted Path (Authoritative when slotted):** GROQ `challenge` queries project reverse-referenced published `monthlyPublication` slot assignments (`*[_type == "monthlyPublication" && !(_id in path("drafts.**")) && ^._id in slots[].challenge._ref]`).
    - If the Challenge appears in `> 1` published `monthlyPublication` slot: **fail closed (`404`)** and log an integrity error.
    - If assigned to 1 published `monthlyPublication` slot:
-     - Require `monthlyPublication.editorialStatus === 'scheduled'`, `!monthlyPublication.withdrawn`, `slot.slotStatus === 'scheduled'`, `!challenge.withdrawn`, `slot.date <= authorizedLocalDate`, plus existing `adaptationReviewed === true`, `unapprovedBlockCount === 0`, and Scripture rights checks.
+     - Require scheduled monthly release intent, `!monthlyPublication.withdrawn`, `slot.slotStatus === 'scheduled'`, `!challenge.withdrawn`, `slot.date <= authorizedLocalDate`, plus technical validation of Challenge structure and Scripture rights.
      - Project explicit **`calendarSlot: { monthId, documentId, monthTitle, publicationDate: slot.date, dayOfMonth: slot.dayOfMonth }`** and **omit `releaseAt`** on the outgoing Challenge payload (even if an older document still carried a stale `releaseAt` in Sanity), so consumers never mistake a civil calendar date for a UTC-midnight timestamp.
 2. **Legacy Unslotted Fallback Path:** If a Challenge has **zero** `monthlyPublication` slot assignments and defines `releaseAt` (such as the retained R05 synthetic staging fixtures `r05-3b-challenge-a-released` and `r05-3b-challenge-b-future`), the gateway evaluates `!challenge.withdrawn && Date.parse(releaseAt) <= serverNowUtc.getTime()` and projects `releaseAt` as today, preserving 100% R05 regression compatibility.
 
@@ -448,12 +457,12 @@ Because `serverNowUtc` is the Worker's NTP clock and every real IANA timezone on
 
 | Endpoint | Method | Eligibility Rule (`authorizedLocalDate`) | Unavailable / Unauthorized Behavior |
 | --- | --- | --- | --- |
-| `GET /api/months/:yearMonth/preview` | `GET` | `editorialStatus == "scheduled"`, `!withdrawn`, and `authorizedLocalDate >= computeAdvancePreviewStartDate(year, month)` | Indistinguishable `404` `{ ok: false, error: { kind: "notFound", message: "Month not found" } }` |
-| `GET /api/months/:yearMonth` | `GET` | `editorialStatus == "scheduled"`, `!withdrawn`, and `authorizedLocalDate >= "${yearMonth}-01"` | Indistinguishable `404` (`Month not found`) before month start, draft, withdrawn, or nonexistent |
+| `GET /api/months/:yearMonth/preview` | `GET` | scheduled release intent, `!withdrawn`, and `authorizedLocalDate >= computeAdvancePreviewStartDate(year, month)` | Indistinguishable `404` `{ ok: false, error: { kind: "notFound", message: "Month not found" } }` |
+| `GET /api/months/:yearMonth` | `GET` | scheduled release intent, `!withdrawn`, and `authorizedLocalDate >= "${yearMonth}-01"` | Indistinguishable `404` (`Month not found`) before month start, draft, withdrawn, or nonexistent |
 | `POST /api/months/:yearMonth/progress` | `POST` | Same as `GET /api/months/:yearMonth`; JSON body `{ completedChallengeIds: string[] }` (`<= 8 KB`, `<= 500` IDs) | `404` before month start / withdrawn; `400` malformed body; ignores any `challengeId` not in active released slots (`slot.date <= authorizedLocalDate`) |
-| `GET /api/challenges/:slug` | `GET` | Slotted (`slotStatus == "scheduled"`, `slot.date <= authorizedLocalDate`) OR legacy unslotted (`releaseAt <= serverNowUtc`), reviewed, approved blocks, `!withdrawn` | Indistinguishable `404` (`Challenge not found`) for `comingSoon`, `withdrawn`, draft, unreviewed, unapproved-block, or guessed slugs |
-| `GET /api/challenges` | `GET` | Currently eligible Challenges only (slotted with `calendarSlot` or legacy with `releaseAt`) | `200` `{ ok: true, challenges: [...] }` omitting all future/withdrawn/unreviewed records |
-| `GET /api/news` | `GET` | Published, reviewed, `!withdrawn`, `publishOnDate <= authorizedLocalDate` (and if `category == "monthlyPreview"`, `relatedMonth` also preview-eligible & `!withdrawn`) | `200` `{ ok: true, articles: [...] }` omitting premature/withdrawn items (`?category=monthlyPreview` supported) |
+| `GET /api/challenges/:slug` | `GET` | Slotted (`slotStatus == "scheduled"`, `slot.date <= authorizedLocalDate`) OR legacy unslotted (`releaseAt <= serverNowUtc`), technically valid, `!withdrawn` | Indistinguishable `404` (`Challenge not found`) for `comingSoon`, `withdrawn`, draft, invalid, or guessed slugs |
+| `GET /api/challenges` | `GET` | Currently eligible Challenges only (slotted with `calendarSlot` or legacy with `releaseAt`) | `200` `{ ok: true, challenges: [...] }` omitting all future, withdrawn, or invalid records |
+| `GET /api/news` | `GET` | Published, technically valid, `!withdrawn`, `publishOnDate <= authorizedLocalDate` (and if `category == "monthlyPreview"`, `relatedMonth` also preview-eligible & `!withdrawn`) | `200` `{ ok: true, articles: [...] }` omitting premature/withdrawn items (`?category=monthlyPreview` supported) |
 
 #### Deterministic Advance Preview Start Rule (`computeAdvancePreviewStartDate`)
 
@@ -512,11 +521,7 @@ export function computeAdvancePreviewStartDate(year: number, month: number): str
           }
         ]
       }
-    ],
-    "editorialEligibility": {
-      "adaptationReviewed": true,
-      "reviewedAt": "2026-10-20T14:00:00.000Z"
-    }
+    ]
   }
 }
 ```
@@ -744,7 +749,7 @@ export function computeAdvancePreviewStartDate(year: number, month: number): str
 
 1. **HTTP Caching (`Cache-Control: no-store`):** Gateway responses depend on `authorizedLocalDate` (from `serverNowUtc` + `X-Bibleberry-Timezone`), so responses set `Cache-Control: no-store` and `Vary: Origin, X-Bibleberry-Timezone`.
 2. **Optional Internal Upstream Cache:** If Sanity query caching inside the Worker is ever enabled later, cache only raw upstream Sanity documents for `<= 30s` (invalidated by webhook on publish/withdrawal) and always execute `resolveAuthorizedReaderDate`, `withdrawn` checks, and allowlist projection per request.
-3. **Neutral `404`s:** `GET /api/challenges/:slug` returns byte-identical `404` (`Challenge not found`) for `comingSoon`, `withdrawn`, draft, unreviewed, unapproved-block, and nonexistent slugs. `GET /api/months/:yearMonth` and `/preview` return byte-identical `404` (`Month not found`) before their eligible dates or when withdrawn/nonexistent.
+3. **Neutral `404`s:** `GET /api/challenges/:slug` returns byte-identical `404` (`Challenge not found`) for `comingSoon`, `withdrawn`, draft, technically invalid, and nonexistent slugs. `GET /api/months/:yearMonth` and `/preview` return byte-identical `404` (`Month not found`) before their eligible dates or when withdrawn/nonexistent.
 
 ### 5.4 Sanity Asset CDN URL Accessibility vs. Gateway URL Withholding
 

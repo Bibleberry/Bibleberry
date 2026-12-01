@@ -20,14 +20,6 @@ type ValidationClient = Extract<ValidationOptions, {client: unknown}>['client']
 
 const schema = createSchema({name: 'r08a-fixture-validation', types: schemaTypes})
 
-const REVIEWED_BLOCK_TYPES = new Set([
-  'comparisonBlock',
-  'visualCardsBlock',
-  'connectedSequenceBlock',
-  'reflectionBlock',
-  'optionalStudyBlock',
-])
-
 function createFixtureValidationClient({
   challenges = R08A_MONTHLY_CHALLENGE_DOCUMENTS,
   months = R08A_MONTHLY_PUBLICATION_DOCUMENTS,
@@ -67,15 +59,7 @@ function createFixtureValidationClient({
             .map(c => ({
               _id: c._id,
               withdrawn: c.withdrawn,
-              adaptationReviewed: c.editorialReview.adaptationReviewed,
-              unapprovedBlockCount: c.screens.reduce(
-                (count, s) =>
-                  count +
-                  s.blocks.filter(
-                    b => REVIEWED_BLOCK_TYPES.has(String(b._type ?? '')) && b.reviewStatus !== 'approved',
-                  ).length,
-                0,
-              ),
+              screens: c.screens,
             }))
         }
 
@@ -219,25 +203,25 @@ test('Studio schema validation accepts formal rosterVersion 2 withdrawal variant
     )
   }
 
-  // Unreviewed Challenge reference is rejected by remote Challenge check
+  // Malformed Challenge content is rejected by remote Challenge check
   {
     const mutatedChallenges = R08A_MONTHLY_CHALLENGE_DOCUMENTS.map((ch, idx) =>
       idx === R08A_MONTHLY_CHALLENGE_DOCUMENTS.length - 1
         ? {
             ...ch,
-            editorialReview: {...ch.editorialReview, adaptationReviewed: false},
+            screens: [],
           }
         : ch,
     )
-    const unreviewedClient = createFixtureValidationClient({challenges: mutatedChallenges})
+    const malformedChallengeClient = createFixtureValidationClient({challenges: mutatedChallenges})
     const res = await validateDocument({
       document: variants.studioBaseApril as unknown as ValidationDocument,
       schema,
-      client: unreviewedClient,
+      client: malformedChallengeClient,
       getDocumentExists,
     })
     assert.ok(
-      res.markers.some(m => m.message.includes('has not completed editorial adaptation review')),
+      res.markers.some(m => m.message.includes('has invalid screens')),
     )
   }
 })

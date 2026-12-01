@@ -205,7 +205,7 @@ const INTRO_SCREEN_PROJECTION_GROQ = `
 `
 
 const MONTHLY_COVER_IMAGE_PROJECTION_GROQ = `
-  "coverImage": select(defined(coverImage.asset) => {
+  "coverImage": select(defined(coverImage) => {
     "url": coverImage.asset->url,
     "alt": coverImage.alt
   }, null)
@@ -242,7 +242,7 @@ const LINKED_SCRIPTURE_CARD_PROJECTION_GROQ = `
     shareEligible,
     publicationStatus,
     editorialStatus,
-    withdrawn,
+    withdrawn
   }
 `
 

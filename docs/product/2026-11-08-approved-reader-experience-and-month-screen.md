@@ -9,6 +9,9 @@
 
 ---
 
+
+Reader delivery follows [Olive Passage technical publication eligibility](../architecture/content-management-and-publishing.md#technical-publication-eligibility-for-olive-passage). Today, direct Challenge links, the Month Screen, Library, preview, and News use published, technically valid content at the applicable release boundary. Cards remain hidden until earned. Actual editorial authority and the current calendar, roster, and participation rules continue to apply.
+
 ## 1. Authority, Precedence & Retained Core Principles
 
 **This document is the single authoritative product specification for Bibleberry's reader experience, global navigation, and integrated reader acceptance.** Earlier design-session records ([November 6](2026-11-06-design-session-record.md), [November 7](2026-11-07-archive-library-and-continue-working-notes.md)), historical [Issue #22](https://github.com/Bibleberry/Bibleberry/issues/22) discussion, and older prototypes remain historical evidence, **not parallel specifications**. Do not reintroduce superseded terminology or features (`Personal Archive`, `Past Teaching Library`, `My Journey`, `Special Collections`, punitive streaks, or compulsory memorization) because they appear in older prose, fixtures, or provisional code. Technical/visual items expressly marked deferred or unresolved in [§12](#12-residual-contradictions-open-boundaries--deferred-decisions) are **not silently approved**.

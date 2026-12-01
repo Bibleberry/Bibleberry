@@ -471,6 +471,11 @@ test('end-to-end discovery through real gateway handler feeds existing monthProv
           challengeType: 'teaching',
           withdrawn: false,
           editorialEligibility: { adaptationReviewed: true, reviewedAt: '2026-01-10T00:00:00.000Z' },
+          screens: [{
+            _key: 'encounter',
+            _type: 'challengeScreen',
+            blocks: [{ _key: 'teaching', _type: 'statementBlock', text: 'A synthetic teaching screen.' }],
+          }],
           unapprovedBlockCount: 0,
           primaryScripture: {
             reference: 'Psalm 23:1',

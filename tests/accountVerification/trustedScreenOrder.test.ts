@@ -26,7 +26,6 @@ function publishedChallenge(overrides: Record<string, unknown> = {}) {
     _rev: REVISION,
     editorialEligibility: { adaptationReviewed: true, reviewedAt: '2026-11-01T00:00:00.000Z' },
     withdrawn: false,
-    unapprovedBlockCount: 0,
     monthlyAssignments: [],
     screens,
     ...overrides,
@@ -132,7 +131,7 @@ test('withdrawn, unreleased and malformed documents never return an order', asyn
     ['ambiguous slot', publishedChallenge({ monthlyAssignments: [monthlyAssignment({}, { slots: [
       ...monthlyAssignment().slots, ...monthlyAssignment().slots,
     ] })] }), 'unavailable'],
-    ['unreviewed', publishedChallenge({ editorialEligibility: { adaptationReviewed: false } }), 'notFound'],
+    ['missing screens', publishedChallenge({ screens: undefined }), 'notFound'],
     ['duplicate screen', publishedChallenge({ screens: [screens[0], screens[0]] }), 'notFound'],
     ['changed whitespace key', publishedChallenge({ screens: [{ ...screens[0], _key: ` ${FIRST.screenId}` }] }), 'unavailable'],
   ]

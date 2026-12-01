@@ -630,25 +630,19 @@ test('fails closed with byte-identical neutral 404 across all invalid, embargoed
       }),
     },
     {
-      label: 'unreviewed slotted Challenge',
-      doc: makeSlottedChallengeDoc({
-        editorialEligibility: {
-          adaptationReviewed: false,
-          reviewedAt: '2027-02-14T16:30:00.000Z',
-        },
-      }),
+      label: 'missing slotted Challenge screens',
+      doc: makeSlottedChallengeDoc({ screens: undefined }),
     },
     {
-      label: 'unapproved block on slotted Challenge',
+      label: 'invalid block on slotted Challenge',
       doc: makeSlottedChallengeDoc({
-        unapprovedBlockCount: 1,
         screens: [
           {
             _key: 's1',
             _type: 'challengeScreen',
             screenLabel: 'Step 1',
             heading: 'Draft',
-            blocks: [{ _key: 'b1', _type: 'comparisonBlock', reviewStatus: 'proposed' }],
+            blocks: [{ _key: 'b1', _type: 'comparisonBlock' }],
           },
         ],
       }),
@@ -849,9 +843,9 @@ test('fails closed on invalid civil calendar slot metadata and enforces publishe
 test('a scheduled Challenge with a valid structured block needs no approval metadata', async () => {
   const raw = makeSlottedChallengeDoc({ editorialEligibility: undefined, unapprovedBlockCount: undefined })
   raw.screens[0].blocks.push({
-    _key: 'statement-2',
-    _type: 'statementBlock',
-    text: 'Abide in me.',
+    _key: 'reflection-2',
+    _type: 'reflectionBlock',
+    question: 'Abide in me.',
   })
   const response = await handleGatewayRequest(
     new Request('http://localhost/api/challenges/the-true-vine'),

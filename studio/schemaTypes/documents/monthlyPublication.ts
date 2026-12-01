@@ -1,6 +1,8 @@
+import {hasValidChallengeScreens} from '../challengeReaderShape'
+import {CHALLENGE_SCREENS_PROJECTION_GROQ} from '../../../src/gateway/query'
+import {isReleasedCard, isScheduledMonth} from '../../../src/gateway/publicationIntent'
 import {defineArrayMember, defineField, defineType} from 'sanity'
 import {
-  ALLOWED_REVIEWER_ROLES,
   CARD_PLACEHOLDER_PATTERN,
   daysInMonth,
   formatCivilDate,
@@ -60,13 +62,9 @@ type MonthlyPublicationValue = {
   year?: unknown
   month?: unknown
   coverImage?: {asset?: unknown; alt?: unknown}
+  publicationStatus?: unknown
   editorialStatus?: unknown
   withdrawn?: unknown
-  editorialReview?: {
-    reviewedBy?: unknown
-    reviewerRole?: unknown
-    reviewedAt?: unknown
-  }
   introduction?: {
     previewScreens?: IntroScreenRecord[]
     welcomeScreen?: IntroScreenRecord
@@ -87,8 +85,7 @@ type MonthlyPublicationValue = {
 type RemoteChallengeProjection = {
   _id: string
   withdrawn?: boolean
-  adaptationReviewed?: boolean
-  unapprovedBlockCount?: number
+  screens?: unknown
 }
 
 type RemoteOtherMonthProjection = {
@@ -101,6 +98,7 @@ type RemoteScriptureCardProjection = {
   _id: string
   cardCategory?: string
   plannedYearMonth?: string
+  publicationStatus?: string
   editorialStatus?: string
   withdrawn?: boolean
   hasArtwork?: boolean
@@ -119,7 +117,7 @@ function validateRemoteLinkedCard(
 ): void {
   if (!remote) {
     issues.push({
-      message: `Referenced Scripture Card "${entry.baseRef}" for ${entry.label} was not found in the published Sanity perspective. Publish and approve it before approving, finalizing, or scheduling this month.`,
+      message: `Referenced Scripture Card "${entry.baseRef}" for ${entry.label} was not found in the published Sanity perspective. Publish it with release intent before finalizing or scheduling this month.`,
       path: entry.path,
     })
     return
@@ -132,9 +130,9 @@ function validateRemoteLinkedCard(
     })
   }
 
-  if (remote.editorialStatus !== 'approved') {
+  if (!isReleasedCard(remote)) {
     issues.push({
-      message: `Referenced Scripture Card "${entry.baseRef}" (${entry.label}) has not reached editorialStatus "approved" in its published document.`,
+      message: `Referenced Scripture Card "${entry.baseRef}" (${entry.label}) does not have explicit release intent in its published document.`,
       path: entry.path,
     })
   }
@@ -197,7 +195,7 @@ export const monthlyPublication = defineType({
     {name: 'introduction', title: 'Introduction & Welcome'},
     {name: 'discoveries', title: 'Discoveries & Scripture Cards'},
     {name: 'finalization', title: 'Roster finalization'},
-    {name: 'review', title: 'Editorial review & status'},
+    {name: 'publishing', title: 'Publication'},
   ],
   fields: [
     defineField({
@@ -281,35 +279,43 @@ export const monthlyPublication = defineType({
       description: 'Weak reference to news-preview-YYYY-MM so month scheduling and News authoring never deadlock.',
     }),
     defineField({
-      name: 'editorialStatus',
-      title: 'Editorial status',
+      name: 'publicationStatus',
+      title: 'Release intent',
       type: 'string',
-      group: 'review',
+      group: 'publishing',
       options: {
         list: [
-          {title: 'Draft', value: 'draft'},
-          {title: 'In review', value: 'inReview'},
-          {title: 'Approved (ready to schedule)', value: 'approved'},
+          {title: 'Hold for release', value: 'held'},
           {title: 'Scheduled for release', value: 'scheduled'},
         ],
         layout: 'radio',
       },
-      initialValue: 'draft',
-      validation: Rule => Rule.required(),
+      initialValue: 'held',
+      validation: Rule => Rule.custom(value =>
+        value == null || value === 'held' || value === 'scheduled'
+          ? true
+          : 'Choose a valid release intent.',
+      ),
+    }),
+    defineField({
+      name: 'editorialStatus',
+      type: 'string',
+      hidden: true,
+      readOnly: true,
     }),
     defineField({
       name: 'withdrawn',
       title: 'Withdraw entire month (emergency)',
       type: 'boolean',
-      group: 'review',
+      group: 'publishing',
       initialValue: false,
       description: 'Whole-month emergency suppression switch. Suppresses reader delivery immediately without deleting reader completion history.',
     }),
     defineField({
       name: 'editorialReview',
-      title: 'Monthly editorial review',
       type: 'monthlyEditorialReview',
-      group: 'review',
+      hidden: true,
+      readOnly: true,
     }),
     defineField({
       name: 'introduction',
@@ -583,61 +589,14 @@ export const monthlyPublication = defineType({
         'fullMonthCard',
       )
 
-      // 5. Reviewer role sanity even in draft
-      if (
-        doc.editorialReview?.reviewerRole !== undefined &&
-        doc.editorialReview.reviewerRole !== null &&
-        (typeof doc.editorialReview.reviewerRole !== 'string' ||
-          !(ALLOWED_REVIEWER_ROLES as readonly string[]).includes(doc.editorialReview.reviewerRole))
-      ) {
-        issues.push({
-          message: 'Reviewer role must be theological_editorial or technical_synthetic.',
-          path: ['editorialReview', 'reviewerRole'],
-        })
-      }
-
-      // 6. Approval, Scheduling, and Finalization Boundary Gates
-      const isApprovalOrScheduled =
-        doc.editorialStatus === 'approved' || doc.editorialStatus === 'scheduled'
       const isFinalizedFlag = doc.rosterFinalization?.isFinalized === true
-      const isGatedBoundary = isApprovalOrScheduled || isFinalizedFlag
-
-      if (isApprovalOrScheduled) {
-        if (
-          typeof doc.editorialReview?.reviewedBy !== 'string' ||
-          !doc.editorialReview.reviewedBy.trim()
-        ) {
-          issues.push({
-            message: 'Record reviewedBy on monthly editorial review before approving or scheduling.',
-            path: ['editorialReview', 'reviewedBy'],
-          })
-        }
-        if (
-          typeof doc.editorialReview?.reviewerRole !== 'string' ||
-          !(ALLOWED_REVIEWER_ROLES as readonly string[]).includes(doc.editorialReview.reviewerRole)
-        ) {
-          issues.push({
-            message: 'Select a valid reviewerRole (theological_editorial or technical_synthetic) before approving or scheduling.',
-            path: ['editorialReview', 'reviewerRole'],
-          })
-        }
-        if (
-          typeof doc.editorialReview?.reviewedAt !== 'string' ||
-          !Number.isFinite(Date.parse(doc.editorialReview.reviewedAt))
-        ) {
-          issues.push({
-            message: 'Record a valid reviewedAt timestamp before approving or scheduling.',
-            path: ['editorialReview', 'reviewedAt'],
-          })
-        }
-      }
-
+      const isGatedBoundary = isScheduledMonth(doc) || isFinalizedFlag
       if (isGatedBoundary) {
         // 6a. Preview & Welcome Introduction Gates
         const previewScreens = doc.introduction?.previewScreens
         if (!Array.isArray(previewScreens) || previewScreens.length === 0) {
           issues.push({
-            message: 'At least one introduction preview screen is required before approving, finalizing, or scheduling.',
+            message: 'At least one introduction preview screen is required before finalizing or scheduling.',
             path: ['introduction', 'previewScreens'],
           })
         } else {
@@ -659,7 +618,7 @@ export const monthlyPublication = defineType({
           welcomeScreen.blocks.length === 0
         ) {
           issues.push({
-            message: 'A complete month-start Welcome screen (with at least one block) is required before approving, finalizing, or scheduling.',
+            message: 'A complete month-start Welcome screen (with at least one block) is required before finalizing or scheduling.',
             path: ['introduction', 'welcomeScreen'],
           })
         }
@@ -879,14 +838,14 @@ export const monthlyPublication = defineType({
       if (isGatedBoundary) {
         if (!baseClient || typeof baseClient.withConfig !== 'function') {
           issues.push({
-            message: 'Fail-closed: An authenticated Sanity client supporting perspective: "published" is required to verify referenced published Challenges and cross-month uniqueness before approving, finalizing, or scheduling.',
+            message: 'Fail-closed: An authenticated Sanity client supporting perspective: "published" is required to verify referenced published Challenges and cross-month uniqueness before finalizing or scheduling.',
             path: ['rosterFinalization'],
           })
         } else {
           const publishedClient = baseClient.withConfig({perspective: 'published'})
           if (!publishedClient || typeof publishedClient.fetch !== 'function') {
             issues.push({
-              message: 'Fail-closed: Configured published-perspective Sanity client is required before approving, finalizing, or scheduling.',
+              message: 'Fail-closed: Configured published-perspective Sanity client is required before finalizing or scheduling.',
               path: ['rosterFinalization'],
             })
           } else {
@@ -913,8 +872,7 @@ export const monthlyPublication = defineType({
                       `*[_type == "challenge" && _id in $ids && !(_id in path("drafts.**"))]{
                         _id,
                         withdrawn,
-                        "adaptationReviewed": editorialReview.adaptationReviewed,
-                        "unapprovedBlockCount": count(screens[].blocks[_type in ["comparisonBlock", "visualCardsBlock", "connectedSequenceBlock", "reflectionBlock", "optionalStudyBlock"] && reviewStatus != "approved"])
+                        ${CHALLENGE_SCREENS_PROJECTION_GROQ}
                       }`,
                       {ids: activeIdsToVerify},
                     )
@@ -925,9 +883,10 @@ export const monthlyPublication = defineType({
                         _id,
                         cardCategory,
                         plannedYearMonth,
+                        publicationStatus,
                         editorialStatus,
                         withdrawn,
-                        "hasArtwork": defined(artwork.asset._ref),
+                        "hasArtwork": defined(artwork.asset->url),
                         illustrationAlt,
                         accessibleTranscription,
                         "artworkRightsConfirmed": rightsAndAttribution.usageRightsConfirmed,
@@ -976,19 +935,13 @@ export const monthlyPublication = defineType({
                   const remote = publishedById.get(entry.baseRef)
                   if (!remote) {
                     issues.push({
-                      message: `Referenced Challenge "${entry.baseRef}" was not found in the published Sanity perspective. Publish and review it before approving, finalizing, or scheduling this month.`,
+                      message: `Referenced Challenge "${entry.baseRef}" was not found in the published Sanity perspective. Publish it before finalizing or scheduling this month.`,
                       path: ['slots', entry.index, 'challenge'],
                     })
                   } else {
-                    if (remote.adaptationReviewed !== true) {
+                    if (!hasValidChallengeScreens(remote.screens)) {
                       issues.push({
-                        message: `Referenced Challenge "${entry.baseRef}" has not completed editorial adaptation review in its published document.`,
-                        path: ['slots', entry.index, 'challenge'],
-                      })
-                    }
-                    if (typeof remote.unapprovedBlockCount !== 'number' || remote.unapprovedBlockCount > 0) {
-                      issues.push({
-                        message: `Referenced Challenge "${entry.baseRef}" contains unapproved structured editorial blocks in its published document.`,
+                        message: `Referenced Challenge "${entry.baseRef}" has invalid screens in its published document.`,
                         path: ['slots', entry.index, 'challenge'],
                       })
                     }
@@ -1079,14 +1032,15 @@ export const monthlyPublication = defineType({
     select: {
       title: 'title',
       yearMonth: 'yearMonth',
+      publicationStatus: 'publicationStatus',
       editorialStatus: 'editorialStatus',
       withdrawn: 'withdrawn',
       media: 'coverImage',
     },
-    prepare({title, yearMonth, editorialStatus, withdrawn, media}) {
+    prepare({title, yearMonth, publicationStatus, editorialStatus, withdrawn, media}) {
       return {
         title: `${yearMonth || 'YYYY-MM'} · ${title || 'Untitled month'}`,
-        subtitle: `${editorialStatus || 'draft'}${withdrawn ? ' · WITHDRAWN' : ''}`,
+        subtitle: `${isScheduledMonth({publicationStatus, editorialStatus}) ? 'Scheduled' : 'Held'}${withdrawn ? ' · WITHDRAWN' : ''}`,
         media,
       }
     },

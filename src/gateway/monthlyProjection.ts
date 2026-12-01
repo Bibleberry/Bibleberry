@@ -1,4 +1,4 @@
-import { hasValidChallengeScreens } from '../cms/sanity/mapChallenge.ts'
+import { hasValidChallengeScreens } from '../../studio/schemaTypes/challengeReaderShape.ts'
 import { isReleasedCard, isScheduledMonth } from './publicationIntent.ts'
 import {
   YEAR_MONTH_PATTERN,
@@ -78,9 +78,6 @@ function sanitizeCoverImage(
   }
   if (!isPlainObject(rawCoverImage)) {
     return { ok: false }
-  }
-  if (rawCoverImage.url === undefined || rawCoverImage.url === null) {
-    return { ok: true }
   }
   if (typeof rawCoverImage.url !== 'string' || rawCoverImage.url.trim().length === 0) {
     return { ok: false }

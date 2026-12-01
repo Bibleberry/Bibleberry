@@ -66,7 +66,7 @@ test('requires gateway detail for the exact identity, publication slot and saved
       documentId: 'recent', id: 'recent',
       editorial: { adaptationReviewed: true },
       calendarSlot: { monthId: '2026-12', publicationDate: '2026-12-20' },
-      screens: [{ id: 'one' }, { id: 'two' }],
+      screens: validScreens ? [{ id: 'one' }, { id: 'two' }] : [],
     },
   } as unknown as Extract<ChallengeDetailResult, { status: 'ready' }>
 
@@ -135,15 +135,14 @@ test('does not settle on inconsistent gateway responses and skips candidates tha
     position('older', 'two'),
     position('recent', 'two'),
   ])
-  const admittedDetail = (id: string, day: number, reviewed = true): ChallengeDetailResult => ({
+  const admittedDetail = (id: string, day: number, validScreens = true): ChallengeDetailResult => ({
     status: 'ready',
     source: 'gateway',
     challenge: {
       documentId: id,
       id,
-      editorial: { adaptationReviewed: reviewed },
       calendarSlot: { monthId: endingMonth, publicationDate: `2026-12-${day}` },
-      screens: [{ id: 'one' }, { id: 'two' }],
+      screens: validScreens ? [{ id: 'one' }, { id: 'two' }] : [],
     },
   }) as unknown as ChallengeDetailResult
 

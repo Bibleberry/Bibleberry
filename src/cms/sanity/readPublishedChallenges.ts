@@ -21,6 +21,7 @@ export const PUBLISHED_CHALLENGE_QUERY = `
     title,
     "slug": slug.current,
     challengeType,
+    "seriesRef": series._ref,
     "series": series->{
       _id,
       title,

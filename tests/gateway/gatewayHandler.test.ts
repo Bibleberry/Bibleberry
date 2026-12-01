@@ -225,16 +225,14 @@ test('fails closed (404) for missing, blank, or unparseable release timestamps',
 })
 
 // ---------------------------------------------------------------------------
-// 4. Unreviewed Challenges and Unapproved Structured Blocks
+// 4. Publication and Structure
 // ---------------------------------------------------------------------------
 
-test('fails closed (404) for unreviewed Challenges (adaptationReviewed !== true)', async () => {
-  const unreviewed = makeValidChallengeDoc({
-    editorialEligibility: {
-      adaptationReviewed: false,
-    },
+test('fails closed (404) for Challenges without release intent', async () => {
+  const unscheduled = makeValidChallengeDoc({
+    releaseAt: undefined,
   })
-  const mockFetch = createMockFetch(() => new Response(JSON.stringify({ result: unreviewed }), { status: 200 }))
+  const mockFetch = createMockFetch(() => new Response(JSON.stringify({ result: unscheduled }), { status: 200 }))
 
   const req = new Request('http://localhost/api/challenges/test-published-challenge')
   const res = await handleGatewayRequest(req, TEST_ENV, {
@@ -244,7 +242,7 @@ test('fails closed (404) for unreviewed Challenges (adaptationReviewed !== true)
   assert.equal(res.status, 404)
 })
 
-test('fails closed (404) if any structured block is proposed or unapproved', async () => {
+test('fails closed (404) if a structured block lacks required content', async () => {
   const reviewedBlockTypes = [
     'comparisonBlock',
     'visualCardsBlock',
@@ -265,7 +263,6 @@ test('fails closed (404) if any structured block is proposed or unapproved', asy
             {
               _key: 'block-sub',
               _type: blockType,
-              reviewStatus: 'proposed', // Not approved!
             },
           ],
         },
@@ -331,7 +328,7 @@ test('returns identical 404 without leaking manuscript data for nonexistent and 
 // 7. Public Catalog Exclusion of Unreleased Challenges and Unapproved Blocks
 // ---------------------------------------------------------------------------
 
-test('GET /api/challenges excludes unreleased and unreviewed Challenges', async () => {
+test('GET /api/challenges excludes unreleased and withdrawn Challenges', async () => {
   const released = makeValidChallengeDoc({
     _id: 'doc-released-1',
     slug: 'released-1',
@@ -344,11 +341,11 @@ test('GET /api/challenges excludes unreleased and unreviewed Challenges', async 
     title: 'Future 1',
     releaseAt: '2026-11-10T12:00:00Z',
   })
-  const unreviewed = makeValidChallengeDoc({
-    _id: 'doc-unreviewed-1',
-    slug: 'unreviewed-1',
-    title: 'Unreviewed 1',
-    editorialEligibility: { adaptationReviewed: false },
+  const withdrawn = makeValidChallengeDoc({
+    _id: 'doc-withdrawn-1',
+    slug: 'withdrawn-1',
+    title: 'Withdrawn 1',
+    withdrawn: true,
   })
 
   const mockFetch = createMockFetch((url) => {
@@ -356,7 +353,7 @@ test('GET /api/challenges excludes unreleased and unreviewed Challenges', async 
     assert.ok(url.searchParams.get('query')?.includes('_type == "challenge"'))
     assert.ok(url.searchParams.get('$nowUtc'))
     // Simulate upstream returning items (e.g. if GROQ returned mixed or post-filter checks)
-    return new Response(JSON.stringify({ result: [released, future, unreviewed] }), { status: 200 })
+    return new Response(JSON.stringify({ result: [released, future, withdrawn] }), { status: 200 })
   })
 
   const req = new Request('http://localhost/api/challenges')
@@ -373,7 +370,7 @@ test('GET /api/challenges excludes unreleased and unreviewed Challenges', async 
   assert.equal(body.challenges[0].title, 'Released 1')
 })
 
-test('GET /api/challenges excludes Challenges with unapproved structured blocks, leaking neither title nor summary', async () => {
+test('GET /api/challenges excludes Challenges with invalid structured blocks, leaking neither title nor summary', async () => {
   const normalChallenge = makeValidChallengeDoc({
     _id: 'doc-normal-1',
     slug: 'normal-teaching',
@@ -394,13 +391,12 @@ test('GET /api/challenges excludes Challenges with unapproved structured blocks,
     ],
   })
 
-  const unapprovedBlockChallenge = makeValidChallengeDoc({
+  const invalidBlockChallenge = makeValidChallengeDoc({
     _id: 'doc-unapproved-blocks',
     slug: 'unapproved-blocks-teaching',
-    title: 'Hidden Unapproved Teaching',
-    summary: 'Secret unapproved summary text',
+    title: 'Hidden Invalid Teaching',
+    summary: 'Secret invalid summary text',
     releaseAt: '2026-11-01T12:00:00Z',
-    unapprovedBlockCount: 1, // Upstream computed unapproved count
     screens: [
       {
         _key: 's2',
@@ -408,18 +404,19 @@ test('GET /api/challenges excludes Challenges with unapproved structured blocks,
         screenLabel: 'Step 1',
         heading: 'Draft Step',
         blocks: [
-          { _key: 'b2', _type: 'comparisonBlock', reviewStatus: 'proposed' },
+          { _key: 'b2', _type: 'comparisonBlock' },
         ],
       },
     ],
   })
 
   const mockFetch = createMockFetch((url) => {
-    // Assert that the GROQ query itself filters unapproved blocks
+    // The private query retrieves the screens for validation.
     const query = url.searchParams.get('query') ?? ''
-    assert.ok(query.includes('count(screens[].blocks[_type in ["comparisonBlock"'))
+    assert.ok(query.includes('"screens": screens[]'))
+    assert.equal(query.includes('reviewStatus'), false)
 
-    return new Response(JSON.stringify({ result: [normalChallenge, unapprovedBlockChallenge] }), {
+    return new Response(JSON.stringify({ result: [normalChallenge, invalidBlockChallenge] }), {
       status: 200,
     })
   })
@@ -438,8 +435,8 @@ test('GET /api/challenges excludes Challenges with unapproved structured blocks,
 
   // Verify that neither title nor summary of the unapproved block challenge leaked
   const serialized = JSON.stringify(body)
-  assert.equal(serialized.includes('Hidden Unapproved Teaching'), false)
-  assert.equal(serialized.includes('Secret unapproved summary text'), false)
+  assert.equal(serialized.includes('Hidden Invalid Teaching'), false)
+  assert.equal(serialized.includes('Secret invalid summary text'), false)
   assert.equal(serialized.includes('unapprovedBlockCount'), false)
 })
 
@@ -555,6 +552,7 @@ test('deep allowlist drops unexpected injected fields across nested screens, blo
                   _key: 'pt-1',
                   _type: 'block',
                   style: 'normal',
+                  markDefs: [],
                   secretPtMeta: 'CONFIDENTIAL_PT_META',
                   children: [
                     {
@@ -570,7 +568,7 @@ test('deep allowlist drops unexpected injected fields across nested screens, blo
             },
             right: {
               title: 'Right Title',
-              body: [],
+              body: [{ _key: 'pt-2', _type: 'block', style: 'normal', markDefs: [], children: [{ _key: 'right-span', _type: 'span', text: 'Right text', marks: [] }] }],
             },
           },
         ],
@@ -1208,24 +1206,17 @@ test('withholds Scripture passage text and fails closed (404) when usage rights 
 })
 
 // ---------------------------------------------------------------------------
-// 16. Catalog unapprovedBlockCount Fail-Closed Postcheck Hardening
+// 16. Catalog screen validation Fail-Closed Postcheck Hardening
 // ---------------------------------------------------------------------------
 
-test('catalog postcheck fails closed when unapprovedBlockCount is missing, null, or non-numeric', async () => {
-  const invalidCounts = [
-    undefined, // Missing
-    null,      // Null
-    '0',       // String zero
-    NaN,       // Non-finite
-    Infinity,  // Non-finite
-    1,         // Non-zero
-  ]
+test('catalog postcheck fails closed when screens are missing or malformed', async () => {
+  const invalidScreens = [undefined, null, 'invalid', [], [{ _type: 'challengeScreen', blocks: [] }]]
 
-  for (const count of invalidCounts) {
+  for (const screens of invalidScreens) {
     const item = makeValidChallengeDoc({
-      _id: 'doc-count-test',
-      slug: 'count-test',
-      unapprovedBlockCount: count,
+      _id: 'doc-screen-test',
+      slug: 'screen-test',
+      screens,
     })
     const mockFetch = createMockFetch(() => new Response(JSON.stringify({ result: [item] }), { status: 200 }))
     const req = new Request('http://localhost/api/challenges')
@@ -1236,7 +1227,7 @@ test('catalog postcheck fails closed when unapprovedBlockCount is missing, null,
     assert.equal(res.status, 200)
     const body = await res.json() as { ok: boolean; challenges: unknown[] }
     assert.equal(body.ok, true)
-    assert.equal(body.challenges.length, 0, `unapprovedBlockCount value ${String(count)} must fail closed and be excluded from catalog`)
+    assert.equal(body.challenges.length, 0, `Invalid screen data must fail closed and be excluded from catalog`)
   }
 })
 

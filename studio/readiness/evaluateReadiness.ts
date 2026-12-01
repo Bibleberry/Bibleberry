@@ -1,5 +1,5 @@
+import {isReleasedCard, isScheduledMonth} from '../../src/gateway/publicationIntent'
 import {
-  ALLOWED_REVIEWER_ROLES,
   ASSET_REVISION_PATTERN,
   CARD_PLACEHOLDER_PATTERN,
   SLUG_TOKEN_PATTERN,
@@ -30,12 +30,11 @@ import type {
 } from './types'
 
 export const AUTHORITY_DISCLAIMER =
-  'Read-only operational readiness inspector. Does not approve, finalize, publish, or authorize reader release; Sanity Studio publish validation and the Cloudflare Release Gateway embargo rules remain authoritative.'
+  'Read-only operational readiness inspector. Finalization, publishing and reader release use separate authorities; Sanity Studio publish validation and the Cloudflare Release Gateway embargo rules remain authoritative.'
 
 export const SCHEMA_VALIDATION_DISCLAIMER =
   'Evaluates metadata-only projections against Bibleberry’s monthly schema contracts. Full teaching bodies, artwork URLs, and raw Sanity payloads are not queried; run Studio’s full document validation on the editor form before publishing.'
 
-const VALID_EDITORIAL_STATUSES = new Set(['draft', 'inReview', 'approved', 'scheduled'])
 /** Mirrors the challengeType options in schemaTypes/documents/challenge.ts and the gateway allowlist. */
 const READER_CHALLENGE_TYPES = new Set(['teaching', 'discipline', 'reflection', 'memorization'])
 
@@ -123,7 +122,6 @@ function evaluateChallengeMetadata(
   blockingIssues: string[]
   reviewIssues: string[]
   title?: string
-  isUnreviewedOrUnapproved: boolean
   isWithdrawn: boolean
   hasScriptureRightsIssue: boolean
 } {
@@ -146,7 +144,6 @@ function evaluateChallengeMetadata(
       blockingIssues,
       reviewIssues,
       title,
-      isUnreviewedOrUnapproved: false,
       isWithdrawn: false,
       hasScriptureRightsIssue: false,
     }
@@ -157,7 +154,6 @@ function evaluateChallengeMetadata(
   }
 
   const target = published ?? draft!
-  let isUnreviewedOrUnapproved = false
   let isWithdrawn = false
   let hasScriptureRightsIssue = false
 
@@ -180,24 +176,6 @@ function evaluateChallengeMetadata(
         `Challenge "${baseId}" has challengeType "${String(target.challengeType ?? 'unset')}" (must be one of ${[...READER_CHALLENGE_TYPES].join(', ')}).`,
       )
     }
-  }
-
-  if (target.adaptationReviewed !== true) {
-    isUnreviewedOrUnapproved = true
-    blockingIssues.push(`Challenge "${baseId}" has not completed editorial adaptation review (adaptationReviewed = true).`)
-  }
-
-  if (!isNonEmptyString(target.reviewedBy) || !isValidIsoTimestamp(target.reviewedAt)) {
-    isUnreviewedOrUnapproved = true
-    blockingIssues.push(`Challenge "${baseId}" is missing reviewedBy or a valid reviewedAt timestamp.`)
-  }
-
-  if (typeof target.unapprovedBlockCount !== 'number' || target.unapprovedBlockCount > 0) {
-    isUnreviewedOrUnapproved = true
-    const countLabel = typeof target.unapprovedBlockCount === 'number'
-      ? `${target.unapprovedBlockCount} unapproved structured editorial block${target.unapprovedBlockCount === 1 ? '' : 's'}`
-      : 'unverified structured editorial blocks'
-    blockingIssues.push(`Challenge "${baseId}" has ${countLabel} awaiting approval.`)
   }
 
   if (typeof target.screenCount !== 'number' || target.screenCount < 1) {
@@ -250,12 +228,6 @@ function evaluateChallengeMetadata(
     if (draft.withdrawn === true && published?.withdrawn !== true) {
       draftNotes.push('draft marks Challenge withdrawn')
     }
-    if (draft.adaptationReviewed !== true) {
-      draftNotes.push('draft adaptationReviewed is false')
-    }
-    if (typeof draft.unapprovedBlockCount === 'number' && draft.unapprovedBlockCount > 0) {
-      draftNotes.push(`draft has ${draft.unapprovedBlockCount} unapproved block(s)`)
-    }
     const detail = draftNotes.length > 0 ? ` (${draftNotes.join('; ')})` : ''
     reviewIssues.push(`Challenge "${baseId}" has unpublished draft edits${detail}.`)
   }
@@ -267,7 +239,6 @@ function evaluateChallengeMetadata(
     blockingIssues,
     reviewIssues,
     title,
-    isUnreviewedOrUnapproved,
     isWithdrawn,
     hasScriptureRightsIssue,
   }
@@ -303,8 +274,8 @@ function evaluateLinkedCardMetadata(
   if (target.withdrawn !== undefined && target.withdrawn !== null && target.withdrawn !== false) {
     blockingIssues.push(`Scripture Card "${cardBaseId}" is marked withdrawn.`)
   }
-  if (target.editorialStatus !== 'approved') {
-    blockingIssues.push(`Scripture Card "${cardBaseId}" has editorialStatus "${String(target.editorialStatus ?? 'unset')}" (must be "approved").`)
+  if (!isReleasedCard(target)) {
+    blockingIssues.push(`Scripture Card "${cardBaseId}" is held or lacks release intent.`)
   }
   if (target.cardCategory !== expectedCategory) {
     blockingIssues.push(`Scripture Card "${cardBaseId}" has cardCategory "${String(target.cardCategory ?? 'unset')}" (expected "${expectedCategory}").`)
@@ -384,19 +355,6 @@ function evaluateLinkedCardMetadata(
     blockingIssues.push(`Scripture Card "${cardBaseId}" is missing confirmed Scripture translation usage rights (${target.translation}).`)
   }
 
-  if (!isNonEmptyString(target.reviewedBy)) {
-    blockingIssues.push(`Scripture Card "${cardBaseId}" is missing editorialReview.reviewedBy.`)
-  }
-  if (
-    typeof target.reviewerRole !== 'string' ||
-    !(ALLOWED_REVIEWER_ROLES as readonly string[]).includes(target.reviewerRole)
-  ) {
-    blockingIssues.push(`Scripture Card "${cardBaseId}" has missing or invalid editorialReview.reviewerRole.`)
-  }
-  if (!isValidIsoTimestamp(target.reviewedAt)) {
-    blockingIssues.push(`Scripture Card "${cardBaseId}" is missing a valid editorialReview.reviewedAt timestamp.`)
-  }
-
   if (presence === 'publishedWithDraftEdits') {
     reviewIssues.push(`Scripture Card "${cardBaseId}" has unpublished draft edits relative to its published version.`)
   }
@@ -461,7 +419,6 @@ function buildEmptyFailClosedReport(
       publishedAndReadyCount: 0,
       draftOnlyCount: 0,
       missingCount: 0,
-      unreviewedOrUnapprovedCount: 0,
       withdrawnCount: 0,
       scriptureRightsIssuesCount: 0,
       draftPendingEditsCount: 0,
@@ -478,7 +435,7 @@ function buildEmptyFailClosedReport(
       discoveryCount: 0,
       subsetViolationsCount: 0,
       linkedCardCount: 0,
-      publishedApprovedCardCount: 0,
+      publishedReleasedCardCount: 0,
       legacyReservedCardCount: 0,
       unlinkedDiscoveryOrFullMonthCount: 0,
       fullMonthCardStatus: 'unlinked',
@@ -622,7 +579,6 @@ export function evaluateMonthlyReadiness(
         publishedAndReadyCount: 0,
         draftOnlyCount: 0,
         missingCount: 0,
-        unreviewedOrUnapprovedCount: 0,
         withdrawnCount: 0,
         scriptureRightsIssuesCount: 0,
         draftPendingEditsCount: 0,
@@ -639,7 +595,7 @@ export function evaluateMonthlyReadiness(
         discoveryCount: 0,
         subsetViolationsCount: 0,
         linkedCardCount: 0,
-        publishedApprovedCardCount: 0,
+        publishedReleasedCardCount: 0,
         legacyReservedCardCount: 0,
         unlinkedDiscoveryOrFullMonthCount: 0,
         fullMonthCardStatus: 'unlinked',
@@ -755,11 +711,11 @@ export function evaluateMonthlyReadiness(
 
   if (monthPresence === 'draftOnly') {
     pushFinding({
-      severity: activeMonthDoc.editorialStatus === 'scheduled' ? 'blocking' : 'needsReview',
+      severity: isScheduledMonth(activeMonthDoc) ? 'blocking' : 'needsReview',
       category: 'identity',
       perspective: 'draft',
       message:
-        activeMonthDoc.editorialStatus === 'scheduled'
+        isScheduledMonth(activeMonthDoc)
           ? `Month status is "scheduled" in draft, but "${expectedMonthId}" has not been published to Sanity's published perspective for the Release Gateway.`
           : `Monthly publication "${expectedMonthId}" exists only as a Sanity draft (not yet published).`,
       editorTarget: monthEditorTarget,
@@ -774,89 +730,17 @@ export function evaluateMonthlyReadiness(
     })
   }
 
-  // 2. Editorial status & review attribution
-  const editorialStatus = activeMonthDoc.editorialStatus
-  if (typeof editorialStatus !== 'string' || !VALID_EDITORIAL_STATUSES.has(editorialStatus)) {
-    pushFinding({
-      severity: 'blocking',
-      category: 'review',
-      perspective: activePerspective,
-      path: 'editorialStatus',
-      message: `Invalid or unset editorialStatus "${String(editorialStatus ?? 'unset')}".`,
-      editorTarget: monthEditorTarget,
-    })
-  } else if (editorialStatus === 'draft' || editorialStatus === 'inReview') {
-    pushFinding({
-      severity: 'needsReview',
-      category: 'review',
-      perspective: activePerspective,
-      path: 'editorialStatus',
-      message: `Month editorialStatus is "${editorialStatus}". Move to "approved" and "scheduled" after editorial review and finalization.`,
-      editorTarget: monthEditorTarget,
-    })
-  } else {
-    pushFinding({
-      severity: 'informational',
-      category: 'review',
-      perspective: activePerspective,
-      path: 'editorialStatus',
-      message:
-        editorialStatus === 'scheduled'
-          ? 'Month editorialStatus is "scheduled". Cloudflare Gateway still enforces advance preview and month-start dates.'
-          : 'Month editorialStatus is "approved" (ready to set "scheduled" when publishing).',
-    })
-  }
-
-  const review = activeMonthDoc.editorialReview
-  if (!isNonEmptyString(review?.reviewedBy)) {
-    pushFinding({
-      severity: 'blocking',
-      category: 'review',
-      perspective: activePerspective,
-      path: 'editorialReview.reviewedBy',
-      message: 'Monthly editorialReview.reviewedBy must be recorded before approving or scheduling.',
-      editorTarget: monthEditorTarget,
-    })
-  }
-  if (
-    typeof review?.reviewerRole !== 'string' ||
-    !(ALLOWED_REVIEWER_ROLES as readonly string[]).includes(review.reviewerRole)
-  ) {
-    pushFinding({
-      severity: 'blocking',
-      category: 'review',
-      perspective: activePerspective,
-      path: 'editorialReview.reviewerRole',
-      message: 'Select a valid editorialReview.reviewerRole ("theological_editorial" or "technical_synthetic").',
-      editorTarget: monthEditorTarget,
-    })
-  } else if (review.reviewerRole === 'technical_synthetic') {
-    pushFinding({
-      severity: 'informational',
-      category: 'review',
-      perspective: activePerspective,
-      path: 'editorialReview.reviewerRole',
-      message: 'Review attribution is "technical_synthetic" (technical/synthetic QA only — not Alexis’s theological approval).',
-    })
-  } else {
-    pushFinding({
-      severity: 'informational',
-      category: 'review',
-      perspective: activePerspective,
-      path: 'editorialReview.reviewerRole',
-      message: 'Review attribution is "theological_editorial".',
-    })
-  }
-  if (!isValidIsoTimestamp(review?.reviewedAt)) {
-    pushFinding({
-      severity: 'blocking',
-      category: 'review',
-      perspective: activePerspective,
-      path: 'editorialReview.reviewedAt',
-      message: 'Record a valid editorialReview.reviewedAt timestamp before approving or scheduling.',
-      editorTarget: monthEditorTarget,
-    })
-  }
+  const scheduled = isScheduledMonth(activeMonthDoc)
+  pushFinding({
+    severity: scheduled ? 'informational' : 'needsReview',
+    category: 'publication',
+    perspective: activePerspective,
+    path: 'publicationStatus',
+    message: scheduled
+      ? 'Month is scheduled. The gateway enforces preview and month-start dates.'
+      : 'Month is held. Set its release intent to scheduled after finalizing.',
+    editorTarget: monthEditorTarget,
+  })
 
   // 3. Introduction & Welcome screens
   const previewScreenCount = activeMonthDoc.introduction?.previewScreenCount ?? 0
@@ -874,7 +758,7 @@ export function evaluateMonthlyReadiness(
       category: 'introduction',
       perspective: activePerspective,
       path: 'introduction.previewScreens',
-      message: 'At least one introduction preview screen is required before approving, finalizing, or scheduling.',
+      message: 'At least one introduction preview screen is required before finalizing or scheduling.',
       editorTarget: monthEditorTarget,
     })
   } else {
@@ -906,7 +790,7 @@ export function evaluateMonthlyReadiness(
       category: 'introduction',
       perspective: activePerspective,
       path: 'introduction.welcomeScreen',
-      message: 'A complete month-start Welcome screen (with at least one block) is required before approving, finalizing, or scheduling.',
+      message: 'A complete month-start Welcome screen (with at least one block) is required before finalizing or scheduling.',
       editorTarget: monthEditorTarget,
     })
   } else if (welcomeInvalidBlockCount > 0) {
@@ -1244,7 +1128,6 @@ export function evaluateMonthlyReadiness(
   let publishedAndReadyCount = 0
   let draftOnlyCount = 0
   let missingCount = 0
-  let unreviewedOrUnapprovedCount = 0
   let withdrawnCount = 0
   let scriptureRightsIssuesCount = 0
   let draftPendingEditsCount = 0
@@ -1256,7 +1139,6 @@ export function evaluateMonthlyReadiness(
     if (evalResult.presence === 'draftOnly') draftOnlyCount += 1
     if (evalResult.presence === 'missing') missingCount += 1
     if (evalResult.presence === 'publishedWithDraftEdits') draftPendingEditsCount += 1
-    if (evalResult.isUnreviewedOrUnapproved) unreviewedOrUnapprovedCount += 1
     if (evalResult.isWithdrawn) withdrawnCount += 1
     if (evalResult.hasScriptureRightsIssue) scriptureRightsIssuesCount += 1
 
@@ -1441,7 +1323,7 @@ export function evaluateMonthlyReadiness(
   const discoverySummaries: DiscoveryReadinessSummary[] = []
   const checkedCardBaseIds = new Set<string>()
   let subsetViolationsCount = 0
-  let publishedApprovedCardCount = 0
+  let publishedReleasedCardCount = 0
   let legacyReservedCardCount = 0
   let unlinkedDiscoveryOrFullMonthCount = 0
 
@@ -1572,7 +1454,7 @@ export function evaluateMonthlyReadiness(
     )
     if (!checkedCardBaseIds.has(baseId)) {
       checkedCardBaseIds.add(baseId)
-      if (cardEval.ready) publishedApprovedCardCount += 1
+      if (cardEval.ready) publishedReleasedCardCount += 1
       for (const msg of cardEval.blockingIssues) {
         pushFinding({
           severity: 'blocking',
@@ -1982,20 +1864,6 @@ export function evaluateMonthlyReadiness(
         editorTarget: previewNewsEditorTarget,
       })
     }
-    if (
-      !isNonEmptyString(activeNewsDoc.reviewedBy) ||
-      typeof activeNewsDoc.reviewerRole !== 'string' ||
-      !(ALLOWED_REVIEWER_ROLES as readonly string[]).includes(activeNewsDoc.reviewerRole) ||
-      !isValidIsoTimestamp(activeNewsDoc.reviewedAt)
-    ) {
-      pushFinding({
-        severity: 'blocking',
-        category: 'previewNews',
-        perspective: newsPerspective,
-        message: `Preview News "${expectedPreviewNewsId}" is missing complete editorialReview (reviewedBy, reviewerRole, reviewedAt).`,
-        editorTarget: previewNewsEditorTarget,
-      })
-    }
   }
 
   const counts = {
@@ -2030,11 +1898,8 @@ export function evaluateMonthlyReadiness(
       presence: monthPresence,
       activeSourcePerspective: activePerspective,
       title: activeMonthDoc.title,
-      editorialStatus: activeMonthDoc.editorialStatus,
+      publicationStatus: isScheduledMonth(activeMonthDoc) ? 'scheduled' : 'held',
       withdrawn: activeMonthDoc.withdrawn === true,
-      reviewerRole: activeMonthDoc.editorialReview?.reviewerRole,
-      reviewedBy: activeMonthDoc.editorialReview?.reviewedBy,
-      reviewedAt: activeMonthDoc.editorialReview?.reviewedAt,
       editorTarget: monthEditorTarget,
     },
     calendarSummary: {
@@ -2052,7 +1917,6 @@ export function evaluateMonthlyReadiness(
       publishedAndReadyCount,
       draftOnlyCount,
       missingCount,
-      unreviewedOrUnapprovedCount,
       withdrawnCount,
       scriptureRightsIssuesCount,
       draftPendingEditsCount,
@@ -2069,7 +1933,7 @@ export function evaluateMonthlyReadiness(
       discoveryCount: discoveries.length,
       subsetViolationsCount,
       linkedCardCount: checkedCardBaseIds.size,
-      publishedApprovedCardCount,
+      publishedReleasedCardCount,
       legacyReservedCardCount,
       unlinkedDiscoveryOrFullMonthCount,
       fullMonthCardStatus,

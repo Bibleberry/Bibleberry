@@ -1,4 +1,4 @@
-import { hasValidChallengeScreens } from '../cms/sanity/mapChallenge.ts'
+import { hasValidChallengeScreens } from '../../studio/schemaTypes/challengeReaderShape.ts'
 import { YEAR_MONTH_PATTERN, isValidCivilDate } from './localRelease.ts'
 import { isScheduledMonth } from './publicationIntent.ts'
 import type { GatewayCalendarSlot, GatewayCatalogSummary } from './types.ts'
@@ -190,11 +190,11 @@ function evaluateChallengeRelease(
 
   // Legacy unslotted fallback path: requires explicit UTC releaseAt timestamp.
   const releaseAt = doc.releaseAt
-  if (typeof releaseAt !== 'string' || releaseAt.trim().length === 0) {
+  if (typeof releaseAt !== 'string' || !/(?:Z|[+-]\d{2}:\d{2})$/.test(releaseAt)) {
     return { ok: false, reason: 'invalidTimestamp' }
   }
   const releaseTime = Date.parse(releaseAt)
-  if (!Number.isFinite(releaseTime)) {
+  if (!Number.isFinite(releaseTime) || !Number.isFinite(nowTime)) {
     return { ok: false, reason: 'invalidTimestamp' }
   }
   if (releaseTime > nowTime) {
@@ -443,7 +443,7 @@ export function sanitizeBlock(rawBlock: Record<string, unknown>): Record<string,
     case 'reflectionBlock': {
       base.question = String(rawBlock.question ?? '')
       const choices = Array.isArray(rawBlock.choices) ? rawBlock.choices : []
-      base.choices = choices
+      if (Array.isArray(rawBlock.choices)) base.choices = choices
         .filter(c => c && typeof c === 'object')
         .map(c => {
           const choice = c as Record<string, unknown>
@@ -525,13 +525,13 @@ function validateAndProjectBase(
 
   const doc = rawDoc
 
-  // 1. Must be a canonical published document ID (no drafts.* / versions.* / namespace delimiter)
+  // Must be a canonical published document ID (no drafts.* / versions.* / namespace delimiter)
   const id = doc._id
-  if (typeof id !== 'string' || id.trim().length === 0 || hasNamespaceDelimiter(id)) {
+  if (typeof id !== 'string' || id.trim().length === 0 || id !== id.trim() || hasNamespaceDelimiter(id)) {
     return { ok: false, reason: 'draftDocument' }
   }
 
-  // 3. Evaluate dual-path release authorization (slotted monthly vs unslotted legacy)
+  // Evaluate dual-path release authorization (slotted monthly vs unslotted legacy)
   const release = evaluateChallengeRelease(doc, id, nowTime, authorizedLocalDate)
   if (!release.ok) {
     return release
@@ -559,7 +559,7 @@ function validateAndProjectBase(
       ? doc.sequence
       : undefined
 
-  // 7. Deep allowlist summary projection (never synthesizes sequence or releaseAt)
+  // Deep allowlist summary projection (never synthesizes sequence or releaseAt)
   const summary: GatewayCatalogSummary = {
     _id: id,
     _type: 'challenge',

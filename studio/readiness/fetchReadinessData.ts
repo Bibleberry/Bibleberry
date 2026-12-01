@@ -1,7 +1,7 @@
 import {
   ALLOWED_CHALLENGE_BLOCK_TYPES,
   ALLOWED_INTRO_BLOCK_TYPES,
-  stripDraftPrefix,
+  stripDraftPrefix
 } from '../schemaTypes/monthlyHelpers'
 import {evaluateMonthlyReadiness, isAuthorizedDataset, isValidTargetYearMonth} from './evaluateReadiness'
 import type {
@@ -12,7 +12,7 @@ import type {
   PreviewNewsMetadata,
   ReadinessDatasetSnapshot,
   ReadOnlySanityClient,
-  ScriptureCardMetadata,
+  ScriptureCardMetadata
 } from './types'
 
 export const DEFAULT_SANITY_PROJECT_ID = '80016lrq'
@@ -49,14 +49,9 @@ export const MONTH_PUBLICATION_METADATA_QUERY = `*[_type == "monthlyPublication"
   "hasCoverImageAlt": defined(coverImage.alt) && length(coverImage.alt) > 0,
   "defaultSeriesRef": defaultSeries._ref,
   "previewNewsRef": previewNews._ref,
+  publicationStatus,
   editorialStatus,
   withdrawn,
-  "editorialReview": {
-    "reviewedBy": editorialReview.reviewedBy,
-    "reviewerRole": editorialReview.reviewerRole,
-    "reviewedAt": editorialReview.reviewedAt,
-    "hasReviewNotes": defined(editorialReview.reviewNotes) && length(editorialReview.reviewNotes) > 0
-  },
   "introduction": {
     "previewScreenCount": count(introduction.previewScreens),
     "previewScreensMissingBlocksCount": count(introduction.previewScreens[!defined(blocks) || count(blocks) == 0]),
@@ -131,11 +126,7 @@ export const CHALLENGES_METADATA_QUERY = `*[_type == "challenge" && _id in $ids]
   "screenCount": count(screens),
   "screensMissingKeyCount": count(screens[!defined(_key) || length(_key) == 0]),
   "screensMissingBlocksCount": count(screens[!defined(blocks) || count(blocks) == 0]),
-  "invalidBlockCount": count(screens[].blocks[${INVALID_CHALLENGE_BLOCK_PREDICATE_GROQ}]),
-  "adaptationReviewed": editorialReview.adaptationReviewed,
-  "reviewedBy": editorialReview.reviewedBy,
-  "reviewedAt": editorialReview.reviewedAt,
-  "unapprovedBlockCount": count(screens[].blocks[_type in ["comparisonBlock", "visualCardsBlock", "connectedSequenceBlock", "reflectionBlock", "optionalStudyBlock"] && reviewStatus != "approved"])
+  "invalidBlockCount": count(screens[].blocks[${INVALID_CHALLENGE_BLOCK_PREDICATE_GROQ}])
 }`
 
 export const CARDS_METADATA_QUERY = `*[_type == "scriptureCard" && _id in $ids]{
@@ -146,6 +137,7 @@ export const CARDS_METADATA_QUERY = `*[_type == "scriptureCard" && _id in $ids]{
   "slug": slug.current,
   cardCategory,
   plannedYearMonth,
+  publicationStatus,
   editorialStatus,
   withdrawn,
   "hasArtwork": defined(artwork.asset._ref),
@@ -174,10 +166,7 @@ export const CARDS_METADATA_QUERY = `*[_type == "scriptureCard" && _id in $ids]{
   "book": scriptureCitation.book,
   "scriptureReference": scriptureCitation.reference,
   "translation": scriptureCitation.translation,
-  "scriptureRightsConfirmed": scriptureCitation.usageRightsConfirmed,
-  "reviewedBy": editorialReview.reviewedBy,
-  "reviewerRole": editorialReview.reviewerRole,
-  "reviewedAt": editorialReview.reviewedAt
+  "scriptureRightsConfirmed": scriptureCitation.usageRightsConfirmed
 }`
 
 export const PREVIEW_NEWS_METADATA_QUERY = `*[_type == "newsArticle" && _id in $ids]{
@@ -193,10 +182,7 @@ export const PREVIEW_NEWS_METADATA_QUERY = `*[_type == "newsArticle" && _id in $
   "hasSummary": defined(summary) && length(summary) > 0,
   "hasBody": defined(body) && count(body) > 0,
   "hasCoverImage": defined(coverImage.asset._ref),
-  "hasCoverImageAlt": defined(coverImage.alt) && length(coverImage.alt) > 0,
-  "reviewedBy": editorialReview.reviewedBy,
-  "reviewerRole": editorialReview.reviewerRole,
-  "reviewedAt": editorialReview.reviewedAt
+  "hasCoverImageAlt": defined(coverImage.alt) && length(coverImage.alt) > 0
 }`
 
 function classifyQueryError(error: unknown, signal?: AbortSignal): NonNullable<ReadinessDatasetSnapshot['queryFailure']> {
@@ -344,7 +330,7 @@ export async function fetchReadinessSnapshot({
   dataset,
   projectId,
   yearMonth,
-  signal,
+  signal
 }: {
   client: ReadOnlySanityClient | null | undefined
   dataset: string | undefined | null

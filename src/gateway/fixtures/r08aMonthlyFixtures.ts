@@ -683,7 +683,7 @@ export function toDereferencedMonthlyPreviewDoc(
                 adaptationReviewed: ch.editorialReview.adaptationReviewed,
                 reviewedAt: ch.editorialReview.reviewedAt,
               },
-              unapprovedBlockCount: countUnapprovedBlocks(ch.screens),
+              screens: ch.screens,
               primaryScripture: ch.primaryScripture,
               assignedMonthIds: computeAssignedMonthIds(ch._id, monthsByYearMonth.values()),
             }
@@ -747,7 +747,7 @@ export function toDereferencedMonthlyDetailDoc(
                 adaptationReviewed: ch.editorialReview.adaptationReviewed,
                 reviewedAt: ch.editorialReview.reviewedAt,
               },
-              unapprovedBlockCount: countUnapprovedBlocks(ch.screens),
+              screens: ch.screens,
               primaryScripture: ch.primaryScripture,
               assignedMonthIds: computeAssignedMonthIds(ch._id, monthsByYearMonth.values()),
             }
@@ -867,7 +867,7 @@ export interface R08aNegativeVariants {
   /** Draft Challenge reference inside month-2098-04 */
   readonly draftChallengeRefGateway: Record<string, unknown>
   /** Unreviewed Challenge inside month-2098-04 */
-  readonly unreviewedChallengeGateway: Record<string, unknown>
+  readonly invalidScreensChallengeGateway: Record<string, unknown>
   /** Unlicensed Scripture passage Challenge inside month-2098-04 */
   readonly unlicensedScriptureChallengeGateway: Record<string, unknown>
   /** Invalid misaligned slot date inside month-2098-04 */
@@ -914,11 +914,11 @@ export function buildR08aNegativeVariants(): R08aNegativeVariants {
     ;(slots[4].challenge as Record<string, unknown>)._id = 'drafts.r08a-stg-2098-04-day-05'
   }
 
-  const unreviewedChallengeGateway = structuredClone(baseAprilDetail) as Record<string, unknown>
+  const invalidScreensChallengeGateway = structuredClone(baseAprilDetail) as Record<string, unknown>
   {
-    const slots = unreviewedChallengeGateway.slots as Record<string, unknown>[]
+    const slots = invalidScreensChallengeGateway.slots as Record<string, unknown>[]
     const ch = slots[5].challenge as Record<string, unknown>
-    ch.editorialEligibility = { adaptationReviewed: false }
+    ch.screens = []
   }
 
   const unlicensedScriptureChallengeGateway = structuredClone(baseAprilDetail) as Record<
@@ -1031,7 +1031,7 @@ export function buildR08aNegativeVariants(): R08aNegativeVariants {
     duplicateIntraMonthSlotGateway,
     foreignMonthSlotRefGateway,
     draftChallengeRefGateway,
-    unreviewedChallengeGateway,
+    invalidScreensChallengeGateway,
     unlicensedScriptureChallengeGateway,
     invalidSlotDateGateway,
     nonConformingMonthIdStudio,

@@ -86,7 +86,7 @@ function gatewayGroqEligible(month: EditableDoc | undefined): boolean {
     month &&
       month._id === MONTH_ID &&
       month.yearMonth === YEAR_MONTH &&
-      month.editorialStatus === 'scheduled' &&
+      (month.publicationStatus ?? month.editorialStatus) === 'scheduled' &&
       month.withdrawn !== true,
   )
 }
@@ -138,11 +138,8 @@ const VARIANTS: Record<string, (docs: Docs) => void> = {
   },
 
   // --- month-level editorial state
-  'month approved but not scheduled': docs => {
-    aprilMonth(docs).editorialStatus = 'approved'
-  },
-  'month still in review': docs => {
-    aprilMonth(docs).editorialStatus = 'inReview'
+  'month explicitly held despite legacy schedule': docs => {
+    aprilMonth(docs).publicationStatus = 'held'
   },
   'month withdrawn': docs => {
     aprilMonth(docs).withdrawn = true
@@ -154,10 +151,9 @@ const VARIANTS: Record<string, (docs: Docs) => void> = {
     aprilMonth(docs)._id = `${MONTH_ID}-synthetic`
   },
   'month missing editorial review': docs => {
-    aprilMonth(docs).editorialReview = {}
-  },
-  'month reviewer role not allowed': docs => {
-    aprilMonth(docs).editorialReview.reviewerRole = 'self_approved'
+    delete aprilMonth(docs).editorialReview
+    aprilMonth(docs).publicationStatus = 'scheduled'
+    delete aprilMonth(docs).editorialStatus
   },
   'month missing title': docs => {
     aprilMonth(docs).title = ''
@@ -224,12 +220,12 @@ const VARIANTS: Record<string, (docs: Docs) => void> = {
   },
 
   // --- Challenges in slots
-  'Challenge adaptation not reviewed': docs => {
-    aprilChallenge(docs, 6).editorialReview.adaptationReviewed = false
+  'Challenge has no screens': docs => {
+    aprilChallenge(docs, 6).screens = []
   },
-  'Challenge has an unapproved structured block': docs => {
+  'Challenge has an invalid structured block': docs => {
     const ch = aprilChallenge(docs, 6)
-    ch.screens[0].blocks.push({_key: 'cmp-unapproved', _type: 'comparisonBlock', reviewStatus: 'proposed'})
+    ch.screens[0].blocks.push({_type: 'comparisonBlock'})
   },
   'Challenge quotes Scripture without confirmed rights': docs => {
     aprilChallenge(docs, 7).primaryScripture = {
@@ -303,13 +299,11 @@ const EXPECTED: Record<string, {readiness: string; preview: string; detail: stri
   'complete scheduled month': {readiness: 'checksPass', preview: 'ok', detail: 'ok'},
   'formal rosterVersion 2 slot withdrawal': {readiness: 'checksPass', preview: 'ok', detail: 'ok'},
 
-  'month approved but not scheduled': {readiness: 'checksPass', preview: 'notReturnedByGroq', detail: 'notReturnedByGroq'},
-  'month still in review': {readiness: 'needsReview', preview: 'notReturnedByGroq', detail: 'notReturnedByGroq'},
   'month withdrawn': {readiness: 'blocked', preview: 'notReturnedByGroq', detail: 'notReturnedByGroq'},
   'month only exists as a draft': {readiness: 'blocked', preview: 'notReturnedByGroq', detail: 'notReturnedByGroq'},
   'month uses a non-conforming _id': {readiness: 'blocked', preview: 'notReturnedByGroq', detail: 'notReturnedByGroq'},
-  'month missing editorial review': {readiness: 'blocked', preview: 'unreviewed', detail: 'unreviewed'},
-  'month reviewer role not allowed': {readiness: 'blocked', preview: 'unreviewed', detail: 'unreviewed'},
+  'month missing editorial review': {readiness: 'checksPass', preview: 'ok', detail: 'ok'},
+  'month explicitly held despite legacy schedule': {readiness: 'needsReview', preview: 'notReturnedByGroq', detail: 'notReturnedByGroq'},
   'month missing title': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
 
   'no advance preview screens': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
@@ -326,8 +320,8 @@ const EXPECTED: Record<string, {readiness: string; preview: string; detail: stri
   'roster not finalized': {readiness: 'blocked', preview: 'invalidCalendarAssignment', detail: 'invalidCalendarAssignment'},
   'finalized roster differs from scheduled slots': {readiness: 'blocked', preview: 'invalidCalendarAssignment', detail: 'invalidCalendarAssignment'},
 
-  'Challenge adaptation not reviewed': {readiness: 'blocked', preview: 'unreviewed', detail: 'unreviewed'},
-  'Challenge has an unapproved structured block': {readiness: 'blocked', preview: 'unapprovedBlocks', detail: 'unapprovedBlocks'},
+  'Challenge has no screens': {readiness: 'blocked', preview: 'invalidScreens', detail: 'invalidScreens'},
+  'Challenge has an invalid structured block': {readiness: 'blocked', preview: 'invalidScreens', detail: 'invalidScreens'},
   'Challenge quotes Scripture without confirmed rights': {readiness: 'blocked', preview: 'unlicensedScripture', detail: 'unlicensedScripture'},
   'Challenge only exists as a draft': {readiness: 'blocked', preview: 'invalidCalendarAssignment', detail: 'invalidCalendarAssignment'},
   'Challenge emergency-withdrawn (immediate, roster unchanged)': {readiness: 'blocked', preview: 'ok', detail: 'ok'},
@@ -350,13 +344,6 @@ const EXPECTED: Record<string, {readiness: string; preview: string; detail: stri
  * here must agree.
  */
 const INTENDED_DIFFERENCES: Record<string, string> = {
-  'month approved but not scheduled':
-    'Readiness checks content, not the publish switch: an "approved" month that passes every check ' +
-    'reports checksPass with an informational "ready to set scheduled" finding, while the gateway ' +
-    'only serves editorialStatus "scheduled". This is the one difference where Studio is more ' +
-    'lenient than the gateway; it is safe only because the finding tells the editor the month is ' +
-    'not yet scheduled (asserted below). Owner accepted on 2026-11-28 (PR #374): this is readiness to ' +
-    'schedule, not reader availability, so it stays checksPass.',
   'Challenge emergency-withdrawn (immediate, roster unchanged)':
     'Gateway Option 4A: an emergency-withdrawn Challenge is suppressed immediately and the month ' +
     'stays live with that day unavailable. Readiness still blocks so the editor completes the formal ' +
@@ -371,7 +358,7 @@ interface Row {
   readiness: string
   preview: string
   detail: string
-  monthEditorialStatus: unknown
+  monthPublicationStatus: unknown
   findings: Array<{severity: string; path?: string; message: string}>
 }
 
@@ -397,7 +384,7 @@ async function evaluateAll(): Promise<Row[]> {
       label,
       readiness: report.overallStatus,
       ...gateway,
-      monthEditorialStatus: aprilMonth(docs)?.editorialStatus,
+      monthPublicationStatus: aprilMonth(docs)?.publicationStatus ?? aprilMonth(docs)?.editorialStatus,
       findings: report.findings,
     })
   }
@@ -434,7 +421,7 @@ test('readiness checksPass agrees with gateway acceptance except for the listed 
 test('SAFETY: a scheduled month that readiness reports as checksPass is always served by the gateway', async () => {
   const rows = await evaluateAll()
   for (const row of rows) {
-    if (row.readiness === 'checksPass' && row.monthEditorialStatus === 'scheduled') {
+    if (row.readiness === 'checksPass' && row.monthPublicationStatus === 'scheduled') {
       assert.ok(
         gatewayServes(row),
         `"${row.label}": editors see checksPass but readers get preview=${row.preview}, detail=${row.detail}`,
@@ -446,7 +433,7 @@ test('SAFETY: a scheduled month that readiness reports as checksPass is always s
 test('every gateway projection rejection of a scheduled month is blocking in readiness', async () => {
   const rows = await evaluateAll()
   for (const row of rows) {
-    if (row.monthEditorialStatus !== 'scheduled') continue
+    if (row.monthPublicationStatus !== 'scheduled') continue
     if (row.preview !== 'ok' || row.detail !== 'ok') {
       assert.equal(
         row.readiness,
@@ -457,14 +444,14 @@ test('every gateway projection rejection of a scheduled month is blocking in rea
   }
 })
 
-test('the lenient "approved but not scheduled" difference is visible to the editor', async () => {
-  const row = (await evaluateAll()).find(r => r.label === 'month approved but not scheduled')!
-  assert.equal(row.readiness, 'checksPass')
+test('an explicit hold is visible to the editor', async () => {
+  const row = (await evaluateAll()).find(r => r.label === 'month explicitly held despite legacy schedule')!
+  assert.equal(row.readiness, 'needsReview')
   assert.ok(
     row.findings.some(
-      f => f.path === 'editorialStatus' && f.severity === 'informational' && /set "scheduled"/.test(f.message),
+      f => f.path === 'publicationStatus' && f.severity === 'needsReview' && /held/.test(f.message),
     ),
-    'readiness must tell the editor an approved month is not yet scheduled',
+    'readiness must tell the editor the month is held',
   )
 })
 
@@ -637,7 +624,7 @@ test('D-1: genuinely linked thematic and full-month Cards pass readiness and pro
   })
   assert.equal(report.overallStatus, 'checksPass')
   assert.equal(report.discoveryAndCardSummary.linkedCardCount, 3)
-  assert.equal(report.discoveryAndCardSummary.publishedApprovedCardCount, 3)
+  assert.equal(report.discoveryAndCardSummary.publishedReleasedCardCount, 3)
   assert.equal(report.discoveryAndCardSummary.fullMonthCardStatus, 'linkedAndReady')
 
   const detailDoc = buildDetailDocWithLinkedCards(docs, cards, assets)
@@ -923,12 +910,6 @@ test('D-3: preview News readiness matches actual Gateway validateAndProjectNewsA
       mutate: n => { n.relatedMonth = {_type: 'reference', _ref: `drafts.${MONTH_ID}`, _weak: true} },
     },
     {
-      label: 'preview News missing editorialReview',
-      expectedReadiness: 'blocked',
-      expectedGatewayReason: 'unreviewed',
-      mutate: n => { n.editorialReview = {} },
-    },
-    {
       label: 'preview News exists only as draft',
       expectedReadiness: 'needsReview',
       expectedGatewayReason: 'draftDocument',
@@ -1155,7 +1136,7 @@ test('D-4: metadata-only Challenge block checks match /api/challenges/:slug and 
     )
 
     assert.equal(report.overallStatus, 'blocked', `${tc.label}: readiness must block`)
-    assert.deepEqual(gwCh, {ok: false, reason: 'unapprovedBlocks'}, `${tc.label}: gateway Challenge must reject`)
+    assert.deepEqual(gwCh, {ok: false, reason: 'invalidScreens'}, `${tc.label}: gateway Challenge must reject`)
   }
 
   // Explicit tested residual content-shape boundary:
@@ -1187,7 +1168,7 @@ test('D-4: metadata-only Challenge block checks match /api/challenges/:slug and 
     )
 
     assert.equal(report.overallStatus, 'checksPass')
-    assert.deepEqual(gwCh, {ok: false, reason: 'unapprovedBlocks'})
+    assert.deepEqual(gwCh, {ok: false, reason: 'invalidScreens'})
   }
 })
 

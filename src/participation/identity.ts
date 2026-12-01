@@ -14,8 +14,8 @@ import type {
  *
  * Architectural boundary note:
  * `parseStoredChallengeId` validates *storage key syntax and namespace isolation* during
- * deserialization. Matching `cms:<token>` does NOT prove a Challenge was published, editorially
- * approved, or released to readers — write admission belongs to `admission.ts`.
+ * deserialization. Matching `cms:<token>` does NOT prove a Challenge was published
+ * or released to readers — write admission belongs to `admission.ts`.
  */
 
 const CHALLENGE_TOKEN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
