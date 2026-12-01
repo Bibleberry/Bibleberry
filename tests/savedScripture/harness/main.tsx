@@ -1,4 +1,4 @@
-import { StrictMode, useState } from 'react'
+import { StrictMode, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '../../../src/index.css'
 import '../../../src/App.css'
@@ -23,6 +23,8 @@ function readParams() {
   return {
     mode: params.get('mode') === 'pure' ? 'pure' : 'host',
     large: params.get('large') === '1',
+    readOnly: params.get('readOnly') === '1',
+    deferredRemoval: params.get('deferredRemoval') === '1',
     status:
       params.get('status') === 'loading'
         ? ('loading' as const)
@@ -57,23 +59,44 @@ function PureFixtureHarness({
   large,
   status,
   empty,
+  readOnly,
+  deferredRemoval,
 }: {
   large: boolean
   status: 'loading' | 'ready' | 'readError'
   empty: boolean
+  readOnly: boolean
+  deferredRemoval: boolean
 }) {
   const [items, setItems] = useState<readonly SavedScriptureCollectionItem[]>(() =>
     empty ? [] : SYNTHETIC_ITEMS,
   )
+  const [canRemove, setCanRemove] = useState(!readOnly)
+  const [removalCalls, setRemovalCalls] = useState(0)
+  const settleRemoval = useRef<(() => void) | null>(null)
+
+  const removeItem = async (item: SavedScriptureCollectionItem) => {
+    setRemovalCalls(count => count + 1)
+    if (deferredRemoval) {
+      await new Promise<void>(resolve => { settleRemoval.current = resolve })
+      return
+    }
+    setItems(previous => previous.filter(entry => entry.key !== item.key))
+  }
 
   return (
     <main className={large ? 'reading-large' : ''}>
+      {deferredRemoval && (
+        <div>
+          <button onClick={() => setCanRemove(value => !value)}>Toggle removal capability</button>
+          <button onClick={() => settleRemoval.current?.()}>Settle removal</button>
+          <output aria-label="Removal calls">{removalCalls}</output>
+        </div>
+      )}
       <SavedScriptureCollectionView
         items={items}
         status={status}
-        onRemoveItem={item => {
-          setItems(prev => prev.filter(entry => entry.key !== item.key))
-        }}
+        onRemoveItem={canRemove ? removeItem : undefined}
       />
     </main>
   )
@@ -193,7 +216,7 @@ function HostHarness({ large }: { large: boolean }) {
 export function SavedScriptureHarnessApp() {
   const params = readParams()
   if (params.mode === 'pure') {
-    return <PureFixtureHarness large={params.large} status={params.status} empty={params.empty} />
+    return <PureFixtureHarness {...params} />
   }
   return <HostHarness large={params.large} />
 }
