@@ -1,13 +1,6 @@
 import { z } from 'zod'
 import { EXPECTED_DATASET, EXPECTED_PROJECT_ID } from '../staging-fixtures.ts'
-import {
-  isValidCivilDate,
-  parseYearMonth,
-  SANITY_IMAGE_ASSET_REF_PATTERN,
-  SHA256_PATTERN,
-  SLUG_TOKEN_PATTERN,
-  stripDraftPrefix,
-} from '../../studio/schemaTypes/monthlyHelpers.ts'
+import { isValidCivilDate, YEAR_MONTH_PATTERN } from '../../src/gateway/localRelease.ts'
 
 export const contractVersion = 1
 export const stagingTarget = { projectId: EXPECTED_PROJECT_ID, dataset: EXPECTED_DATASET }
@@ -18,13 +11,12 @@ const imageId = /^image-[0-9a-f]{40}-[1-9][0-9]*x[1-9][0-9]*-png$/
 export const documentType = z.enum(['challengeSeries', 'challenge', 'monthlyPublication', 'scriptureCard', 'newsArticle'])
 export const token = z.string().regex(safeToken)
 export const id = z.string().regex(documentId)
-export const digest = z.string().regex(SHA256_PATTERN)
-export const slug = z.string().max(96).regex(SLUG_TOKEN_PATTERN)
-export const month = z.string().refine(value => parseYearMonth(value) !== null)
+export const digest = z.string().regex(/^[0-9a-f]{64}$/)
+export const slug = z.string().max(96).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+export const month = z.string().regex(YEAR_MONTH_PATTERN)
 export const date = z.string().refine(isValidCivilDate)
 export const text = z.string().trim().min(1)
-export const referenceId = z.string().refine(value => id.safeParse(value).success)
-export const assetId = z.string().regex(SANITY_IMAGE_ASSET_REF_PATTERN).regex(imageId)
+export const assetId = z.string().regex(imageId)
 
 export const manifestSchema = z.strictObject({
   version: z.literal(contractVersion),
@@ -40,7 +32,7 @@ export const manifestSchema = z.strictObject({
     type: documentType,
     intendedMonth: month.nullable(),
     slotDates: z.array(date),
-    references: z.array(referenceId),
+    references: z.array(id),
   })).min(1),
   assets: z.array(z.strictObject({
     id: assetId,
@@ -68,6 +60,10 @@ export function schemaErrors(path: string, error: z.ZodError, report: ReportErro
       ? 'contains fields outside the version 1 contract'
       : 'missing or invalid value for the version 1 contract')
   }
+}
+
+export function stripDraftPrefix(id: string): string {
+  return id.replace(/^drafts\./, '')
 }
 
 export function isReservedIdentity(value: string): boolean {

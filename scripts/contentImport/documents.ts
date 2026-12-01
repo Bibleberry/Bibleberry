@@ -1,12 +1,6 @@
 import { z } from 'zod'
 import { isPlainObject, sanitizeBlock } from '../../src/gateway/projection.ts'
-import {
-  ALLOWED_CARD_CATEGORIES,
-  ASSET_REVISION_PATTERN,
-  deterministicCardIdFromSlug,
-  stripDraftPrefix,
-} from '../../studio/schemaTypes/monthlyHelpers.ts'
-import { assetId, date, documentType, id, month, schemaErrors, slug, text, token, untrustedField } from './contract.ts'
+import { assetId, date, documentType, id, month, schemaErrors, slug, stripDraftPrefix, text, token, untrustedField } from './contract.ts'
 import type { ReportError } from './contract.ts'
 
 const typedReference = z.strictObject({
@@ -142,7 +136,7 @@ const schemas = {
   }),
   scriptureCard: z.strictObject({
     ...common, ...withdrawable, internalTitle: text.optional(), slug: slugField, artwork: image,
-    assetRevision: z.string().regex(ASSET_REVISION_PATTERN), illustrationAlt: text, accessibleTranscription: text,
+    assetRevision: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/), illustrationAlt: text, accessibleTranscription: text,
     scriptureCitation: z.strictObject({
       _type: z.literal('object').optional(), book: text, reference: text, translation: text,
       usageRightsConfirmed: z.literal(false).optional(),
@@ -150,7 +144,7 @@ const schemas = {
     keywords: z.array(z.string()).optional(), rightsAndAttribution: z.strictObject({
       _type: z.literal('object').optional(), attribution: text, rightsStatus: text, usageRightsConfirmed: z.boolean().optional(),
     }),
-    cardCategory: z.enum(ALLOWED_CARD_CATEGORIES), plannedYearMonth: month.optional(),
+    cardCategory: z.enum(['monthlyThematic', 'monthlyFull', 'foundation', 'tutorial', 'specialExperience']), plannedYearMonth: month.optional(),
     plannedCollection: text.optional(), sortOrder: positiveInteger.optional(), shareEligible: z.literal(false).optional(),
   }),
   newsArticle: z.strictObject({
@@ -259,7 +253,7 @@ export function inspectDocument(
   if (_type === 'monthlyPublication' && baseId !== `month-${raw.yearMonth}`) {
     report(`${path}._id`, 'expected month-YYYY-MM matching yearMonth')
   }
-  if (_type === 'scriptureCard' && document.slug && baseId !== deterministicCardIdFromSlug(document.slug)) {
+  if (_type === 'scriptureCard' && document.slug && baseId !== `card-${document.slug}`) {
     report(`${path}._id`, 'expected card ID derived from its stable slug')
   }
   if (_type === 'newsArticle') {
