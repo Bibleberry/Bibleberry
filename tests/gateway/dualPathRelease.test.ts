@@ -630,6 +630,10 @@ test('fails closed with byte-identical neutral 404 across all invalid, embargoed
       }),
     },
     {
+      label: 'unresolved optional series reference',
+      doc: makeSlottedChallengeDoc({ seriesRef: 'missing-series', series: null }),
+    },
+    {
       label: 'missing slotted Challenge screens',
       doc: makeSlottedChallengeDoc({ screens: undefined }),
     },

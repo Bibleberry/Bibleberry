@@ -423,13 +423,13 @@ test('G09 J2 warm external ingress preempts active first-use Introduction withou
   await page.route(`**/api/challenges/${unreleasedFutureSlug}`, route =>
     route.fulfill({ status: 404, json: { ok: false, error: 'Not found' } }),
   )
-  await page.route('**/api/challenges/unreviewed-external', route =>
+  await page.route('**/api/challenges/withdrawn-external', route =>
     route.fulfill({
       json: {
         ok: true,
         challenge: buildUnauthorizedChallengeFixture({
-          slug: 'unreviewed-external',
-          documentId: 'unreviewed-doc',
+          slug: 'withdrawn-external',
+          documentId: 'withdrawn-doc',
           dayOfMonth: 12,
         }),
       },
@@ -459,10 +459,10 @@ test('G09 J2 warm external ingress preempts active first-use Introduction withou
   await page.getByRole('button', { name: 'Exit', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
 
-  // Warm denied/forged/unreviewed/embargoed links fail closed without leaking restricted sentinels
+  // Warm denied/forged/withdrawn/embargoed links fail closed without leaking restricted sentinels
   for (const deniedUrl of [
     `https://reader.example.test/challenge/${unreleasedFutureSlug}`,
-    'https://reader.example.test/challenge/unreviewed-external',
+    'https://reader.example.test/challenge/withdrawn-external',
     `https://untrusted.example.test/challenge/${teachingSlug}`,
     `https://reader.example.test/challenge/${teachingSlug}?token=forged`,
     `https://reader.example.test/month/${monthId}`,

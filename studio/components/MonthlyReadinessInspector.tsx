@@ -321,7 +321,7 @@ export function MonthlyReadinessView({
     >
       <div style={headerRowStyle}>
         <div>
-          <h2 style={titleStyle}>Monthly Editorial Readiness Inspector</h2>
+          <h2 style={titleStyle}>Monthly Publication Readiness Inspector</h2>
           <p style={subtitleStyle}>
             Read-only validation, finalization, and scheduling checklist for Sanity Studio.
           </p>

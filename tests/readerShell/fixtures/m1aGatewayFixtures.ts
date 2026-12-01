@@ -250,7 +250,7 @@ export function buildUnauthorizedChallengeFixture(overrides?: {
   readonly dayOfMonth?: number
 }) {
   const dayOfMonth = overrides?.dayOfMonth ?? currentMonthMultiScreenDay
-  return buildChallengeFixture({
+  const challenge = buildChallengeFixture({
     yearMonth: currentMonthId,
     dayOfMonth,
     documentId: overrides?.documentId ?? currentMonthMultiScreenDocumentId,
@@ -261,12 +261,12 @@ export function buildUnauthorizedChallengeFixture(overrides?: {
     scriptureReference: 'Psalm 23:1',
     releaseAt: '2026-11-14T00:00:00Z',
     reviewedAt: '2026-11-01T12:00:00Z',
-    screenKeyPrefix: 'unreviewed-step',
-    screenHeadingPrefix: 'Unreviewed screen',
+    screenKeyPrefix: 'withdrawn-step',
+    screenHeadingPrefix: 'Withdrawn screen',
     bodyText: RESTRICTED_MANUSCRIPT_SENTINEL,
     screenCount: 2,
-    adaptationReviewed: false,
   })
+  return { ...challenge, withdrawn: true }
 }
 
 export interface BuildMonthPayloadOptions {

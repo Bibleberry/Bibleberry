@@ -376,7 +376,7 @@ export function createReadOnlyTestClient({
         if (query.includes('_type == "challenge"')) {
           const ids = Array.isArray(params?.ids) ? (params.ids as string[]) : []
           const matched = filterByPerspective(challenges).filter(c => ids.includes(String(c._id)))
-          if (query.includes('adaptationReviewed')) {
+          if (query.includes('"invalidBlockCount"')) {
             return matched.map(projectChallengeToMetadata)
           }
           return matched

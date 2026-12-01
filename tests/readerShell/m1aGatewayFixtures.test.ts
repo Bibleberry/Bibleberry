@@ -182,7 +182,7 @@ describe('Clover Compass — M1a synthetic gateway fixture schema & trust-bounda
     assert.equal(catalogLoaded.status, 'ready')
 
     const unauthorized = buildUnauthorizedChallengeFixture()
-    assert.equal(unauthorized.editorialEligibility.adaptationReviewed, false)
+    assert.equal(unauthorized.withdrawn, true)
     assert.equal(unauthorized.screens[0]?.blocks[0]?.text, RESTRICTED_MANUSCRIPT_SENTINEL)
   })
 })

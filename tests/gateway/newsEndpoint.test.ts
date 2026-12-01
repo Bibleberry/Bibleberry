@@ -269,8 +269,15 @@ test('GET /api/news enforces coverImage alt requirement and handles valid coverI
     },
   })
 
+  const missingAsset = makeNewsDoc({
+    _id: 'news-cover-missing-asset',
+    slug: 'cover-missing-asset',
+    title: 'SECRET_MISSING_ASSET_NEWS',
+    coverImage: { url: null, alt: 'Dangling asset reference' },
+  })
+
   const mockFetch = createMockFetch(() =>
-    new Response(JSON.stringify({ result: [validCover, missingAlt] }), { status: 200 }),
+    new Response(JSON.stringify({ result: [validCover, missingAlt, missingAsset] }), { status: 200 }),
   )
   const res = await handleGatewayRequest(
     new Request('http://localhost/api/news'),
@@ -280,6 +287,7 @@ test('GET /api/news enforces coverImage alt requirement and handles valid coverI
   assert.equal(res.status, 200)
   const text = await res.text()
   assert.equal(text.includes('SECRET_MISSING_ALT_NEWS'), false)
+  assert.equal(text.includes('SECRET_MISSING_ASSET_NEWS'), false)
   const body = JSON.parse(text) as {
     articles: Array<{ documentId: string; coverImage?: { url: string; alt: string } }>
   }

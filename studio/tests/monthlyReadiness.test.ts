@@ -252,7 +252,7 @@ test('read-only inspector produces accurate reports for 28-, 29- (leap Feb), 30-
     assert.equal(report.finalizationSummary.isFinalized, true)
     assert.equal(report.finalizationSummary.matchesActiveScheduledSlots, true)
     assert.equal(report.previewNewsSummary.presence, 'publishedSynced')
-    assert.match(report.authorityDisclaimer, /Does not approve, finalize, publish, or authorize reader release/i)
+    assert.match(report.authorityDisclaimer, /Finalization, publishing and reader release use separate authorities/i)
   }
 
   assert.equal(getMutationCount(), 0)
@@ -410,7 +410,7 @@ test('distinguishes published perspective vs draft edits on month, Challenge, an
 // 3. Negative diagnostics & alignment with @sanity/validation
 // =========================================================================
 
-test('surfaces diagnostics aligned with @sanity/validation across Challenge, Card, slot, role, and News defects', async () => {
+test('surfaces diagnostics aligned with @sanity/validation across Challenge, Card, slot, and News defects', async () => {
   const checkAlignmentWithSchema = async ({
     label,
     monthDoc,
@@ -942,12 +942,12 @@ test('GROQ queries omit teaching bodies and artwork URLs, and rendered UI surfac
     }),
   )
 
-  assert.match(html, /Monthly Editorial Readiness Inspector/)
+  assert.match(html, /Monthly Publication Readiness Inspector/)
   assert.match(html, /Dataset: <strong>staging<\/strong>/)
   assert.match(html, /month-2027-03/)
   assert.match(html, /news-preview-2027-03/)
   assert.match(html, /Operational Checks Clear/)
-  assert.match(html, /Does not approve, finalize, publish, or authorize reader release/)
+  assert.match(html, /Finalization, publishing and reader release use separate authorities/)
   assert.equal(html.includes('SECRET_UNRELEASED_TEACHING_BODY_TEXT'), false)
   assert.equal(html.includes('SECRET_INTRO_BODY'), false)
   assert.equal(html.includes('SECRET_WELCOME_BODY'), false)

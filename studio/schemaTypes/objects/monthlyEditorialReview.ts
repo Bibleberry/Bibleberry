@@ -7,12 +7,18 @@ type MonthlyEditorialReviewValue = {
   reviewedAt?: unknown
 }
 
+// Resources retain their existing workflow. The hidden fields on delivery documents
+// carry historical attribution and do not take part in publication validation.
+function usesResourceReview(document: {_type?: unknown} | undefined): boolean {
+  return document?._type === 'ministryResource' || document?._type === 'resourceSection'
+}
+
 export const monthlyEditorialReview = defineType({
   name: 'monthlyEditorialReview',
   title: 'Editorial review',
   type: 'object',
   description:
-    'Truthful editorial review attribution for monthly publications, ministry news, and Scripture Cards. Technical fixtures must use technical_synthetic rather than claiming Alexis theological review.',
+    'Resource review attribution and historical publication notes.',
   fields: [
     defineField({
       name: 'reviewedBy',
@@ -38,7 +44,8 @@ export const monthlyEditorialReview = defineType({
         layout: 'radio',
       },
       validation: Rule =>
-        Rule.custom(value => {
+        Rule.custom((value, context) => {
+          if (!usesResourceReview(context.document)) return true
           if (value === undefined || value === null || value === '') return true
           if (
             typeof value === 'string' &&
@@ -54,7 +61,8 @@ export const monthlyEditorialReview = defineType({
       title: 'Reviewed at',
       type: 'datetime',
       validation: Rule =>
-        Rule.custom(value => {
+        Rule.custom((value, context) => {
+          if (!usesResourceReview(context.document)) return true
           if (value === undefined || value === null || value === '') return true
           if (typeof value === 'string' && Number.isFinite(Date.parse(value))) return true
           return 'Reviewed at must be a valid ISO date-time.'
@@ -68,7 +76,8 @@ export const monthlyEditorialReview = defineType({
     }),
   ],
   validation: Rule =>
-    Rule.custom(value => {
+    Rule.custom((value, context) => {
+      if (!usesResourceReview(context.document)) return true
       const review = value as MonthlyEditorialReviewValue | undefined
       if (!review) return true
       if (
