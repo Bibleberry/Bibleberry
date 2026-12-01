@@ -73,12 +73,14 @@ function PureFixtureHarness({
   )
   const [canRemove, setCanRemove] = useState(!readOnly)
   const [removalCalls, setRemovalCalls] = useState(0)
-  const settleRemoval = useRef<(() => void) | null>(null)
+  const settleRemoval = useRef<{ resolve: () => void; reject: () => void } | null>(null)
 
   const removeItem = async (item: SavedScriptureCollectionItem) => {
     setRemovalCalls(count => count + 1)
     if (deferredRemoval) {
-      await new Promise<void>(resolve => { settleRemoval.current = resolve })
+      await new Promise<void>((resolve, reject) => {
+        settleRemoval.current = { resolve, reject: () => reject(new Error('Fixture removal failed')) }
+      })
       return
     }
     setItems(previous => previous.filter(entry => entry.key !== item.key))
@@ -88,8 +90,9 @@ function PureFixtureHarness({
     <main className={large ? 'reading-large' : ''}>
       {deferredRemoval && (
         <div>
-          <button onClick={() => setCanRemove(value => !value)}>Toggle removal capability</button>
-          <button onClick={() => settleRemoval.current?.()}>Settle removal</button>
+          <button type="button" onClick={() => setCanRemove(value => !value)}>Toggle removal capability</button>
+          <button type="button" onClick={() => settleRemoval.current?.resolve()}>Settle removal</button>
+          <button type="button" onClick={() => settleRemoval.current?.reject()}>Reject removal</button>
           <output aria-label="Removal calls">{removalCalls}</output>
         </div>
       )}
