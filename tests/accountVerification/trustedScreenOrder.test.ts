@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { computeGuestPayloadFingerprint, createEmptyAccountEnvelope, reconcileGuestIntoAccount } from '../../src/accountSync/reconcile.ts'
+import type { GuestParticipationEnvelopeV2 } from '../../src/accountSync/types.ts'
 import { createTrustedScreenOrderReader } from '../../src/accountVerification/trustedScreenOrder.ts'
 import { mapPublishedChallenge } from '../../src/cms/sanity/mapChallenge.ts'
 import { validateAndProjectChallenge } from '../../src/gateway/projection.ts'
 import { CHALLENGE_BY_SLUG_GROQ_QUERY, TRUSTED_SCREEN_ORDER_CHALLENGE_GROQ_QUERY } from '../../src/gateway/query.ts'
-import { parseStoredChallengeId } from '../../src/participation/identity.ts'
+import { parseLocalCalendarDate, parseStoredChallengeId } from '../../src/participation/identity.ts'
 import { validChallengeFixture } from '../sanity/fixtures.ts'
 
 const DOCUMENT_ID = 'jade-kestrel-test-challenge'
@@ -215,4 +217,193 @@ test('a month withdrawal invalidates a previously found order even when the Chal
   assert.deepEqual(await reader.compareFreshPositions(CHALLENGE_ID, FIRST, LAST), {
     status: 'unresolved', reason: 'screenOrderUnavailable',
   })
+})
+
+const accountId = '550e8400-e29b-41d4-a716-446655440000'
+const contentRevision = REVISION
+const accountPosition = { screenId: FIRST.screenId, updatedOn: parseLocalCalendarDate('2026-11-05')! }
+const guestPosition = { screenId: LAST.screenId, updatedOn: parseLocalCalendarDate('2026-11-04')! }
+const published = publishedChallenge({ monthlyAssignments: [monthlyAssignment()] })
+const withdrawn = publishedChallenge({ monthlyAssignments: [monthlyAssignment({}, { withdrawn: true })] })
+
+function createCmsFixture() {
+  let document: unknown = published
+  const reader = setup(async () => Response.json({ result: document }), '2026-11-05T12:00:00.000Z')
+  return { reader, publish: (value: unknown) => { document = value } }
+}
+
+const guestEnvelope: GuestParticipationEnvelopeV2 = {
+  schemaVersion: 2,
+  data: {
+    completedChallenges: {},
+    inProgressChallenges: { [CHALLENGE_ID]: guestPosition },
+    savedChallenges: {},
+    savedScriptures: [],
+    lastOpenedChallenge: null,
+    earnedAwards: {},
+  },
+}
+
+test('accepted reconciliation supplies the competing guest position only as evidence', async () => {
+  const account = createEmptyAccountEnvelope({ accountId })
+  const reconciled = reconcileGuestIntoAccount({
+    mode: 'existingAccountMerge',
+    guest: { envelope: guestEnvelope },
+    account: { ...account, data: { ...account.data, inProgressChallenges: { [CHALLENGE_ID]: accountPosition } } },
+    context: { expectedAccountId: accountId, maxCredibleDateUtcPlus14: accountPosition.updatedOn },
+  })
+  assert.ok(reconciled.ok)
+  assert.equal(reconciled.mergedAccount.data.inProgressChallenges[CHALLENGE_ID]?.screenId, accountPosition.screenId)
+  assert.equal(reconciled.guestClearanceEligible, false)
+  const evidence = reconciled.unresolvedItems.find(item => item.kind === 'undecidableReadingPosition')
+  assert.ok(evidence)
+  assert.deepEqual(evidence.guestPosition, guestPosition)
+
+  const { reader } = createCmsFixture()
+  // A matching revision added by a caller passes comparison. Comparison assumes admission.
+  const screenId = evidence.guestPosition.screenId
+  assert.ok(screenId)
+  const forged = { screenId, contentRevision }
+  assert.deepEqual(await reader.compareFreshPositions(
+    CHALLENGE_ID, { ...accountPosition, contentRevision }, forged,
+  ), { status: 'resolved', furthest: 'guest' })
+})
+
+test('a final successful published read cannot fence a subsequent withdrawal', async () => {
+  const boundAccount = { ...accountPosition, contentRevision }
+  const boundGuest = { ...guestPosition, contentRevision }
+  const unchanged = createCmsFixture()
+  const changed = createCmsFixture()
+
+  const lastRead = await changed.reader.compareFreshPositions(CHALLENGE_ID, boundAccount, boundGuest)
+  assert.deepEqual(lastRead, { status: 'resolved', furthest: 'guest' })
+  changed.publish(withdrawn)
+  // A writer sees the same successful last observation in both histories. A month withdrawal
+  // need not change the Challenge revision and does not participate in the account lock.
+  assert.deepEqual(lastRead, await unchanged.reader.compareFreshPositions(CHALLENGE_ID, boundAccount, boundGuest))
+  assert.deepEqual(await changed.reader.compareFreshPositions(CHALLENGE_ID, boundAccount, boundGuest), {
+    status: 'unresolved', reason: 'screenOrderUnavailable',
+  })
+})
+
+type Position = { readonly screenId: string; readonly contentRevision?: string }
+type AdmissionScope = {
+  readonly accountId: string
+  readonly challengeId: string
+  readonly guestFingerprint: string
+  readonly idempotencyKey: string
+}
+type AccountSnapshot = {
+  readonly accountId: string
+  readonly challengeId: string
+  readonly revision: number
+  readonly completed: boolean
+  readonly position: Position
+}
+
+// This fixture models two inputs that the accepted system cannot issue: a server-owned guest
+// admission and a revision-bound account position read under the TX1 lock. No value here can
+// authorize a write. The real private CMS reader supplies the conditional comparison.
+function createBoundaryProof() {
+  const cms = createCmsFixture()
+  const request = {
+    accountId,
+    challengeId: CHALLENGE_ID,
+    guestFingerprint: computeGuestPayloadFingerprint({ envelope: guestEnvelope }),
+    idempotencyKey: 'jade-kestrel-boundary',
+    expectedRevision: 7,
+  }
+  const snapshot: AccountSnapshot = {
+    accountId, challengeId: CHALLENGE_ID, revision: 7, completed: false, position: { ...accountPosition, contentRevision },
+  }
+  const admittedGuest = new Map<unknown, AdmissionScope & { readonly position: Position }>()
+  const guestReference = Object.freeze({})
+  admittedGuest.set(guestReference, { ...request, position: { ...guestPosition, contentRevision } })
+
+  async function evaluate(
+    authenticatedId: string | undefined,
+    attempt: AdmissionScope & { readonly expectedRevision: number },
+    reference: unknown,
+    locked: AccountSnapshot,
+  ) {
+    const canonicalId = parseStoredChallengeId(attempt.challengeId, 'cms')
+    if (!authenticatedId || authenticatedId !== attempt.accountId || authenticatedId !== locked.accountId
+      || !canonicalId || canonicalId !== locked.challengeId) {
+      return { status: 'scopeMismatch' }
+    }
+    if (locked.revision !== attempt.expectedRevision) return { status: 'revisionConflict' }
+    if (locked.completed) return { status: 'completed' }
+    const guest = admittedGuest.get(reference)
+    if (!guest || guest.accountId !== authenticatedId || guest.challengeId !== canonicalId
+      || guest.guestFingerprint !== attempt.guestFingerprint || guest.idempotencyKey !== attempt.idempotencyKey) {
+      return { status: 'guestNotAdmitted' }
+    }
+    if (!locked.position.contentRevision || !guest.position.contentRevision) return { status: 'unboundPosition' }
+    return cms.reader.compareFreshPositions(
+      canonicalId,
+      { screenId: locked.position.screenId, contentRevision: locked.position.contentRevision },
+      { screenId: guest.position.screenId, contentRevision: guest.position.contentRevision },
+    )
+  }
+
+  return { ...cms, evaluate, request, snapshot, guestReference }
+}
+
+test('modeled admission binds a server-owned reference to the authenticated account and exact attempt', async () => {
+  const { evaluate, request, snapshot, guestReference } = createBoundaryProof()
+  const otherAccount = '660e8400-e29b-41d4-a716-446655440111'
+  const otherChallenge = 'cms:different-canonical-challenge'
+  const forged = { ...request, position: { ...guestPosition, contentRevision } }
+
+  assert.deepEqual(await evaluate(accountId, request, forged, snapshot), { status: 'guestNotAdmitted' })
+  assert.deepEqual(await evaluate(accountId, request, JSON.parse(JSON.stringify(guestReference)), snapshot), {
+    status: 'guestNotAdmitted',
+  })
+  assert.deepEqual(await evaluate(undefined, request, guestReference, snapshot), { status: 'scopeMismatch' })
+  assert.deepEqual(await evaluate(otherAccount, request, guestReference, snapshot), { status: 'scopeMismatch' })
+  assert.deepEqual(await evaluate(otherAccount, { ...request, accountId: otherAccount }, guestReference, {
+    ...snapshot, accountId: otherAccount,
+  }), { status: 'guestNotAdmitted' })
+  assert.deepEqual(await evaluate(accountId, { ...request, challengeId: DOCUMENT_ID }, guestReference, snapshot), {
+    status: 'scopeMismatch',
+  })
+  assert.deepEqual(await evaluate(accountId, { ...request, challengeId: otherChallenge }, guestReference, {
+    ...snapshot, challengeId: otherChallenge,
+  }), { status: 'guestNotAdmitted' })
+  for (const mismatch of [{ guestFingerprint: '0'.repeat(64) }, { idempotencyKey: 'another-attempt' }]) {
+    assert.deepEqual(await evaluate(accountId, { ...request, ...mismatch }, guestReference, snapshot), {
+      status: 'guestNotAdmitted',
+    })
+  }
+  assert.deepEqual(await evaluate(accountId, request, guestReference, { ...snapshot, position: accountPosition }), {
+    status: 'unboundPosition',
+  })
+  assert.deepEqual(await evaluate(accountId, request, guestReference, snapshot), { status: 'resolved', furthest: 'guest' })
+})
+
+test('the modeled locked account revision and completion take precedence over a previously valid comparison', async () => {
+  const { evaluate, request, snapshot, guestReference } = createBoundaryProof()
+  assert.deepEqual(await evaluate(accountId, request, guestReference, snapshot), { status: 'resolved', furthest: 'guest' })
+  const completed = { ...snapshot, revision: snapshot.revision + 1, completed: true }
+  assert.deepEqual(await evaluate(accountId, request, guestReference, completed), { status: 'revisionConflict' })
+  assert.deepEqual(await evaluate(accountId, { ...request, expectedRevision: completed.revision }, guestReference, completed), {
+    status: 'completed',
+  })
+})
+
+test('rechecking in the modeled account lock catches observable CMS changes and uncertainty', async () => {
+  const cases = [
+    [null, 'screenOrderUnavailable'],
+    [withdrawn, 'screenOrderUnavailable'],
+    [{ ...published, _rev: 'editedRev' }, 'staleOrMissingRevision'],
+    [{ ...published, screens: [screens[0]] }, 'unknownScreenId'],
+    [{ ...published, _id: 'different-challenge' }, 'screenOrderUnavailable'],
+  ] as const
+
+  for (const [document, reason] of cases) {
+    const { evaluate, publish, reader, request, snapshot, guestReference } = createBoundaryProof()
+    assert.equal((await reader.readReleasedScreenOrder(CHALLENGE_ID)).status, 'found')
+    publish(document)
+    assert.deepEqual(await evaluate(accountId, request, guestReference, snapshot), { status: 'unresolved', reason })
+  }
 })
