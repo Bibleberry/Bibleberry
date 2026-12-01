@@ -13,6 +13,7 @@ export const PUBLISHED_CHALLENGE_QUERY = `
     && !(_id in path("drafts.**"))
     && !(_id in path("versions.**"))
     && withdrawn != true
+    && !defined(releasePolicy)
     && defined(releaseAt) && dateTime(releaseAt) <= dateTime(now())
     && count(*[_type == "monthlyPublication" && ^._id in slots[].challenge._ref]) == 0
   ] | order(releaseAt asc) {

@@ -1,4 +1,5 @@
 import { YEAR_MONTH_PATTERN, isValidCivilDate } from './localRelease.ts'
+import { hasChallengeReleasePolicy, monthlyReleaseContract } from './monthlyRelease.ts'
 import { isScheduledMonth } from './publicationIntent.ts'
 import type { GatewayCalendarSlot, GatewayCatalogSummary } from './types.ts'
 
@@ -61,6 +62,10 @@ function evaluateChallengeRelease(
     return { ok: false, reason: 'withdrawn' }
   }
 
+  if (hasChallengeReleasePolicy(doc)) {
+    return { ok: false, reason: 'invalidCalendarAssignment' }
+  }
+
   const rawAssignments = doc.monthlyAssignments
   if (rawAssignments !== undefined && !Array.isArray(rawAssignments)) {
     return { ok: false, reason: 'malformedDocument' }
@@ -80,7 +85,7 @@ function evaluateChallengeRelease(
     }
 
     const assignment = assignments[0]
-    if (!isPlainObject(assignment)) {
+    if (!isPlainObject(assignment) || monthlyReleaseContract(assignment) !== 'legacy') {
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
 

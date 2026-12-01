@@ -11,6 +11,7 @@ import type {
   AwardAdmissionResult,
   AwardIssuancePort,
   AwardVerificationDeferralReason,
+  AwardVerificationDiagnosticReason,
   AwardVerificationPassSummary,
   ClaimVerificationContext,
   PendingAwardClaim,
@@ -79,7 +80,7 @@ export interface VerifierRunReport {
   readonly skipped: number
   /** Claims listed in an aborted batch that were not reached. */
   readonly unprocessed: number
-  readonly deferredByReason: Readonly<Partial<Record<AwardVerificationDeferralReason, number>>>
+  readonly deferredByReason: AwardVerificationPassSummary['deferredByReason']
   /** Admissions the database asked to retry (`concurrentAdmission`) even after local retries. */
   readonly retryLater: number
   /** True when the last page was full: more claims may wait for the next scheduled run. */
@@ -213,12 +214,13 @@ export async function runVerifierOnce(options: RunVerifierOnceOptions): Promise<
     skipped: 0,
     unprocessed: 0,
     retryLater: 0,
-    deferredByReason: {} as Partial<Record<AwardVerificationDeferralReason, number>>,
+    deferredByReason: {} as Partial<Record<AwardVerificationDiagnosticReason, number>>,
   }
   let moreMayRemain = false
 
-  const addReasons = (into: Partial<Record<AwardVerificationDeferralReason, number>>, from: AwardVerificationPassSummary['deferredByReason']) => {
-    for (const [reason, count] of Object.entries(from) as [AwardVerificationDeferralReason, number][]) {
+  const addReasons = (into: typeof totals.deferredByReason, from: AwardVerificationPassSummary['deferredByReason']) => {
+    const entries = Object.entries(from) as [AwardVerificationDiagnosticReason, number][]
+    for (const [reason, count] of entries) {
       into[reason] = (into[reason] ?? 0) + count
     }
   }

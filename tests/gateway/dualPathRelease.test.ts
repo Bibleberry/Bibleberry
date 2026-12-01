@@ -909,3 +909,32 @@ test('catalog and detail consistently withhold malformed supplied companion meta
     }
   }
 })
+
+test('legacy detail and catalog withhold managed Challenges including a missing assignment', async () => {
+  const slotted = makeSlottedChallengeDoc()
+  const legacy = makeLegacyChallengeDoc()
+  const managed = { ...slotted, releasePolicy: 'monthly', releaseAt: legacy.releaseAt }
+  const raw = [
+    managed,
+    { ...managed, monthlyAssignments: [] },
+    { ...slotted, monthlyAssignments: [{ ...slotted.monthlyAssignments[0], releaseContractVersion: 2 }] },
+    { ...slotted, monthlyAssignments: [{ ...slotted.monthlyAssignments[0], releaseContractVersion: null }] },
+  ]
+  for (const document of raw) {
+    const options = {
+      getNow: () => new Date('2027-03-01T15:00:00Z'),
+      fetchImpl: createMockFetch(url => new Response(JSON.stringify({
+        result: url.searchParams.has('$slug') ? document : [document, legacy],
+      }))),
+    }
+    const detail = await handleGatewayRequest(new Request('https://gateway.test/api/challenges/the-true-vine'), TEST_ENV, options)
+    assert.equal(detail.status, 404)
+    assert.equal((await detail.text()).includes(slotted.title), false)
+
+    const list = await handleGatewayRequest(new Request('https://gateway.test/api/challenges'), TEST_ENV, options)
+    assert.equal(list.status, 200)
+    const body = await list.text()
+    assert.equal(body.includes(legacy.title), true)
+    assert.equal(body.includes(slotted.title), false)
+  }
+})

@@ -1,7 +1,7 @@
 // @ts-nocheck -- Sanity exec runs this Node test file; Studio's browser tsconfig has no Node test types.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {validateDocument} from '@sanity/validation'
+import {validateDocument, validateDocumentWithWorkspace} from '@sanity/validation'
 import {createSchema} from 'sanity'
 import {createStructureBuilder} from 'sanity/structure'
 import workspaces, {filterDeterministicNewDocumentOptions} from '../sanity.config'
@@ -1076,4 +1076,26 @@ test('Studio Structure deterministically creates/opens month-YYYY-MM and news-pr
     filteredNewOptions.map(o => o.templateId),
     ['challenge', 'challengeSeries', GENERAL_NEWS_TEMPLATE_ID],
   )
+})
+
+test('Studio withholds a versioned Month and an unassigned managed Challenge during compatibility staging', async () => {
+  const {doc: month} = makePopulatedScheduledMonth(2098, 4, {
+    releaseContractVersion: 2,
+    availableAt: '2098-04-01T00:00:00Z',
+  })
+  const documents = [
+    [month, /Versioned monthly release is withheld/],
+    [{_id: 'synthetic-compatibility-challenge', _type: 'challenge', releasePolicy: 'monthly'}, /Managed monthly Challenges are withheld/],
+  ] as const
+  for (const [document, expected] of documents) {
+    const markers = await validateDocumentWithWorkspace({
+      document,
+      workspace: {schema, getClient: () => noNetworkClient},
+      getDocumentExists: async () => true,
+    })
+    assert.ok(
+      markers.some(marker => marker.level === 'error' && expected.test(marker.message)),
+      JSON.stringify(markers),
+    )
+  }
 })

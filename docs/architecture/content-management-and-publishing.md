@@ -48,6 +48,10 @@ The architecture has five distinct responsibilities:
 
 The regression contract covers valid newly published documents with no review metadata, valid legacy documents, and the same technical boundaries from Studio readiness through catalog, direct detail, month, preview, Library, News, earned Cards and trusted account reads. Negative cases include malformed content, missing references or assets, drafts, future release, withdrawal and unearned disclosure. This section supersedes older human-approval requirements for these four document types in this specification. The current calendar, roster, timestamp and Scripture contracts still apply.
 
+### Umber Vineyard compatibility stage
+
+The monthly release validator defines `releaseContractVersion: 2`, required UTC `availableAt`, optional UTC `previewAvailableAt`, and a sparse dated roster with scheduled, break and withdrawn slots. Only a scheduled slot can override the program instant, and the override must be at or after that instant. The managed Challenge marker is `releasePolicy: 'monthly'`. These fields are reserved for the delivery candidate. Studio withholds versioned records during compatibility staging, and the gateway and trusted readers exclude managed content from their legacy paths. Existing publications retain the Olive Passage technical eligibility contract. See the [cutover sequence](r08a-0-monthly-publication-release-contract.md#umber-vineyard-compatibility-staging).
+
 ### 2.2 Dataset policy and privacy boundary
 
 The approved Sanity Growth target has **exactly two permitted datasets**: `production` for real ministry content and `staging` for development/synthetic tests. A third paid dataset is outside the approved budget/design. Historical mentions of `berrymark-development` are obsolete and must not be adopted as a live third-dataset plan. Current live dataset inventory and privacy settings must be verified before using staging or placing embargoed teaching in production.
