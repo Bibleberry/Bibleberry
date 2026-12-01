@@ -98,6 +98,14 @@ test('absent Shelf, explicitly empty Shelf and inconsistent readbacks are distin
   assert.equal(projectAccountRecovery(envelope, b, 4, catalog)?.shelf?.model.slotCount, 0)
   const absent = { ...envelope, data: { ...envelope.data, shelf: undefined } }
   assert.equal(projectAccountRecovery(absent, b, 4, catalog)?.shelf, null)
+  const emptyWithUnreleasedFocus = {
+    ...envelope,
+    data: { ...envelope.data, shelf: { months: [], activeFocusMonth: '2026-12' } },
+  }
+  const emptyShelf = projectAccountRecovery(emptyWithUnreleasedFocus, b, 4, catalog)?.shelf
+  assert.equal(emptyShelf?.model.slotCount, 0)
+  assert.equal(emptyShelf?.model.activeFocusMonth, null)
+  assert.equal(emptyShelf?.filtered, false)
   assert.equal(projectAccountRecovery(envelope, binding, 4, catalog), null)
   assert.equal(projectAccountRecovery(envelope, b, 5, catalog), null)
   assert.equal(projectAccountRecovery({ ...envelope, namespace: 'pilot' }, b, 4, catalog), null)

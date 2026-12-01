@@ -212,7 +212,7 @@ export function projectAccountRecovery(
     notebook,
     shelf: visibleShelf ? {
       model: projectShelfViewModel(visibleShelf, catalog.currentMonth),
-      filtered: visibleShelf.months.length !== accountShelf?.months.length || visibleFocus !== focus,
+      filtered: visibleShelf.months.length !== accountShelf?.months.length,
       updatedOn: visibleShelf.updatedOn,
     } : null,
   }

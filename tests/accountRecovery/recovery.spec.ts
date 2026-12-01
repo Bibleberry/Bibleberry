@@ -222,7 +222,7 @@ test('unverified, expired and denied authority hide records, while no row is a d
   const empty = found(accountC, 1)
   await respond(page, 3, {
     ...empty,
-    envelope: { ...empty.envelope, data: { ...emptyReaderParticipationData(), shelf: { months: [] } } },
+    envelope: { ...empty.envelope, data: { ...emptyReaderParticipationData(), shelf: { months: [], activeFocusMonth: '2026-12' } } },
   })
   await expect(page.getByRole('heading', { name: 'No Saved Scripture yet' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Your Shelf is Empty' })).toBeVisible()
