@@ -24,7 +24,6 @@ export {
 export {
   validateAndProjectChallenge,
   validateAndProjectCatalogSummary,
-  REVIEWED_BLOCK_TYPES,
 } from './projection.ts'
 export {
   validateAndProjectMonthPreview,

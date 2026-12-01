@@ -27,7 +27,7 @@ export type ReleasedChallengeHostState =
   | {
       readonly status: 'ineligible'
       readonly slug: string
-      readonly reason: 'unreviewed' | 'invalidTimestamp'
+      readonly reason: 'invalidTimestamp'
     }
   | {
       readonly status: 'admissionFailed'
@@ -51,7 +51,7 @@ export function formatReleaseDateTime(date: Date): string {
 /**
  * Pure state resolution helper for ReleasedChallengeHost (Track A, A4.1).
  *
- * Evaluates catalog state, slug presence, editorial review, release embargo, and
+ * Evaluates catalog state, slug presence, release embargo, and
  * trusted capability admission before permitting PersistedChallengeHost to mount.
  */
 export function deriveReleasedChallengeState(
@@ -117,7 +117,7 @@ export function deriveReleasedChallengeState(
  * Pure state resolution helper for ReleasedChallengeHost when consuming a single
  * `ChallengeDetailResult` (e.g. from the Stage 2 release gateway or an adapted catalog provider).
  *
- * Verifies slug matching, editorial eligibility, and trusted capability admission.
+ * Verifies slug matching, and trusted capability admission.
  */
 export function deriveReleasedChallengeDetailState(
   detailResult: ChallengeDetailResult | null,
@@ -150,19 +150,10 @@ export function deriveReleasedChallengeDetailState(
   // A desynchronized or incorrectly set client device clock must NOT veto a server-authorized release.
   //
   // We still enforce:
-  // 1. Editorial review confirmation (adaptationReviewed === true)
-  // 2. Syntactically valid release schedule: either a valid ISO calendarSlot.publicationDate
+  // 1. Syntactically valid release schedule: either a valid ISO calendarSlot.publicationDate
   //    or a parseable releaseAtUtc timestamp. Fails closed if neither is present.
-  // 3. Document identity, screen uniqueness, and capability token minting via admitTrustedCatalogChallenge
+  // 2. Document identity, screen uniqueness, and capability token minting via admitTrustedCatalogChallenge
   if (detailResult.source === 'gateway') {
-    if (challenge.editorial?.adaptationReviewed !== true) {
-      return {
-        status: 'ineligible',
-        slug,
-        reason: 'unreviewed',
-      }
-    }
-
     const hasValidCalendarSlot =
       typeof challenge.calendarSlot?.publicationDate === 'string' &&
       /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/.test(challenge.calendarSlot.publicationDate)

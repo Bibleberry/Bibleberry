@@ -1,19 +1,14 @@
 export const DEFAULT_SANITY_API_VERSION = '2026-11-01'
 
-const UNAPPROVED_BLOCK_COUNT_GROQ =
-  'count(screens[].blocks[_type in ["comparisonBlock", "visualCardsBlock", "connectedSequenceBlock", "reflectionBlock", "optionalStudyBlock"] && reviewStatus != "approved"])'
-
 const DUAL_PATH_RELEASE_FILTER_GROQ = `
     withdrawn != true
-    && editorialReview.adaptationReviewed == true
-    && ${UNAPPROVED_BLOCK_COUNT_GROQ} == 0
     && (
       (
         count(*[_type == "monthlyPublication" && !(_id in path("drafts.**")) && ^._id in slots[].challenge._ref]) == 1
         && count(*[
           _type == "monthlyPublication"
           && !(_id in path("drafts.**"))
-          && editorialStatus == "scheduled"
+          && coalesce(publicationStatus, editorialStatus) == "scheduled"
           && withdrawn != true
           && ^._id in slots[].challenge._ref
           && count(slots[challenge._ref == ^.^._id && slotStatus == "scheduled" && date <= $authorizedLocalDate]) == 1
@@ -33,6 +28,7 @@ const MONTHLY_ASSIGNMENTS_PROJECTION_GROQ = `"monthlyAssignments": *[_type == "m
       year,
       month,
       title,
+      publicationStatus,
       editorialStatus,
       withdrawn,
       "slots": slots[challenge._ref == ^.^._id] {
@@ -44,69 +40,7 @@ const MONTHLY_ASSIGNMENTS_PROJECTION_GROQ = `"monthlyAssignments": *[_type == "m
       }
     }`
 
-/**
- * Parameterized GROQ query for currently released, reviewed catalog summaries.
- */
-export const CATALOG_GROQ_QUERY = `
-  *[_type == "challenge"
-    && !(_id in path("drafts.**"))
-    &&${DUAL_PATH_RELEASE_FILTER_GROQ}
-  ] | order(releaseAt asc) {
-    _id,
-    _type,
-    title,
-    "slug": slug.current,
-    challengeType,
-    "series": series->{
-      _id,
-      title,
-      "slug": slug.current
-    },
-    sequence,
-    releaseAt,
-    withdrawn,
-    summary,
-    primaryScripture{
-      reference,
-      translation,
-      textStatus,
-      passage,
-      usageRightsConfirmed,
-      practiceStatus
-    },
-    "editorialEligibility": {
-      "adaptationReviewed": editorialReview.adaptationReviewed,
-      "reviewedAt": editorialReview.reviewedAt
-    },
-    "unapprovedBlockCount": ${UNAPPROVED_BLOCK_COUNT_GROQ},
-    ${MONTHLY_ASSIGNMENTS_PROJECTION_GROQ}
-  }
-`
-
-
-const CHALLENGE_DETAIL_FIELDS_GROQ = `
-    _id,
-    _type,
-    title,
-    "slug": slug.current,
-    challengeType,
-    "series": series->{
-      _id,
-      title,
-      "slug": slug.current
-    },
-    sequence,
-    releaseAt,
-    withdrawn,
-    summary,
-    primaryScripture{
-      reference,
-      translation,
-      textStatus,
-      passage,
-      usageRightsConfirmed,
-      practiceStatus
-    },
+export const CHALLENGE_SCREENS_PROJECTION_GROQ = `
     "screens": screens[]{
       _key,
       _type,
@@ -148,10 +82,73 @@ const CHALLENGE_DETAIL_FIELDS_GROQ = `
           usageRightsConfirmed,
           practiceStatus
         },
-        paragraphs,
-        reviewStatus
+        paragraphs
       }
+    }
+`
+
+/**
+ * Parameterized GROQ query for currently released catalog summaries.
+ */
+export const CATALOG_GROQ_QUERY = `
+  *[_type == "challenge"
+    && !(_id in path("drafts.**"))
+    &&${DUAL_PATH_RELEASE_FILTER_GROQ}
+  ] | order(releaseAt asc) {
+    _id,
+    _type,
+    title,
+    "slug": slug.current,
+    challengeType,
+    "seriesRef": series._ref,
+    "series": series->{
+      _id,
+      title,
+      "slug": slug.current
     },
+    sequence,
+    releaseAt,
+    withdrawn,
+    summary,
+    primaryScripture{
+      reference,
+      translation,
+      textStatus,
+      passage,
+      usageRightsConfirmed,
+      practiceStatus
+    },
+    ${CHALLENGE_SCREENS_PROJECTION_GROQ},
+    ${MONTHLY_ASSIGNMENTS_PROJECTION_GROQ}
+  }
+`
+
+
+const CHALLENGE_DETAIL_FIELDS_GROQ = `
+    _id,
+    _type,
+    title,
+    "slug": slug.current,
+    challengeType,
+    "seriesRef": series._ref,
+    "series": series->{
+      _id,
+      title,
+      "slug": slug.current
+    },
+    sequence,
+    releaseAt,
+    withdrawn,
+    summary,
+    primaryScripture{
+      reference,
+      translation,
+      textStatus,
+      passage,
+      usageRightsConfirmed,
+      practiceStatus
+    },
+    ${CHALLENGE_SCREENS_PROJECTION_GROQ},
     "companionLinks": companionLinks[]{
       _key,
       _type,
@@ -161,16 +158,11 @@ const CHALLENGE_DETAIL_FIELDS_GROQ = `
       url,
       availability
     },
-    "editorialEligibility": {
-      "adaptationReviewed": editorialReview.adaptationReviewed,
-      "reviewedAt": editorialReview.reviewedAt
-    },
-    "unapprovedBlockCount": ${UNAPPROVED_BLOCK_COUNT_GROQ},
     ${MONTHLY_ASSIGNMENTS_PROJECTION_GROQ}
 `
 
 /**
- * Parameterized GROQ query for a single released, reviewed Challenge with reader screens.
+ * Parameterized GROQ query for a single released Challenge with reader screens.
  */
 export const CHALLENGE_BY_SLUG_GROQ_QUERY = `
   *[_type == "challenge"
@@ -219,14 +211,6 @@ const MONTHLY_COVER_IMAGE_PROJECTION_GROQ = `
   }, null)
 `
 
-const MONTHLY_EDITORIAL_REVIEW_PROJECTION_GROQ = `
-  "editorialReview": editorialReview{
-    reviewedBy,
-    reviewerRole,
-    reviewedAt
-  }
-`
-
 const LINKED_SCRIPTURE_CARD_PROJECTION_GROQ = `
   "rawCardRef": card._ref,
   "card": card->{
@@ -256,26 +240,22 @@ const LINKED_SCRIPTURE_CARD_PROJECTION_GROQ = `
       usageRightsConfirmed
     },
     shareEligible,
+    publicationStatus,
     editorialStatus,
     withdrawn,
-    "editorialReview": editorialReview{
-      reviewedBy,
-      reviewerRole,
-      reviewedAt
-    }
   }
 `
 
 /**
  * Parameterized GROQ query for advance-preview monthly publication metadata.
- * Intentionally omits welcomeScreen, discoveries, fullMonthCard, Challenge slugs, and Challenge screens.
+ * Omits welcomeScreen, discoveries, fullMonthCard, and Challenge slugs. Screens stay server-side for validation.
  */
 export const MONTHLY_PREVIEW_BY_ID_GROQ_QUERY = `
   *[_type == "monthlyPublication"
     && !(_id in path("drafts.**"))
     && _id == $monthDocId
     && yearMonth == $yearMonth
-    && editorialStatus == "scheduled"
+    && coalesce(publicationStatus, editorialStatus) == "scheduled"
     && withdrawn != true
   ][0] {
     _id,
@@ -286,9 +266,9 @@ export const MONTHLY_PREVIEW_BY_ID_GROQ_QUERY = `
     title,
     subtitle,
     ${MONTHLY_COVER_IMAGE_PROJECTION_GROQ},
+    publicationStatus,
     editorialStatus,
     withdrawn,
-    ${MONTHLY_EDITORIAL_REVIEW_PROJECTION_GROQ},
     "introduction": {
       "previewScreens": introduction.previewScreens[]{
         ${INTRO_SCREEN_PROJECTION_GROQ}
@@ -305,11 +285,7 @@ export const MONTHLY_PREVIEW_BY_ID_GROQ_QUERY = `
         _type,
         title,
         withdrawn,
-        "editorialEligibility": {
-          "adaptationReviewed": editorialReview.adaptationReviewed,
-          "reviewedAt": editorialReview.reviewedAt
-        },
-        "unapprovedBlockCount": ${UNAPPROVED_BLOCK_COUNT_GROQ},
+        ${CHALLENGE_SCREENS_PROJECTION_GROQ},
         primaryScripture{
           reference,
           translation,
@@ -338,9 +314,9 @@ const MONTHLY_DETAIL_FIELDS_GROQ = `
     title,
     subtitle,
     ${MONTHLY_COVER_IMAGE_PROJECTION_GROQ},
+    publicationStatus,
     editorialStatus,
     withdrawn,
-    ${MONTHLY_EDITORIAL_REVIEW_PROJECTION_GROQ},
     "introduction": {
       "previewScreens": introduction.previewScreens[]{
         ${INTRO_SCREEN_PROJECTION_GROQ}
@@ -362,11 +338,7 @@ const MONTHLY_DETAIL_FIELDS_GROQ = `
         "slug": slug.current,
         challengeType,
         withdrawn,
-        "editorialEligibility": {
-          "adaptationReviewed": editorialReview.adaptationReviewed,
-          "reviewedAt": editorialReview.reviewedAt
-        },
-        "unapprovedBlockCount": ${UNAPPROVED_BLOCK_COUNT_GROQ},
+        ${CHALLENGE_SCREENS_PROJECTION_GROQ},
         primaryScripture{
           reference,
           translation,
@@ -407,7 +379,7 @@ export const MONTHLY_DETAIL_BY_ID_GROQ_QUERY = `
     && !(_id in path("drafts.**"))
     && _id == $monthDocId
     && yearMonth == $yearMonth
-    && editorialStatus == "scheduled"
+    && coalesce(publicationStatus, editorialStatus) == "scheduled"
     && withdrawn != true
   ][0] {${MONTHLY_DETAIL_FIELDS_GROQ}
   }
@@ -448,7 +420,7 @@ export const TRUSTED_AWARD_VERIFICATION_MONTH_GROQ_QUERY = `
 
 /**
  * Parameterized GROQ query for bounded, newest-first historical Library month index candidates.
- * Projects the full validation fields so the gateway can re-verify publication, review, slot,
+ * Projects the full validation fields so the gateway can re-verify publication, slot,
  * and roster invariants fail-closed before projecting minimal reader-safe Library summaries.
  */
 export const LIBRARY_MONTHS_GROQ_QUERY = `
@@ -457,22 +429,19 @@ export const LIBRARY_MONTHS_GROQ_QUERY = `
     && !(_id in path("versions.**"))
     && _id == "month-" + yearMonth
     && yearMonth < $upperBoundYearMonth
-    && editorialStatus == "scheduled"
+    && coalesce(publicationStatus, editorialStatus) == "scheduled"
     && withdrawn != true
   ] | order(yearMonth desc, _id asc) [0...$fetchLimit] {${MONTHLY_DETAIL_FIELDS_GROQ}
   }
 `
 
 /**
- * Parameterized GROQ query for published, reviewed, non-withdrawn ministry news articles.
+ * Parameterized GROQ query for published, non-withdrawn ministry news articles.
  */
 export const NEWS_ARTICLES_GROQ_QUERY = `
   *[_type == "newsArticle"
     && !(_id in path("drafts.**"))
     && withdrawn != true
-    && defined(editorialReview.reviewedAt)
-    && defined(editorialReview.reviewedBy)
-    && editorialReview.reviewerRole in ["theological_editorial", "technical_synthetic"]
     && publishOnDate <= $authorizedLocalDate
     && ($category == "" || category == $category)
   ] | order(publishOnDate desc, _id asc) {
@@ -491,10 +460,10 @@ export const NEWS_ARTICLES_GROQ_QUERY = `
       yearMonth,
       year,
       month,
+      publicationStatus,
       editorialStatus,
       withdrawn
-    },
-    ${MONTHLY_EDITORIAL_REVIEW_PROJECTION_GROQ}
+    }
   }
 `
 

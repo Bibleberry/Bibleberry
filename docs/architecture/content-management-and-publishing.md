@@ -37,6 +37,17 @@ The architecture has five distinct responsibilities:
 - No new reader-facing content-error form or theological complaint queue; direct ministry contact remains outside this feature.
 - No complex internal comment threads; Aaron and Alexis communicate directly, with Sanity tracking review and corrections as needed.
 
+### Technical publication eligibility for Olive Passage
+
+[Issue #512](https://github.com/Bibleberry/Bibleberry/issues/512) implements the bounded publication change directed in [Golden Harvest #504](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7314974473). For Challenges, monthly publications, Scripture Cards and News, the authorizing boundary is an authorized Sanity publish in the published perspective, an explicit applicable release schedule or intent, and successful technical validation. A withdrawn document, draft or version ID, missing required reference or asset, invalid structure, unconfirmed applicable rights, or unmet release boundary fails closed. A human reviewer name, timestamp, adaptation approval, or per-block approval has no role in that decision. Alexis retains authority over the original teaching and editorial decisions. Existing review records may remain stored as history.
+
+- Challenges use the published month assignment when one exists, or a valid elapsed standalone UTC release when none exists. A monthly assignment never falls back to the standalone timestamp. The private gateway validates content before returning a catalog item or detail and gives the reader only the fields that surface can disclose.
+- Monthly publications require explicit scheduled intent, the current calendar and finalized roster contract, and valid linked Challenge content. Advance previews disclose only preview-safe material. Cards require explicit release intent, valid links, artwork and applicable rights, and remain gated by earning rules.
+- Published News requires its explicit publication date, valid structure and, for monthly preview News, an eligible linked month. News remains manually editable.
+- Existing scheduled Months and explicitly enabled Cards retain their previous release intent where new lifecycle fields are absent. New intent takes precedence. Preserve canonical identities, revisions, earned history, rights and formal rehearsal records.
+
+The regression contract covers valid newly published documents with no review metadata, valid legacy documents, and the same technical boundaries from Studio readiness through catalog, direct detail, month, preview, Library, News, earned Cards and trusted account reads. Negative cases include malformed content, missing references or assets, drafts, future release, withdrawal and unearned disclosure. This section supersedes older human-approval requirements for these four document types in this specification. The current calendar, roster, timestamp and Scripture contracts still apply.
+
 ### 2.2 Dataset policy and privacy boundary
 
 The approved Sanity Growth target has **exactly two permitted datasets**: `production` for real ministry content and `staging` for development/synthetic tests. A third paid dataset is outside the approved budget/design. Historical mentions of `berrymark-development` are obsolete and must not be adopted as a live third-dataset plan. Current live dataset inventory and privacy settings must be verified before using staging or placing embargoed teaching in production.

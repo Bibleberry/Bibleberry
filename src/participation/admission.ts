@@ -62,7 +62,7 @@ function sanitizeScreenRefs(screens: readonly Pick<CmsScreen, 'id'>[]): readonly
   return Object.freeze(normalized)
 }
 
-export type TrustedCatalogChallengeInput = Pick<CmsChallenge, 'documentId' | 'screens' | 'editorial'>
+export type TrustedCatalogChallengeInput = Pick<CmsChallenge, 'documentId' | 'screens'>
 
 export function admitTrustedCatalogChallenge(
   challenge: TrustedCatalogChallengeInput,
@@ -71,7 +71,6 @@ export function admitTrustedCatalogChallenge(
   } = {},
 ): AdmittedChallenge | null {
   if (!challenge || typeof challenge !== 'object') return null
-  if (challenge.editorial?.adaptationReviewed !== true) return null
 
   const challengeId = formatCanonicalChallengeId('cms', challenge.documentId)
   if (!challengeId) return null
@@ -104,9 +103,8 @@ export type ReleasedCmsChallengeInput = TrustedCatalogChallengeInput &
 /**
  * Release-aware admission helper for ordinary CMS reader integration (Track A, A4.1).
  *
- * Mints an `AdmittedChallenge` capability token ONLY if the Challenge is reviewed,
- * syntactically valid, and released at or before `now`. Fails closed (`null`) for
- * embargoed, unreviewed, or malformed records.
+ * Mints an `AdmittedChallenge` capability token ONLY if the published Challenge is structurally valid and released at or before `now`. Fails closed (`null`) for
+ * embargoed or malformed records.
  */
 export function admitReleasedCmsChallenge(
   challenge: ReleasedCmsChallengeInput,

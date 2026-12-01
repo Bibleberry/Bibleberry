@@ -1,3 +1,5 @@
+import { CHALLENGE_SCREENS_PROJECTION_GROQ } from '../../gateway/query.ts'
+
 export const SANITY_PROJECT_ID = '80016lrq'
 export const SANITY_DATASET = 'production'
 export const SANITY_API_VERSION = '2026-11-01'
@@ -7,7 +9,13 @@ export const SANITY_API_VERSION = '2026-11-01'
  * `body` retains the complete Portable Text arrays defined by the Studio schema.
  */
 export const PUBLISHED_CHALLENGE_QUERY = `
-  *[_type == "challenge"] | order(releaseAt asc) {
+  *[_type == "challenge"
+    && !(_id in path("drafts.**"))
+    && !(_id in path("versions.**"))
+    && withdrawn != true
+    && defined(releaseAt) && dateTime(releaseAt) <= dateTime(now())
+    && count(*[_type == "monthlyPublication" && ^._id in slots[].challenge._ref]) == 0
+  ] | order(releaseAt asc) {
     _id,
     _type,
     title,
@@ -20,6 +28,7 @@ export const PUBLISHED_CHALLENGE_QUERY = `
     },
     sequence,
     releaseAt,
+    withdrawn,
     summary,
     primaryScripture{
       reference,
@@ -29,51 +38,7 @@ export const PUBLISHED_CHALLENGE_QUERY = `
       usageRightsConfirmed,
       practiceStatus
     },
-    "screens": screens[]{
-      _key,
-      _type,
-      screenLabel,
-      heading,
-      "blocks": blocks[]{
-        _key,
-        _type,
-        scripture{
-          reference,
-          translation,
-          textStatus,
-          passage,
-          usageRightsConfirmed,
-          practiceStatus
-        },
-        body,
-        text,
-        label,
-        left{title, body},
-        right{title, body},
-        footer,
-        cards[]{_key, _type, title, body},
-        steps[]{_key, _type, title, body},
-        cycle,
-        returnCaption,
-        conclusion,
-        question,
-        choices[]{_key, _type, label, prompt},
-        closing,
-        title,
-        scriptures[]{
-          _key,
-          _type,
-          reference,
-          translation,
-          textStatus,
-          passage,
-          usageRightsConfirmed,
-          practiceStatus
-        },
-        paragraphs,
-        reviewStatus
-      }
-    },
+    ${CHALLENGE_SCREENS_PROJECTION_GROQ},
     "companionLinks": companionLinks[]{
       _key,
       _type,
@@ -82,10 +47,6 @@ export const PUBLISHED_CHALLENGE_QUERY = `
       description,
       url,
       availability
-    },
-    "editorialEligibility": {
-      "adaptationReviewed": editorialReview.adaptationReviewed,
-      "reviewedAt": editorialReview.reviewedAt
     }
   }
 `
@@ -114,7 +75,7 @@ export type ReadPublishedChallengesOptions = {
   signal?: AbortSignal
 }
 
-/** Read only the public published perspective. Release-time authorization is deliberately not implemented here. */
+/** Read only the public published perspective. The direct diagnostic path selects only elapsed standalone releases. */
 export async function readPublishedChallenges(
   options: ReadPublishedChallengesOptions = {},
 ): Promise<SanityReadResult> {

@@ -1,5 +1,4 @@
 export type ReleaseEligibilityFailureReason =
-  | 'unreviewed'
   | 'invalidTimestamp'
   | 'embargoed'
 
@@ -18,9 +17,6 @@ export type ReleaseEligibilityResult =
 
 export type ReleaseEligibilityChallengeInput = {
   readonly releaseAtUtc?: string | null
-  readonly editorial?: {
-    readonly adaptationReviewed?: boolean
-  } | null
   readonly calendarSlot?: {
     readonly publicationDate?: string
   } | null
@@ -29,8 +25,8 @@ export type ReleaseEligibilityChallengeInput = {
 /**
  * Pure release-eligibility evaluator (Track A, A4.1).
  *
- * Verifies that a published Challenge satisfies editorial review and has crossed
- * its authored release boundary. Rejects unreviewed content, missing or unparseable
+ * Verifies a published Challenge has crossed its authored release boundary.
+ * Rejects missing or unparseable
  * timestamps, and future-released (embargoed) records.
  */
 export function evaluateChallengeReleaseEligibility(
@@ -38,11 +34,7 @@ export function evaluateChallengeReleaseEligibility(
   now: Date = new Date(),
 ): ReleaseEligibilityResult {
   if (!challenge || typeof challenge !== 'object') {
-    return { isEligible: false, reason: 'unreviewed' }
-  }
-
-  if (challenge.editorial?.adaptationReviewed !== true) {
-    return { isEligible: false, reason: 'unreviewed' }
+    return { isEligible: false, reason: 'invalidTimestamp' }
   }
 
   if (

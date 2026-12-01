@@ -124,7 +124,6 @@ const blockSchema = z.discriminatedUnion('_type', [
     left: comparisonSideSchema,
     right: comparisonSideSchema,
     footer: optionalText,
-    reviewStatus: z.literal('approved'),
   }),
   z.object({
     _key: stableKey,
@@ -135,7 +134,6 @@ const blockSchema = z.discriminatedUnion('_type', [
       title: requiredText,
       body: optionalText,
     })).min(1),
-    reviewStatus: z.literal('approved'),
   }),
   z.object({
     _key: stableKey,
@@ -149,7 +147,6 @@ const blockSchema = z.discriminatedUnion('_type', [
     cycle: z.boolean().nullish(),
     returnCaption: optionalText,
     conclusion: optionalText,
-    reviewStatus: z.literal('approved'),
   }),
   z.object({
     _key: stableKey,
@@ -162,7 +159,6 @@ const blockSchema = z.discriminatedUnion('_type', [
       prompt: requiredText,
     })).min(2).nullish(),
     closing: optionalText,
-    reviewStatus: z.literal('approved'),
   }),
   z.object({
     _key: stableKey,
@@ -170,7 +166,6 @@ const blockSchema = z.discriminatedUnion('_type', [
     title: requiredText,
     body: portableTextSchema,
     scriptures: z.array(keyedScriptureSchema).nullish(),
-    reviewStatus: z.literal('approved'),
   }),
   z.object({
     _key: stableKey,
@@ -274,41 +269,14 @@ const seriesRefSchema = z.object({
 
 const sequenceSchema = z.number().int().positive()
 
-const challengeDocumentSchema = z.object({
-  _id: stableKey,
-  _type: z.literal('challenge'),
-  title: requiredText,
-  slug: stableKey,
-  challengeType: z.enum(['teaching', 'discipline', 'reflection', 'memorization']),
-  series: seriesRefSchema.nullish(),
-  sequence: sequenceSchema.nullish(),
-  releaseAt: explicitInstant.nullish(),
-  calendarSlot: calendarSlotSchema.nullish(),
-  summary: optionalText,
-  primaryScripture: scriptureSchema,
-  screens: z.array(screenSchema).min(1),
-  companionLinks: z.array(companionLinkSchema).nullish(),
-  editorialEligibility: z.object({
-    adaptationReviewed: z.literal(true),
-    reviewedAt: explicitInstant,
-  }),
-}).superRefine((document, ctx) => {
-  if (!document.releaseAt && !document.calendarSlot) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['releaseAt'],
-      message: 'Challenge requires either a releaseAt timestamp or a calendarSlot.',
-    })
-  }
+const challengeScreensSchema = z.array(screenSchema).min(1).superRefine((screens, ctx) => {
+  rejectDuplicateSiblingKeys(screens, [], ctx)
 
-  rejectDuplicateSiblingKeys(document.screens, ['screens'], ctx)
-  rejectDuplicateSiblingKeys(document.companionLinks, ['companionLinks'], ctx)
-
-  document.screens.forEach((screen, screenIndex) => {
-    rejectDuplicateSiblingKeys(screen.blocks, ['screens', screenIndex, 'blocks'], ctx)
+  screens.forEach((screen, screenIndex) => {
+    rejectDuplicateSiblingKeys(screen.blocks, [screenIndex, 'blocks'], ctx)
 
     screen.blocks.forEach((block, blockIndex) => {
-      const blockPath = ['screens', screenIndex, 'blocks', blockIndex]
+      const blockPath = [screenIndex, 'blocks', blockIndex]
       switch (block._type) {
         case 'visualCardsBlock':
           rejectDuplicateSiblingKeys(block.cards, [...blockPath, 'cards'], ctx)
@@ -332,6 +300,37 @@ const challengeDocumentSchema = z.object({
       }
     })
   })
+})
+
+export function hasValidChallengeScreens(screens: unknown): boolean {
+  return challengeScreensSchema.safeParse(screens).success
+}
+
+const challengeDocumentSchema = z.object({
+  _id: stableKey.refine(id => !id.includes('.') && id === id.trim(), 'A published document ID is required.'),
+  withdrawn: z.literal(false).nullish(),
+  _type: z.literal('challenge'),
+  title: requiredText,
+  slug: stableKey,
+  challengeType: z.enum(['teaching', 'discipline', 'reflection', 'memorization']),
+  series: seriesRefSchema.nullish(),
+  sequence: sequenceSchema.nullish(),
+  releaseAt: explicitInstant.nullish(),
+  calendarSlot: calendarSlotSchema.nullish(),
+  summary: optionalText,
+  primaryScripture: scriptureSchema,
+  screens: challengeScreensSchema,
+  companionLinks: z.array(companionLinkSchema).nullish(),
+}).superRefine((document, ctx) => {
+  if (!document.releaseAt && !document.calendarSlot) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['releaseAt'],
+      message: 'Challenge requires either a releaseAt timestamp or a calendarSlot.',
+    })
+  }
+
+  rejectDuplicateSiblingKeys(document.companionLinks, ['companionLinks'], ctx)
 })
 
 type RawBlock = z.infer<typeof blockSchema>
@@ -392,7 +391,6 @@ function mapBlock(block: RawBlock): CmsBlock {
         id,
         type: 'contrast',
         requiredForCompletion: true,
-        reviewStatus: block.reviewStatus,
         left: { title: block.left.title, body: block.left.body as CmsPortableText },
         right: { title: block.right.title, body: block.right.body as CmsPortableText },
         footer: block.footer ?? undefined,
@@ -402,7 +400,6 @@ function mapBlock(block: RawBlock): CmsBlock {
         id,
         type: 'visualCards',
         requiredForCompletion: true,
-        reviewStatus: block.reviewStatus,
         cards: block.cards.map(card => ({ id: card._key, title: card.title, body: card.body ?? undefined })),
       }
     case 'connectedSequenceBlock':
@@ -410,7 +407,6 @@ function mapBlock(block: RawBlock): CmsBlock {
         id,
         type: 'connectedSequence',
         requiredForCompletion: true,
-        reviewStatus: block.reviewStatus,
         steps: block.steps.map(step => ({ id: step._key, title: step.title, body: step.body })),
         cycle: block.cycle ?? false,
         returnCaption: block.returnCaption ?? undefined,
@@ -421,7 +417,6 @@ function mapBlock(block: RawBlock): CmsBlock {
         id,
         type: 'reflectionChoice',
         requiredForCompletion: false,
-        reviewStatus: block.reviewStatus,
         question: block.question,
         choices: (block.choices ?? []).map(choice => ({ id: choice._key, label: choice.label, prompt: choice.prompt })),
         closing: block.closing ?? undefined,
@@ -431,7 +426,6 @@ function mapBlock(block: RawBlock): CmsBlock {
         id,
         type: 'optionalExploration',
         requiredForCompletion: false,
-        reviewStatus: block.reviewStatus,
         title: block.title,
         body: block.body as CmsPortableText,
         scriptures: (block.scriptures ?? []).map(scripture => mapScripture(scripture, scripture._key)),
@@ -504,10 +498,6 @@ export function mapPublishedChallenge(document: unknown): ChallengeMappingResult
         availability: link.availability ?? undefined,
         requiredForCompletion: false,
       })),
-      editorial: {
-        adaptationReviewed: true,
-        reviewedAt: value.editorialEligibility.reviewedAt,
-      },
     },
   }
 }

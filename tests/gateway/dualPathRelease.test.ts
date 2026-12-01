@@ -845,3 +845,24 @@ test('fails closed on invalid civil calendar slot metadata and enforces publishe
   }
 })
 
+
+test('a scheduled Challenge with a valid structured block needs no approval metadata', async () => {
+  const raw = makeSlottedChallengeDoc({ editorialEligibility: undefined, unapprovedBlockCount: undefined })
+  raw.screens[0].blocks.push({
+    _key: 'statement-2',
+    _type: 'statementBlock',
+    text: 'Abide in me.',
+  })
+  const response = await handleGatewayRequest(
+    new Request('http://localhost/api/challenges/the-true-vine'),
+    TEST_ENV,
+    {
+      getNow: () => new Date('2027-03-02T20:00:00Z'),
+      fetchImpl: createMockFetch(() => Response.json({ result: raw })),
+    },
+  )
+  assert.equal(response.status, 200)
+  const { challenge } = await response.json()
+  assert.equal(mapPublishedChallenge(challenge).ok, true)
+  assert.equal(Object.hasOwn(challenge, 'editorialEligibility'), false)
+})

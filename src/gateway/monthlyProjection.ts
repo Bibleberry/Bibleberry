@@ -1,3 +1,5 @@
+import { hasValidChallengeScreens } from '../cms/sanity/mapChallenge.ts'
+import { isReleasedCard, isScheduledMonth } from './publicationIntent.ts'
 import {
   YEAR_MONTH_PATTERN,
   computeAdvancePreviewStartDate,
@@ -12,7 +14,6 @@ import {
   sanitizeBlock,
   sanitizePortableText,
   sanitizeScripture,
-  validateScreenBlocks,
   type ProjectionValidationResult,
 } from './projection.ts'
 import type {
@@ -37,7 +38,6 @@ export interface MonthlyProjectionOptions {
   readonly sanityDataset?: string
 }
 
-const ALLOWED_REVIEWER_ROLES = new Set(['theological_editorial', 'technical_synthetic'])
 const ALLOWED_INTRO_BLOCK_TYPES = new Set(['statementBlock', 'richTextBlock', 'scriptureBlock'])
 const ALLOWED_CHALLENGE_TYPES = new Set(['teaching', 'discipline', 'reflection', 'memorization'])
 const ALLOWED_NEWS_CATEGORIES = new Set<GatewayNewsCategory>([
@@ -68,18 +68,6 @@ const MONTH_NAMES = [
 
 function isNotWithdrawnFlag(value: unknown): boolean {
   return value === undefined || value === null || value === false
-}
-
-function isValidEditorialReview(review: unknown): boolean {
-  if (!isPlainObject(review)) return false
-  if (typeof review.reviewedBy !== 'string' || review.reviewedBy.trim().length === 0) return false
-  if (typeof review.reviewerRole !== 'string' || !ALLOWED_REVIEWER_ROLES.has(review.reviewerRole)) {
-    return false
-  }
-  if (typeof review.reviewedAt !== 'string' || !Number.isFinite(Date.parse(review.reviewedAt))) {
-    return false
-  }
-  return true
 }
 
 function sanitizeCoverImage(
@@ -238,14 +226,11 @@ function validateMonthlyBase(
       ? doc.subtitle.trim()
       : undefined
 
-  if (doc.editorialStatus !== 'scheduled') {
+  if (!isScheduledMonth(doc)) {
     return { ok: false, reason: 'embargoed' }
   }
   if (!isNotWithdrawnFlag(doc.withdrawn)) {
     return { ok: false, reason: 'withdrawn' }
-  }
-  if (!isValidEditorialReview(doc.editorialReview)) {
-    return { ok: false, reason: 'unreviewed' }
   }
 
   const coverCheck = sanitizeCoverImage(doc.coverImage)
@@ -353,7 +338,7 @@ function validateMonthlyBase(
       continue
     }
 
-    // Scheduled slot requires valid, published, reviewed, block-approved, licensed Challenge
+    // Scheduled slot requires valid, published, structurally valid, licensed Challenge
     if (!isPlainObject(rawSlot.challenge)) {
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
@@ -361,7 +346,7 @@ function validateMonthlyBase(
     if (typeof ch._id !== 'string' || ch._id.trim().length === 0 || hasNamespaceDelimiter(ch._id)) {
       return { ok: false, reason: 'draftDocument' }
     }
-    if (rawChallengeRef && rawChallengeRef !== ch._id) {
+    if (rawChallengeRef !== ch._id) {
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
     if (seenChallengeIds.has(ch._id)) {
@@ -380,7 +365,7 @@ function validateMonthlyBase(
     }
 
     // Emergency individual Challenge withdrawal suppresses immediately even before rosterVersion >= 2.
-    // Check explicit withdrawal before content/review fields that may have been retracted alongside withdrawal.
+    // Check explicit withdrawal before content fields that may have been retracted alongside withdrawal.
     if (ch.withdrawn === true) {
       withdrawnChallengeIds.add(ch._id)
       normalizedSlots.push({
@@ -395,19 +380,8 @@ function validateMonthlyBase(
       return { ok: false, reason: 'malformedDocument' }
     }
 
-    const eligibility = isPlainObject(ch.editorialEligibility) ? ch.editorialEligibility : undefined
-    if (eligibility?.adaptationReviewed !== true) {
-      return { ok: false, reason: 'unreviewed' }
-    }
-    if (
-      typeof ch.unapprovedBlockCount !== 'number' ||
-      !Number.isFinite(ch.unapprovedBlockCount) ||
-      ch.unapprovedBlockCount !== 0
-    ) {
-      return { ok: false, reason: 'unapprovedBlocks' }
-    }
-    if (ch.screens !== undefined && !validateScreenBlocks(ch.screens)) {
-      return { ok: false, reason: 'unapprovedBlocks' }
+    if (ch._type !== 'challenge' || !hasValidChallengeScreens(ch.screens)) {
+      return { ok: false, reason: 'invalidScreens' }
     }
     if (!sanitizeScripture(ch.primaryScripture)) {
       return { ok: false, reason: 'unlicensedScripture' }
@@ -578,7 +552,7 @@ type LinkedCardValidationResult =
 
 /**
  * Validates and projects an optional linked `scriptureCard` reference.
- * Fails closed (`card: undefined`) on any invalid/draft/unapproved/withdrawn/mislinked
+ * Fails closed (`card: undefined`) on any invalid/draft/unreleased/withdrawn/mislinked
  * card so invalid card art/text never leaks while unrelated month access stays intact.
  */
 function validateAndProjectLinkedCard(
@@ -636,10 +610,7 @@ function validateAndProjectLinkedCard(
     return { linked: true, cardId }
   }
 
-  if (card.editorialStatus !== 'approved' || !isNotWithdrawnFlag(card.withdrawn)) {
-    return { linked: true, cardId }
-  }
-  if (!isValidEditorialReview(card.editorialReview)) {
+  if (!isReleasedCard(card) || !isNotWithdrawnFlag(card.withdrawn)) {
     return { linked: true, cardId }
   }
   if (card.cardCategory !== expectedCategory) {
@@ -1246,7 +1217,7 @@ export function evaluateMonthProgress(
 
 /**
  * Validates and projects a single `newsArticle` for `GET /api/news`.
- * Enforces editorial review, publishOnDate <= authorizedLocalDate, withdrawal,
+ * Enforces publishOnDate <= authorizedLocalDate, withdrawal,
  * and advance-preview eligibility on `monthlyPreview` articles.
  */
 export function validateAndProjectNewsArticle(
@@ -1268,14 +1239,14 @@ export function validateAndProjectNewsArticle(
     return { ok: false, reason: 'withdrawn' }
   }
 
-  if (!isValidEditorialReview(doc.editorialReview)) {
-    return { ok: false, reason: 'unreviewed' }
-  }
 
   const category = doc.category
   if (typeof category !== 'string' || !ALLOWED_NEWS_CATEGORIES.has(category as GatewayNewsCategory)) {
     return { ok: false, reason: 'malformedDocument' }
   }
+  if (doc._type !== 'newsArticle') return { ok: false, reason: 'malformedDocument' }
+  const coverCheck = sanitizeCoverImage(doc.coverImage)
+  if (!coverCheck.ok) return { ok: false, reason: 'malformedDocument' }
   const typedCategory = category as GatewayNewsCategory
   if (categoryFilter && typedCategory !== categoryFilter) {
     return { ok: false, reason: 'malformedDocument' }
@@ -1330,7 +1301,7 @@ export function validateAndProjectNewsArticle(
     if (rm.month !== undefined && rm.month !== null && rm.month !== parsedYM.month) {
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
-    if (rm.editorialStatus !== 'scheduled') {
+    if (!isScheduledMonth(rm)) {
       return { ok: false, reason: 'embargoed' }
     }
     if (!isNotWithdrawnFlag(rm.withdrawn)) {
@@ -1363,11 +1334,6 @@ export function validateAndProjectNewsArticle(
     return { ok: false, reason: 'malformedDocument' }
   }
 
-  const coverCheck = sanitizeCoverImage(doc.coverImage)
-  if (!coverCheck.ok) {
-    return { ok: false, reason: 'malformedDocument' }
-  }
-
   const body = sanitizePortableText(doc.body)
 
   return {
@@ -1390,7 +1356,7 @@ export function validateAndProjectNewsArticle(
  * historical Library summary for `GET /api/library/months`.
  *
  * Reuses `validateAndProjectMonthDetail` so only fully qualified, finalized,
- * editorially reviewed, scheduled, non-withdrawn historical months strictly earlier
+ * scheduled, non-withdrawn historical months strictly earlier
  * than `serverContext.authorizedLocalDate.slice(0, 7)` are admitted. Omits all
  * Sanity document IDs, slots, Challenge titles/bodies, discovery rules, Card data,
  * editorial metadata, and non-Sanity-CDN URLs.
