@@ -4,9 +4,9 @@ import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { TextDecoder } from 'node:util'
 
 export class InputError extends Error {
-  constructor(readonlyPath: string, message: string) {
+  constructor(path: string, message: string) {
     super(message)
-    this.path = readonlyPath
+    this.path = path
   }
 
   readonly path: string
@@ -40,11 +40,29 @@ export async function readPackageFile(root: string, file: unknown, path: string)
 }
 
 export function parseJson(text: string, path: string): unknown {
+  let value: unknown
   try {
-    return JSON.parse(text)
+    value = JSON.parse(text)
   } catch {
     throw new InputError(path, 'invalid JSON')
   }
+
+  // JSON.parse accepts repeated object members. Check the original tokens so
+  // manifest identity or rights fields cannot be silently replaced by a later key.
+  const containers: Array<Set<string> | null> = []
+  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[[\]{}]/g)) {
+    const token = match[0]
+    if (token === '{') containers.push(new Set())
+    else if (token === '[') containers.push(null)
+    else if (token === '}' || token === ']') containers.pop()
+    else if (token.endsWith(':')) {
+      const keys = containers.at(-1)
+      const key: string = JSON.parse(token.slice(0, -1))
+      if (keys?.has(key)) throw new InputError(path, 'duplicate JSON object member')
+      keys?.add(key)
+    }
+  }
+  return value
 }
 
 export function decodeUtf8(bytes: Buffer, path: string): string {

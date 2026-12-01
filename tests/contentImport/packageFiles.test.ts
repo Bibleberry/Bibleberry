@@ -13,6 +13,10 @@ test('reads JSON and NDJSON without exposing malformed source contents', () => {
     message: 'invalid JSON',
     path: 'documents:line:2',
   })
+  assert.throws(() => parseDocuments(Buffer.from(String.raw`[{"id":"x","\u0069d":"y"}]`), 'json'), {
+    message: 'duplicate JSON object member',
+    path: 'documents',
+  })
   assert.throws(() => parseDocuments(Buffer.from([0xff]), 'json'), InputError)
 })
 
