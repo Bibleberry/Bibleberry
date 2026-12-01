@@ -553,7 +553,7 @@ test('G09 J2 first-use external Challenge before onboarding, Exit/Finish → Tod
   }
 
   await test.step('warm ingress fails closed with Return to Today and grants no credit', async () => {
-    // Unreviewed editorial eligibility: the gateway-shaped body must never render.
+    // Withdrawn content: the gateway-shaped body must never render.
     await denied(`#/challenge/${unauthorizedSlug}`, 'Challenge unavailable')
     // Embargoed future slot: the gateway answers a neutral 404.
     await denied(`#/challenge/${unreleasedFutureSlug}`, 'Challenge unavailable')

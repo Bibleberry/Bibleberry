@@ -43,9 +43,9 @@ test('fails closed (returns null) for embargoed future-released Challenges', () 
   assert.equal(admitted, null)
 })
 
-test('fails closed (returns null) for unreviewed Challenges regardless of date', () => {
+test('admits a valid elapsed published Challenge without review metadata', () => {
   const past = new Date('2030-01-01T00:00:00.000Z')
-  const unreviewed: ReleasedCmsChallengeInput = {
+  const withoutReview: ReleasedCmsChallengeInput = {
     ...baseEligibleChallenge,
     editorial: {
       adaptationReviewed: false as unknown as true,
@@ -53,7 +53,7 @@ test('fails closed (returns null) for unreviewed Challenges regardless of date',
     },
   }
 
-  assert.equal(admitReleasedCmsChallenge(unreviewed, past), null)
+  assert.ok(admitReleasedCmsChallenge(withoutReview, past))
 })
 
 test('fails closed for invalid document IDs, drafts, and malformed screens', () => {

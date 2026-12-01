@@ -227,7 +227,7 @@ test('negative and emergency withdrawal variants enforce fail-closed 404s and Op
     variants.duplicateIntraMonthSlotGateway,
     variants.foreignMonthSlotRefGateway,
     variants.draftChallengeRefGateway,
-    variants.unreviewedChallengeGateway,
+    variants.invalidScreensChallengeGateway,
     variants.unlicensedScriptureChallengeGateway,
     variants.invalidSlotDateGateway,
   ]

@@ -73,14 +73,8 @@ function makeSyntheticCardDoc(
     },
     cardCategory: category,
     plannedYearMonth,
-    editorialStatus: 'approved',
+    publicationStatus: 'released',
     withdrawn: false,
-    editorialReview: {
-      _type: 'monthlyEditorialReview',
-      reviewedBy: 'Aaron Waid (technical synthetic QA)',
-      reviewerRole: 'technical_synthetic',
-      reviewedAt: '2027-02-01T12:00:00Z',
-    },
     ...overrides,
   }
 }
@@ -128,13 +122,6 @@ function makeFullMonthWithCards(year = 2027, month = 3) {
         ],
       },
     ],
-    editorialReview: {
-      _type: 'editorialReview',
-      sourceTitle: 'Synthetic QA Source',
-      adaptationReviewed: true,
-      reviewedBy: 'Aaron Waid (technical synthetic QA)',
-      reviewedAt: '2027-02-01T10:00:00Z',
-    },
   }))
 
   const thematicCardSlug = `${yearMonth}-vineyard`
@@ -157,12 +144,6 @@ function makeFullMonthWithCards(year = 2027, month = 3) {
     publishOnDate: month === 3 ? `${year}-02-27` : `${year}-${String(month - 1).padStart(2, '0')}-28`,
     relatedMonth: {_type: 'reference', _ref: `month-${yearMonth}`, _weak: true},
     withdrawn: false,
-    editorialReview: {
-      _type: 'monthlyEditorialReview',
-      reviewedBy: 'Aaron Waid (technical synthetic QA)',
-      reviewerRole: 'technical_synthetic',
-      reviewedAt: '2027-02-01T10:00:00Z',
-    },
   }
 
   const monthDoc = {
@@ -176,14 +157,8 @@ function makeFullMonthWithCards(year = 2027, month = 3) {
     title: `Synthetic Month ${yearMonth}`,
     subtitle: 'Synthetic theme subtitle.',
     previewNews: {_type: 'reference', _ref: `news-preview-${yearMonth}`, _weak: true},
-    editorialStatus: 'scheduled',
+    publicationStatus: 'scheduled',
     withdrawn: false,
-    editorialReview: {
-      _type: 'monthlyEditorialReview',
-      reviewedBy: 'Aaron Waid (technical synthetic QA)',
-      reviewerRole: 'technical_synthetic',
-      reviewedAt: '2027-02-01T10:00:00Z',
-    },
     introduction: {
       _type: 'monthlyIntroduction',
       previewScreens: [
@@ -277,7 +252,7 @@ test('read-only inspector produces accurate reports for 28-, 29- (leap Feb), 30-
     assert.equal(report.finalizationSummary.isFinalized, true)
     assert.equal(report.finalizationSummary.matchesActiveScheduledSlots, true)
     assert.equal(report.previewNewsSummary.presence, 'publishedSynced')
-    assert.match(report.authorityDisclaimer, /Does not approve, finalize, publish, or authorize reader release/i)
+    assert.match(report.authorityDisclaimer, /Finalization, publishing and reader release use separate authorities/i)
   }
 
   assert.equal(getMutationCount(), 0)
@@ -331,7 +306,7 @@ test('partially prepared draft month surfaces blocking & needs-review items and 
     year: 2027,
     month: 5,
     title: 'Partial May Draft',
-    editorialStatus: 'draft',
+    publicationStatus: 'held',
     withdrawn: false,
     slots: buildMonthlySlots(2027, 5), // all 31 slots unassigned
     rosterFinalization: {
@@ -384,7 +359,7 @@ test('distinguishes published perspective vs draft edits on month, Challenge, an
     })
     assert.equal(cleanReport.overallStatus, 'checksPass')
     assert.equal(cleanReport.monthSummary.presence, 'publishedSynced')
-    assert.equal(cleanReport.discoveryAndCardSummary.publishedApprovedCardCount, 2)
+    assert.equal(cleanReport.discoveryAndCardSummary.publishedReleasedCardCount, 2)
     assert.equal(cleanReport.discoveryAndCardSummary.fullMonthCardStatus, 'linkedAndReady')
   }
 
@@ -435,7 +410,7 @@ test('distinguishes published perspective vs draft edits on month, Challenge, an
 // 3. Negative diagnostics & alignment with @sanity/validation
 // =========================================================================
 
-test('surfaces diagnostics aligned with @sanity/validation across Challenge, Card, slot, role, and News defects', async () => {
+test('surfaces diagnostics aligned with @sanity/validation across Challenge, Card, slot, and News defects', async () => {
   const checkAlignmentWithSchema = async ({
     label,
     monthDoc,
@@ -513,23 +488,20 @@ test('surfaces diagnostics aligned with @sanity/validation across Challenge, Car
     })
   }
 
-  // Case B: Unreviewed Challenge + unapproved blocks
+  // Case B: Invalid published Challenge screen block
   {
     const {monthDoc, challenges, cards, previewNews} = makeFullMonthWithCards(2027, 3)
     const mutatedChallenges = challenges.map((c, idx) =>
       idx === 1
         ? {
             ...c,
-            editorialReview: {...c.editorialReview, adaptationReviewed: false},
             screens: [
               {
                 _key: 's1',
                 _type: 'challengeScreen',
                 blocks: [
                   {
-                    _key: 'cmp1',
                     _type: 'comparisonBlock',
-                    reviewStatus: 'proposed',
                   },
                 ],
               },
@@ -538,15 +510,13 @@ test('surfaces diagnostics aligned with @sanity/validation across Challenge, Car
         : c,
     )
     await checkAlignmentWithSchema({
-      label: 'unreviewed Challenge & unapproved block',
+      label: 'invalid Challenge block',
       monthDoc,
       challenges: mutatedChallenges,
       cards,
       news: [previewNews],
       expectedFindingMatch: r =>
-        r.challengeSummary.unreviewedOrUnapprovedCount === 1 &&
-        r.findings.some(f => /adaptation review/i.test(f.message)) &&
-        r.findings.some(f => /unapproved structured editorial block/i.test(f.message)),
+        r.findings.some(f => /screen block.*missing keys/i.test(f.message)),
     })
   }
 
@@ -590,22 +560,6 @@ test('surfaces diagnostics aligned with @sanity/validation across Challenge, Car
       expectedFindingMatch: r =>
         r.calendarSummary.crossMonthPublishedCollisions === 1 &&
         r.findings.some(f => /already assigned to published monthly publication/i.test(f.message)),
-    })
-  }
-
-  // Case D: Invalid reviewer role
-  {
-    const {monthDoc, challenges, cards, previewNews} = makeFullMonthWithCards(2027, 3)
-    const badRoleMonth = structuredClone(monthDoc)
-    badRoleMonth.editorialReview.reviewerRole = 'self_approved'
-    await checkAlignmentWithSchema({
-      label: 'invalid reviewerRole',
-      monthDoc: badRoleMonth,
-      challenges,
-      cards,
-      news: [previewNews],
-      expectedFindingMatch: r =>
-        r.findings.some(f => f.path === 'editorialReview.reviewerRole' && f.severity === 'blocking'),
     })
   }
 
@@ -988,12 +942,12 @@ test('GROQ queries omit teaching bodies and artwork URLs, and rendered UI surfac
     }),
   )
 
-  assert.match(html, /Monthly Editorial Readiness Inspector/)
+  assert.match(html, /Monthly Publication Readiness Inspector/)
   assert.match(html, /Dataset: <strong>staging<\/strong>/)
   assert.match(html, /month-2027-03/)
   assert.match(html, /news-preview-2027-03/)
   assert.match(html, /Operational Checks Clear/)
-  assert.match(html, /Does not approve, finalize, publish, or authorize reader release/)
+  assert.match(html, /Finalization, publishing and reader release use separate authorities/)
   assert.equal(html.includes('SECRET_UNRELEASED_TEACHING_BODY_TEXT'), false)
   assert.equal(html.includes('SECRET_INTRO_BODY'), false)
   assert.equal(html.includes('SECRET_WELCOME_BODY'), false)

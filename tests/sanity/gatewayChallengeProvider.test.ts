@@ -335,8 +335,8 @@ test('gateway detail returns the same normalized documents and issues as direct 
       valid: false,
     },
     {
-      name: 'review withdrawn',
-      document: { ...r06SyntheticChallenge, editorialEligibility: { adaptationReviewed: false } },
+      name: 'document withdrawn',
+      document: { ...r06SyntheticChallenge, withdrawn: true },
       valid: false,
     },
     { name: 'non-document object', document: [], valid: false },

@@ -41,8 +41,7 @@ const throwingClient = {
 type MockChallengeState = {
   _id: string
   withdrawn?: boolean
-  adaptationReviewed?: boolean
-  unapprovedBlockCount?: number
+  screens?: unknown
 }
 
 function createMockClient({
@@ -137,8 +136,7 @@ function makePopulatedScheduledMonth(year: number, month: number, overrides: Rec
   const publishedChallenges: MockChallengeState[] = finalizedIds.map(_id => ({
     _id,
     withdrawn: false,
-    adaptationReviewed: true,
-    unapprovedBlockCount: 0,
+    screens: [{_key: 'encounter', _type: 'challengeScreen', blocks: [{_key: 'teaching', _type: 'statementBlock', text: 'Synthetic teaching screen.'}]}],
   }))
 
   const doc = {
@@ -152,14 +150,8 @@ function makePopulatedScheduledMonth(year: number, month: number, overrides: Rec
     month,
     title: `Monthly Theme ${yearMonth}`,
     subtitle: 'Substantive devotional teaching across the full calendar month.',
-    editorialStatus: 'scheduled',
+    publicationStatus: 'scheduled',
     withdrawn: false,
-    editorialReview: {
-      _type: 'monthlyEditorialReview',
-      reviewedBy: 'Alexis Waid (editorial review)',
-      reviewerRole: 'theological_editorial',
-      reviewedAt: '2026-11-10T10:00:00Z',
-    },
     introduction: {
       _type: 'monthlyIntroduction',
       previewScreens: [
@@ -465,26 +457,9 @@ test('enforces previewScreens and welcomeScreen gates at scheduling while allowi
   assert.deepEqual(resRichIntro.markers, [])
 })
 
-test('enforces allowed reviewer roles and coverImage alt text on monthlyPublication', async () => {
+test('enforces coverImage alt text on monthlyPublication', async () => {
   const {doc, publishedChallenges} = makePopulatedScheduledMonth(2027, 4)
   const client = createMockClient({publishedChallenges})
-
-  // technical_synthetic is valid
-  const techReviewDoc = structuredClone(doc)
-  techReviewDoc.editorialReview = {
-    _type: 'monthlyEditorialReview',
-    reviewedBy: 'Aaron Waid (synthetic QA)',
-    reviewerRole: 'technical_synthetic',
-    reviewedAt: '2026-11-10T10:00:00Z',
-  }
-  const resTech = await validateDocument({document: techReviewDoc, schema, client, getDocumentExists: async () => true})
-  assert.deepEqual(resTech.markers, [])
-
-  // Unknown reviewerRole -> rejected
-  const invalidRole = structuredClone(doc)
-  invalidRole.editorialReview.reviewerRole = 'self_approved'
-  const resBadRole = await validateDocument({document: invalidRole, schema, client, getDocumentExists: async () => true})
-  assert.ok(markerPaths(resBadRole).includes('editorialReview.reviewerRole'))
 
   // Cover image without alt -> rejected; with alt -> accepted
   const noAlt = structuredClone(doc)
@@ -506,7 +481,7 @@ test('enforces allowed reviewer roles and coverImage alt text on monthlyPublicat
 // 5. Async fail-closed boundary vs non-blocking draft month creation
 // =========================================================================
 
-test('fails closed for scheduled month when remote references cannot be verified or fail review/block/withdrawal checks', async () => {
+test('fails closed for scheduled month when remote references cannot be verified or fail screen or withdrawal checks', async () => {
   const {doc, publishedChallenges} = makePopulatedScheduledMonth(2027, 4)
 
   // Offline / stub client returning [] cannot validate a scheduled month
@@ -527,24 +502,24 @@ test('fails closed for scheduled month when remote references cannot be verified
   })
   assert.ok(markerPaths(resThrow).includes('rosterFinalization'))
 
-  // Referenced Challenge missing adaptationReviewed -> fails closed
-  const unreviewedChallenges = structuredClone(publishedChallenges)
-  unreviewedChallenges[0].adaptationReviewed = false
-  const resUnreviewed = await validateDocument({
+  // Referenced Challenge missing screens -> fails closed
+  const missingScreensChallenges = structuredClone(publishedChallenges)
+  missingScreensChallenges[0].screens = undefined
+  const resMissingScreens = await validateDocument({
     document: doc,
     schema,
-    client: createMockClient({publishedChallenges: unreviewedChallenges}),
+    client: createMockClient({publishedChallenges: missingScreensChallenges}),
     getDocumentExists: async () => true,
   })
-  assert.ok(markerPaths(resUnreviewed).includes('slots.0.challenge'))
+  assert.ok(markerPaths(resMissingScreens).includes('slots.0.challenge'))
 
-  // Referenced Challenge has unapproved blocks -> fails closed
-  const unapprovedBlockChallenges = structuredClone(publishedChallenges)
-  unapprovedBlockChallenges[1].unapprovedBlockCount = 2
+  // Referenced Challenge has malformed blocks -> fails closed
+  const malformedBlockChallenges = structuredClone(publishedChallenges)
+  malformedBlockChallenges[1].screens = [{_key: 's', _type: 'challengeScreen', blocks: []}]
   const resBlocks = await validateDocument({
     document: doc,
     schema,
-    client: createMockClient({publishedChallenges: unapprovedBlockChallenges}),
+    client: createMockClient({publishedChallenges: malformedBlockChallenges}),
     getDocumentExists: async () => true,
   })
   assert.ok(markerPaths(resBlocks).includes('slots.1.challenge'))
@@ -569,7 +544,7 @@ test('draft monthlyPublication succeeds offline without published Challenges or 
     year: 2027,
     month: 5,
     title: 'May Draft Theme',
-    editorialStatus: 'draft',
+    publicationStatus: 'held',
     withdrawn: false,
     slots: buildMonthlySlots(2027, 5).map((slot, index) =>
       index === 0
@@ -599,7 +574,7 @@ test('draft monthlyPublication succeeds offline without published Challenges or 
 // 6. newsArticle monthlyPreview & Feb 27 vs preceding 28 preview date rule
 // =========================================================================
 
-test('newsArticle enforces monthlyPreview identity, Feb 27 vs preceding 28 dates, coverImage alt, and editorialReview', async () => {
+test('newsArticle enforces monthlyPreview identity, Feb 27 vs preceding 28 dates, and coverImage alt', async () => {
   const baseNews = {
     _type: 'newsArticle',
     slug: {_type: 'slug', current: 'march-2027-preview'},
@@ -615,12 +590,6 @@ test('newsArticle enforces monthlyPreview identity, Feb 27 vs preceding 28 dates
         children: [{_key: 's1', _type: 'span', marks: [], text: 'March begins with John 15.'}],
       },
     ],
-    editorialReview: {
-      _type: 'monthlyEditorialReview',
-      reviewedBy: 'Alexis Waid (editorial review)',
-      reviewerRole: 'theological_editorial',
-      reviewedAt: '2027-02-20T12:00:00Z',
-    },
     withdrawn: false,
   }
 
@@ -734,13 +703,6 @@ test('accepts standalone legacy Challenge without calendarSlot and monthly Chall
         blocks: [{_key: 'b1', _type: 'statementBlock', text: 'Teaching body.'}],
       },
     ],
-    editorialReview: {
-      _type: 'editorialReview',
-      sourceTitle: 'Manuscript',
-      adaptationReviewed: true,
-      reviewedBy: 'Alexis Waid',
-      reviewedAt: '2026-11-10T10:00:00Z',
-    },
   }
 
   // Legacy Challenge (with series, sequence, releaseAt, and NO calendarSlot)
@@ -795,7 +757,7 @@ test('accepts standalone legacy Challenge without calendarSlot and monthly Chall
   assert.ok(markerPaths(resInvalidSup).includes('supersedesChallengeIds'))
 })
 
-test('editorialReview keeps exact wire names while clarifying adaptationReviewed UI label', () => {
+test('historical Challenge approval fields are hidden and read-only', () => {
   const reviewType = schema.get('editorialReview')
   if (!reviewType || !('fields' in reviewType)) assert.fail('editorialReview type missing')
   const fieldNames = reviewType.fields.map(f => f.name)
@@ -808,7 +770,8 @@ test('editorialReview keeps exact wire names while clarifying adaptationReviewed
     'reviewNotes',
   ])
   const adaptationField = reviewType.fields.find(f => f.name === 'adaptationReviewed')
-  assert.equal(adaptationField?.type.title, 'Editorial adaptation reviewed and approved')
+  assert.equal(adaptationField?.type.hidden, true)
+  assert.equal(adaptationField?.type.readOnly, true)
 })
 
 // =========================================================================
@@ -866,7 +829,7 @@ test('authoritative approval/scheduling gate explicitly sets perspective: "publi
   const draftOnlyClient = createMockClient({
     publishedChallenges: publishedChallenges.filter(c => c._id !== draftOnlyId),
     draftChallenges: [
-      {_id: `drafts.${draftOnlyId}`, withdrawn: false, adaptationReviewed: true, unapprovedBlockCount: 0},
+      {_id: `drafts.${draftOnlyId}`, withdrawn: false, screens: [{_key: 'encounter', _type: 'challengeScreen', blocks: [{_key: 'teaching', _type: 'statementBlock', text: 'Synthetic teaching screen.'}]}]},
     ],
     initialPerspective: 'previewDrafts',
   })
@@ -878,15 +841,15 @@ test('authoritative approval/scheduling gate explicitly sets perspective: "publi
   })
   assert.ok(markerPaths(draftOnlyRes).includes('slots.0.challenge'))
 
-  // 9c. Draft-overlay Challenge: published version is unreviewed/unapproved while draft overlay claims approved -> FAILS CLOSED
+  // 9c. Draft-overlay Challenge: published version has invalid screens while draft overlay is valid -> FAILS CLOSED
   const overlayId = doc.slots[3].challenge._ref
-  const publishedUnreviewed = publishedChallenges.map(c =>
-    c._id === overlayId ? {...c, adaptationReviewed: false, unapprovedBlockCount: 1} : c,
+  const publishedInvalid = publishedChallenges.map(c =>
+    c._id === overlayId ? {...c, screens: []} : c,
   )
   const draftOverlayClient = createMockClient({
-    publishedChallenges: publishedUnreviewed,
+    publishedChallenges: publishedInvalid,
     draftChallenges: [
-      {_id: `drafts.${overlayId}`, withdrawn: false, adaptationReviewed: true, unapprovedBlockCount: 0},
+      {_id: `drafts.${overlayId}`, withdrawn: false, screens: [{_key: 'encounter', _type: 'challengeScreen', blocks: [{_key: 'teaching', _type: 'statementBlock', text: 'Synthetic teaching screen.'}]}]},
     ],
     initialPerspective: 'previewDrafts',
   })

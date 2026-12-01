@@ -92,36 +92,12 @@ test('normalizes timestamps with different timezone offsets to identical instant
   }
 })
 
-test('rejects unreviewed Challenges fail-closed regardless of release timestamp', () => {
-  const pastTimestamp = '2020-01-01T00:00:00.000Z'
-  const now = new Date('2026-11-06T12:00:00.000Z')
-
-  // Missing editorial
-  const unreviewed1 = evaluateChallengeReleaseEligibility(
-    { releaseAtUtc: pastTimestamp, editorial: undefined as unknown as { adaptationReviewed: true; reviewedAt: string } },
-    now,
+test('an elapsed standalone timestamp is eligible without review metadata', () => {
+  const result = evaluateChallengeReleaseEligibility(
+    { releaseAtUtc: '2026-11-01T12:00:00Z' },
+    new Date('2026-11-02T12:00:00Z'),
   )
-  assert.equal(unreviewed1.isEligible, false)
-  if (!unreviewed1.isEligible) assert.equal(unreviewed1.reason, 'unreviewed')
-
-  // adaptationReviewed is false
-  const unreviewed2 = evaluateChallengeReleaseEligibility(
-    {
-      releaseAtUtc: pastTimestamp,
-      editorial: { adaptationReviewed: false as unknown as true, reviewedAt: '2026-11-01T12:00:00Z' },
-    },
-    now,
-  )
-  assert.equal(unreviewed2.isEligible, false)
-  if (!unreviewed2.isEligible) assert.equal(unreviewed2.reason, 'unreviewed')
-
-  // Null input
-  const unreviewedNull = evaluateChallengeReleaseEligibility(
-    null as unknown as ReleaseEligibilityChallengeInput,
-    now,
-  )
-  assert.equal(unreviewedNull.isEligible, false)
-  if (!unreviewedNull.isEligible) assert.equal(unreviewedNull.reason, 'unreviewed')
+  assert.equal(result.isEligible, true)
 })
 
 test('rejects invalid or unparseable release timestamps fail-closed', () => {

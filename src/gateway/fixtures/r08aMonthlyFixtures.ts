@@ -139,6 +139,7 @@ export interface R08aMonthlyPublicationDocument {
   readonly title: string
   readonly subtitle: string
   readonly previewNews: { readonly _type: 'reference'; readonly _ref: string; readonly _weak: true }
+  readonly publicationStatus?: 'held' | 'scheduled'
   readonly editorialStatus: 'draft' | 'inReview' | 'approved' | 'scheduled'
   readonly withdrawn: boolean
   readonly editorialReview: {
@@ -585,27 +586,6 @@ export const ALL_R08A_INTENDED_SLUGS: readonly string[] = [
 // Gateway GROQ Projection Helpers (mirrors src/gateway/query.ts shapes)
 // ---------------------------------------------------------------------------
 
-const REVIEWED_BLOCK_TYPES = new Set([
-  'comparisonBlock',
-  'visualCardsBlock',
-  'connectedSequenceBlock',
-  'reflectionBlock',
-  'optionalStudyBlock',
-])
-
-function countUnapprovedBlocks(screens: R08aChallengeDocument['screens']): number {
-  let count = 0
-  for (const screen of screens) {
-    for (const block of screen.blocks) {
-      const blockType = typeof block._type === 'string' ? block._type : ''
-      if (REVIEWED_BLOCK_TYPES.has(blockType) && block.reviewStatus !== 'approved') {
-        count += 1
-      }
-    }
-  }
-  return count
-}
-
 function buildLookupMaps(docs: readonly R08aFixtureDocument[]) {
   const challengesById = new Map<string, R08aChallengeDocument>()
   const monthsById = new Map<string, R08aMonthlyPublicationDocument>()
@@ -654,15 +634,12 @@ export function toDereferencedMonthlyPreviewDoc(
     title: monthDoc.title,
     subtitle: monthDoc.subtitle,
     coverImage: null,
+    publicationStatus: monthDoc.publicationStatus,
     editorialStatus: monthDoc.editorialStatus,
     withdrawn: monthDoc.withdrawn,
-    editorialReview: {
-      reviewedBy: monthDoc.editorialReview.reviewedBy,
-      reviewerRole: monthDoc.editorialReview.reviewerRole,
-      reviewedAt: monthDoc.editorialReview.reviewedAt,
-    },
     introduction: {
       previewScreens: monthDoc.introduction.previewScreens,
+      welcomeScreen: monthDoc.introduction.welcomeScreen,
     },
     slots: monthDoc.slots.map(slot => {
       const ref = slot.challenge?._ref
@@ -679,11 +656,7 @@ export function toDereferencedMonthlyPreviewDoc(
               _type: ch._type,
               title: ch.title,
               withdrawn: ch.withdrawn,
-              editorialEligibility: {
-                adaptationReviewed: ch.editorialReview.adaptationReviewed,
-                reviewedAt: ch.editorialReview.reviewedAt,
-              },
-              unapprovedBlockCount: countUnapprovedBlocks(ch.screens),
+              screens: ch.screens,
               primaryScripture: ch.primaryScripture,
               assignedMonthIds: computeAssignedMonthIds(ch._id, monthsByYearMonth.values()),
             }
@@ -715,13 +688,9 @@ export function toDereferencedMonthlyDetailDoc(
     title: monthDoc.title,
     subtitle: monthDoc.subtitle,
     coverImage: null,
+    publicationStatus: monthDoc.publicationStatus,
     editorialStatus: monthDoc.editorialStatus,
     withdrawn: monthDoc.withdrawn,
-    editorialReview: {
-      reviewedBy: monthDoc.editorialReview.reviewedBy,
-      reviewerRole: monthDoc.editorialReview.reviewerRole,
-      reviewedAt: monthDoc.editorialReview.reviewedAt,
-    },
     introduction: {
       previewScreens: monthDoc.introduction.previewScreens,
       welcomeScreen: monthDoc.introduction.welcomeScreen,
@@ -743,11 +712,7 @@ export function toDereferencedMonthlyDetailDoc(
               slug: ch.slug.current,
               challengeType: ch.challengeType,
               withdrawn: ch.withdrawn,
-              editorialEligibility: {
-                adaptationReviewed: ch.editorialReview.adaptationReviewed,
-                reviewedAt: ch.editorialReview.reviewedAt,
-              },
-              unapprovedBlockCount: countUnapprovedBlocks(ch.screens),
+              screens: ch.screens,
               primaryScripture: ch.primaryScripture,
               assignedMonthIds: computeAssignedMonthIds(ch._id, monthsByYearMonth.values()),
             }
@@ -785,6 +750,7 @@ export function toDereferencedSlottedChallengeDoc(
         year: monthDoc.year,
         month: monthDoc.month,
         title: monthDoc.title,
+        publicationStatus: monthDoc.publicationStatus,
         editorialStatus: monthDoc.editorialStatus,
         withdrawn: monthDoc.withdrawn,
         slots: matchingSlots.map(slot => ({
@@ -809,11 +775,6 @@ export function toDereferencedSlottedChallengeDoc(
     summary: ch.summary,
     primaryScripture: ch.primaryScripture,
     screens: ch.screens,
-    editorialEligibility: {
-      adaptationReviewed: ch.editorialReview.adaptationReviewed,
-      reviewedAt: ch.editorialReview.reviewedAt,
-    },
-    unapprovedBlockCount: countUnapprovedBlocks(ch.screens),
     monthlyAssignments,
   }
 }
@@ -842,15 +803,11 @@ export function toDereferencedNewsArticleDoc(
           yearMonth: relatedMonth.yearMonth,
           year: relatedMonth.year,
           month: relatedMonth.month,
+          publicationStatus: relatedMonth.publicationStatus,
           editorialStatus: relatedMonth.editorialStatus,
           withdrawn: relatedMonth.withdrawn,
         }
       : null,
-    editorialReview: {
-      reviewedBy: article.editorialReview.reviewedBy,
-      reviewerRole: article.editorialReview.reviewerRole,
-      reviewedAt: article.editorialReview.reviewedAt,
-    },
   }
 }
 
@@ -867,7 +824,7 @@ export interface R08aNegativeVariants {
   /** Draft Challenge reference inside month-2098-04 */
   readonly draftChallengeRefGateway: Record<string, unknown>
   /** Unreviewed Challenge inside month-2098-04 */
-  readonly unreviewedChallengeGateway: Record<string, unknown>
+  readonly invalidScreensChallengeGateway: Record<string, unknown>
   /** Unlicensed Scripture passage Challenge inside month-2098-04 */
   readonly unlicensedScriptureChallengeGateway: Record<string, unknown>
   /** Invalid misaligned slot date inside month-2098-04 */
@@ -914,11 +871,11 @@ export function buildR08aNegativeVariants(): R08aNegativeVariants {
     ;(slots[4].challenge as Record<string, unknown>)._id = 'drafts.r08a-stg-2098-04-day-05'
   }
 
-  const unreviewedChallengeGateway = structuredClone(baseAprilDetail) as Record<string, unknown>
+  const invalidScreensChallengeGateway = structuredClone(baseAprilDetail) as Record<string, unknown>
   {
-    const slots = unreviewedChallengeGateway.slots as Record<string, unknown>[]
+    const slots = invalidScreensChallengeGateway.slots as Record<string, unknown>[]
     const ch = slots[5].challenge as Record<string, unknown>
-    ch.editorialEligibility = { adaptationReviewed: false }
+    ch.screens = []
   }
 
   const unlicensedScriptureChallengeGateway = structuredClone(baseAprilDetail) as Record<
@@ -1031,7 +988,7 @@ export function buildR08aNegativeVariants(): R08aNegativeVariants {
     duplicateIntraMonthSlotGateway,
     foreignMonthSlotRefGateway,
     draftChallengeRefGateway,
-    unreviewedChallengeGateway,
+    invalidScreensChallengeGateway,
     unlicensedScriptureChallengeGateway,
     invalidSlotDateGateway,
     nonConformingMonthIdStudio,

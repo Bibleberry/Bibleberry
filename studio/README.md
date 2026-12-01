@@ -49,7 +49,7 @@ In the left navigation, select **November 2 pilot setup**:
 1. **1 · Gratitude Challenge series** opens the fixed series document `26-day-biblical-gratitude-challenge` with its title and slug prefilled. Confirm those values. When ready for references to resolve outside draft-only editing, publish only this non-sensitive series container; it contains no devotional manuscript.
 2. **2 · Rejoice Always draft** opens the fixed Challenge document `2026-11-02-rejoice-always` with all seven screens prefilled. Reopening this item returns to the same document rather than creating duplicates.
 
-The initial validation messages are intentional. The Challenge is not ready to publish until its release time, editorial review, and structured-block approvals are completed. Do not publish the November 2 Challenge during Milestone A.
+The November 2 Challenge is a historical sample. Reader delivery requires an explicit release schedule and the current [technical publication contract](../docs/architecture/content-management-and-publishing.md#technical-publication-eligibility-for-olive-passage).
 
 No dataset documents were created or published by the implementation process because the CLI in this environment is not authenticated. The fixed drafts initialize through Studio after the account sign-in and CORS steps above.
 
@@ -59,9 +59,6 @@ No dataset documents were created or published by the implementation process bec
 - **Edit prose:** Use **Rich teaching text** for paragraphs, emphasis, lists, headings, quotations, and verified external links.
 - **Preserve meaningful presentations:** Use **Visual cards** for the Gospel statements and **Connected teaching sequence** for the done/doing/promised argument rather than flattening them into generic paragraphs.
 - **Reflection/practice:** Choices contain only labels and revealed prompts. They do not represent private journal storage and will not become completion requirements in the app integration.
-- **Optional deeper study:** Keep proposed research in **Optional deeper study** blocks with **Proposed — needs Alexis’s review** selected. It must not be treated as approved manuscript copy.
-- **Approve editorial adaptations:** Only after Alexis reviews a structured block should its **Editorial review status** change to **Approved by Alexis**. The initial B2 comparison, B4 card presentation, B5 sequence, B6 reflection, and all three optional studies are deliberately marked proposed.
-- **Complete document review:** Under **Editorial review**, record the reviewer and review time, then enable **Adaptation reviewed by Alexis** only after the whole adaptation is approved.
 - **Set release availability:** Under **Series & release → Reader release time**, choose the actual release time and explicit offset with Aaron/Alexis. The initial draft intentionally has no guessed release time. This field is not an embargo or automatic scheduler.
 - **Scripture text and rights:** The initial NIV record is reference-only. Before adding passage text, change text availability to **Text provided** and confirm **App usage rights confirmed**. Memorization practice cannot be configured without provided, rights-cleared text.
 - **Companion material:** Social and Patreon material remains related metadata under **Series & release**, never a required teaching step. No unverified URLs are included.
@@ -79,14 +76,14 @@ No dataset documents were created or published by the implementation process bec
 | `scriptureBlock` | One required Scripture object | Existing `scripture` block |
 | `richTextBlock` | Required Portable Text with paragraphs, headings, quotations, lists, emphasis, and safe links | Existing `teachingText`, with a Portable Text renderer adapter |
 | `statementBlock` | Required short statement and optional label | Existing `teachingText.pullQuote` presentation |
-| `comparisonBlock` | Two labeled Portable Text explanations, optional footer, review status | Existing `contrast` block |
-| `visualCardsBlock` | Nonempty cards with headings/explanations and review status | Existing `visualCards`; retained for November 2’s Gospel screen |
-| `connectedSequenceBlock` | Two or more ordered steps, optional cycle/caption/conclusion, review status | Existing `connectedSequence`; retained for done/doing/promised |
-| `reflectionBlock` | Question, optional choice/prompt pairs, closing, review status | Existing `reflectionChoice`; no private response field |
-| `optionalStudyBlock` | Title, Portable Text, optional Scripture references, review status | Existing `optionalExploration`; remains optional for completion |
+| `comparisonBlock` | Two labeled Portable Text explanations, optional footer | Existing `contrast` block |
+| `visualCardsBlock` | Nonempty cards with headings/explanations | Existing `visualCards`; retained for November 2’s Gospel screen |
+| `connectedSequenceBlock` | Two or more ordered steps, optional cycle/caption/conclusion | Existing `connectedSequence`; retained for done/doing/promised |
+| `reflectionBlock` | Question, optional choice/prompt pairs, closing | Existing `reflectionChoice`; no private response field |
+| `optionalStudyBlock` | Title, Portable Text, optional Scripture references | Existing `optionalExploration`; remains optional for completion |
 | `prayerBlock` | One or more authored paragraphs | Existing `prayer`; November 2 prayer is preserved in full |
 | `companionLink` | Provider, label, source wording, optional verified URL and availability | Existing related-resource metadata after completion |
-| `editorialReview` | Source metadata, adaptation approval, reviewer/time, internal notes | Editorial provenance only; excluded from future public projections |
+| `editorialReview` | Source notes and hidden historical fields | Editorial provenance only; excluded from future public projections |
 
 Only the block types needed by the November 2 guided pilot are included. No generic embed system, arbitrary iframe HTML, complete diagram framework, bulk importer, account system, or additional Challenge reader experience was added.
 
@@ -94,8 +91,6 @@ Only the block types needed by the November 2 guided pilot are included. No gene
 
 - Required document fields and nonempty teaching screens.
 - Positive integer series sequence; adjacency is not inferred from dates.
-- Document-level publication errors while the whole adaptation is unreviewed or any structured editorial block remains proposed.
-- Reviewer name and review timestamp required when adaptation review is marked complete.
 - Passage text requires consistent availability and explicit app usage-rights confirmation.
 - Configured memorization requires provided, rights-cleared passage text.
 - Cyclic sequences require a return caption.
@@ -145,7 +140,7 @@ Reviewed and updated on **2026-10-30** without changing Sanity 6.21.0 or the Bib
 - `structure.ts` — November 2 pilot setup plus ordinary Challenges and Series navigation.
 - `schemaTypes/documents/` — `challengeSeries` and `challenge` documents.
 - `schemaTypes/objects/` — screens, Scripture, editorial review, companion metadata, and all nine pilot block concepts plus their nested objects.
-- `schemaTypes/fields.ts` — shared Portable Text and editorial-review fields.
+- `schemaTypes/fields.ts` — shared Portable Text fields.
 - `schemaTypes/index.ts` — schema registration.
 - `initialValues/nov2.ts` — fixed November 2 content, identities, and editorial boundaries.
 - `initialValues/templates.ts` — fixed series and November 2 initial-value templates.

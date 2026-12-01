@@ -54,7 +54,6 @@ const optionalStudy = (key: string, title: string, paragraphs: string[], referen
   title,
   body: paragraphs.map((text, index) => portableParagraph(`${key}-p${index + 1}`, text)),
   scriptures: references.map((reference, index) => ({_key: `${key}-reference-${index + 1}`, ...referenceOnly(reference)})),
-  reviewStatus: 'proposed',
 })
 
 export const nov2InitialValue = {
@@ -100,7 +99,6 @@ export const nov2InitialValue = {
             body: [portableParagraph('b2-right-p1', 'Rejoicing isn’t dependent on feeling joyful. It’s a position of the heart and mind. It’s choosing to recognize God’s goodness even when our circumstances are difficult or far from ideal.')],
           },
           footer: 'It’s remembering that God is good even when life isn’t going well. And when things are going well, it’s recognizing that God is the source of everything we have.',
-          reviewStatus: 'proposed',
         },
       ],
     },
@@ -143,7 +141,6 @@ export const nov2InitialValue = {
             {_key: 'b4-card-nonabandonment', _type: 'visualCard', title: 'God has not abandoned us', body: 'But God has not abandoned us to that brokenness.'},
             {_key: 'b4-card-jesus', _type: 'visualCard', title: 'Jesus Christ', body: 'He sent His Son, Jesus Christ, to atone for the sins of humanity and reconcile us to Himself.'},
           ],
-          reviewStatus: 'proposed',
         },
         richText('b4-text', ['We know that what we experience in this broken world is not the end of the story.']),
         statement('b4-statement', 'And that’s where our rejoicing comes from.'),
@@ -164,7 +161,6 @@ export const nov2InitialValue = {
             {_key: 'b5-step-promised', _type: 'sequenceStep', title: 'What God has promised', body: 'One day He will make all things new. Present brokenness is not the final story.'},
           ],
           cycle: false,
-          reviewStatus: 'proposed',
         },
         richText('b5-text', [
           'When we understand this, we begin to see that rejoicing isn’t dependent on whether we’re having a good day or a bad one. It’s rooted in what God has done, what He is doing, and what He has promised to do.',
@@ -194,7 +190,6 @@ export const nov2InitialValue = {
             {_key: 'difficult', _type: 'reflectionChoice', label: 'Something difficult happens', prompt: 'Remember who God is and what He has done through Jesus, without denying suffering.'},
           ],
           closing: 'Remember, rejoicing isn’t pretending everything is good. It’s remembering that God is good.',
-          reviewStatus: 'proposed',
         },
       ],
     },
@@ -236,7 +231,5 @@ export const nov2InitialValue = {
     _type: 'editorialReview',
     sourceTitle: 'Gratitude Scripture Challenge Nov 2026.docx — November 2 devotional',
     sourceRevision: 'Pages 8–9; existing seven-screen Interactive Challenge Lab adaptation',
-    adaptationReviewed: false,
-    reviewNotes: 'Core devotional paragraphs and the closing prayer come from Alexis’s supplied manuscript. The B2 comparison, B4 card presentation, B5 sequence, B6 revealed prompts, and all optional-study copy still require Alexis’s review. Supplemental Walking Reel/Greek research was not imported. NIV passage text is omitted pending app quotation rights. Release time is intentionally unset pending an explicit time and timezone decision.',
   },
 }

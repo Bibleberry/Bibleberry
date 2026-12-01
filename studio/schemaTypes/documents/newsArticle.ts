@@ -1,7 +1,6 @@
 import {defineField, defineType} from 'sanity'
 import {portableTextField} from '../fields'
 import {
-  ALLOWED_REVIEWER_ROLES,
   computeAdvancePreviewStartDate,
   isValidCivilDate,
   parseYearMonth,
@@ -16,11 +15,6 @@ type NewsArticleValue = {
   publishOnDate?: unknown
   relatedMonth?: {_ref?: unknown}
   coverImage?: {asset?: unknown; alt?: unknown}
-  editorialReview?: {
-    reviewedBy?: unknown
-    reviewerRole?: unknown
-    reviewedAt?: unknown
-  }
 }
 
 export const newsArticle = defineType({
@@ -30,8 +24,6 @@ export const newsArticle = defineType({
   groups: [
     {name: 'content', title: 'Article content', default: true},
     {name: 'publishing', title: 'Schedule & related month'},
-    {name: 'review', title: 'Editorial review'},
-    {name: 'snapshot', title: 'Generated snapshot'},
   ],
   fields: [
     defineField({
@@ -127,17 +119,15 @@ export const newsArticle = defineType({
     }),
     defineField({
       name: 'sourceSnapshot',
-      title: 'Source month snapshot',
       type: 'newsSourceSnapshot',
-      group: 'snapshot',
+      hidden: true,
       readOnly: true,
     }),
     defineField({
       name: 'editorialReview',
-      title: 'Editorial review',
       type: 'monthlyEditorialReview',
-      group: 'review',
-      validation: Rule => Rule.required(),
+      hidden: true,
+      readOnly: true,
     }),
     defineField({
       name: 'withdrawn',
@@ -158,31 +148,6 @@ export const newsArticle = defineType({
         issues.push({
           message: 'Alternative text is required when a cover image is present.',
           path: ['coverImage', 'alt'],
-        })
-      }
-
-      if (typeof article.editorialReview?.reviewedBy !== 'string' || !article.editorialReview.reviewedBy.trim()) {
-        issues.push({
-          message: 'Record reviewedBy before publishing a ministry news article.',
-          path: ['editorialReview', 'reviewedBy'],
-        })
-      }
-      if (
-        typeof article.editorialReview?.reviewerRole !== 'string' ||
-        !(ALLOWED_REVIEWER_ROLES as readonly string[]).includes(article.editorialReview.reviewerRole)
-      ) {
-        issues.push({
-          message: 'Select a valid reviewerRole (theological_editorial or technical_synthetic).',
-          path: ['editorialReview', 'reviewerRole'],
-        })
-      }
-      if (
-        typeof article.editorialReview?.reviewedAt !== 'string' ||
-        !Number.isFinite(Date.parse(article.editorialReview.reviewedAt))
-      ) {
-        issues.push({
-          message: 'Record a valid reviewedAt timestamp before publishing a ministry news article.',
-          path: ['editorialReview', 'reviewedAt'],
         })
       }
 

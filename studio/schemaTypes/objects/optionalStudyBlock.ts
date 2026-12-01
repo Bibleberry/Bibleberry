@@ -1,5 +1,5 @@
 import {defineArrayMember, defineField, defineType} from 'sanity'
-import {portableTextField, reviewStatusField} from '../fields'
+import {portableTextField} from '../fields'
 
 export const optionalStudyBlock = defineType({
   name: 'optionalStudyBlock',
@@ -15,12 +15,12 @@ export const optionalStudyBlock = defineType({
       type: 'array',
       of: [defineArrayMember({type: 'scriptureReference'})],
     }),
-    reviewStatusField(),
+    defineField({name: 'reviewStatus', type: 'string', hidden: true, readOnly: true}),
   ],
   preview: {
-    select: {title: 'title', reviewStatus: 'reviewStatus'},
-    prepare({title, reviewStatus}) {
-      return {title: title || 'Optional study', subtitle: reviewStatus === 'approved' ? 'Approved optional study' : 'Proposed · Do not publish before review'}
+    select: {title: 'title'},
+    prepare({title}) {
+      return {title: title || 'Optional study'}
     },
   },
 })

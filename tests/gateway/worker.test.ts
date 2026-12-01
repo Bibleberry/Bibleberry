@@ -319,11 +319,11 @@ test('Worker returns neutral 404 for future-dated Challenge and nonexistent Chal
   assert.deepEqual(bodyFuture, bodyNonexistent, '404 bodies must be identical to avoid manuscript leakage')
 })
 
-test('Worker returns 404 for unreviewed Challenge', async () => {
-  const unreviewedDoc = makeValidChallengeDoc({
-    editorialEligibility: { adaptationReviewed: false },
+test('Worker returns 404 for a withdrawn Challenge', async () => {
+  const withdrawnDoc = makeValidChallengeDoc({
+    withdrawn: true,
   })
-  const fetchImpl = makeMockFetch(unreviewedDoc)
+  const fetchImpl = makeMockFetch(withdrawnDoc)
   const getNow = () => new Date('2026-11-07T12:00:00.000Z')
 
   const req = new Request('http://localhost:3000/api/challenges/test-published-challenge', {

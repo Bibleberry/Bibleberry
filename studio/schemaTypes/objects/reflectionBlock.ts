@@ -1,5 +1,4 @@
 import {defineArrayMember, defineField, defineType} from 'sanity'
-import {reviewStatusField} from '../fields'
 
 export const reflectionBlock = defineType({
   name: 'reflectionBlock',
@@ -16,12 +15,12 @@ export const reflectionBlock = defineType({
       validation: Rule => Rule.min(2),
     }),
     defineField({name: 'closing', title: 'Closing explanation', type: 'text', rows: 3}),
-    reviewStatusField(),
+    defineField({name: 'reviewStatus', type: 'string', hidden: true, readOnly: true}),
   ],
   preview: {
-    select: {title: 'question', reviewStatus: 'reviewStatus'},
-    prepare({title, reviewStatus}) {
-      return {title: title || 'Reflection', subtitle: reviewStatus === 'approved' ? 'Approved' : 'Proposed · Review required'}
+    select: {title: 'question'},
+    prepare({title}) {
+      return {title: title || 'Reflection'}
     },
   },
 })

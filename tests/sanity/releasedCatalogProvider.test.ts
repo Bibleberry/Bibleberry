@@ -607,7 +607,7 @@ test('fails closed for missing, null, or invalid primaryScripture', async () => 
   }
 })
 
-test('fails closed for missing or unreviewed editorialEligibility or malformed reviewedAt', async () => {
+test('accepts catalog publication without relying on editorial eligibility', async () => {
   const invalidEligibilityCases = [
     undefined,
     null,
@@ -628,7 +628,7 @@ test('fails closed for missing or unreviewed editorialEligibility or malformed r
     const provider = createGatewayCatalogProvider({ fetchImpl: mockFetch })
     const result = await provider.loadReleasedCatalog()
 
-    assert.equal(result.status, 'validationError')
+    assert.equal(result.status, 'ready')
     assert.equal(result.source, 'gateway')
   }
 })

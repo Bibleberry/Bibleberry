@@ -1,7 +1,5 @@
 import type {
   AllowedCardCategory,
-  AllowedCardEditorialStatus,
-  AllowedReviewerRole,
 } from '../schemaTypes/monthlyHelpers'
 
 export type AuthorizedDataset = 'production' | 'staging'
@@ -48,7 +46,7 @@ export interface ReadinessFinding {
     | 'introduction'
     | 'discoveries'
     | 'cards'
-    | 'review'
+    | 'publication'
     | 'finalization'
     | 'previewNews'
   perspective: 'published' | 'draft' | 'both' | 'unknown'
@@ -70,14 +68,9 @@ export interface MonthPublicationMetadata {
   hasCoverImageAlt?: boolean
   defaultSeriesRef?: string
   previewNewsRef?: string
+  publicationStatus?: string
   editorialStatus?: string
   withdrawn?: boolean
-  editorialReview?: {
-    reviewedBy?: string
-    reviewerRole?: string
-    reviewedAt?: string
-    hasReviewNotes?: boolean
-  }
   introduction?: {
     previewScreenCount?: number
     previewScreensMissingBlocksCount?: number
@@ -141,10 +134,6 @@ export interface ChallengeMetadata {
   screensMissingKeyCount?: number
   screensMissingBlocksCount?: number
   invalidBlockCount?: number
-  adaptationReviewed?: boolean
-  reviewedBy?: string
-  reviewedAt?: string
-  unapprovedBlockCount?: number
 }
 
 export interface ScriptureCardMetadata {
@@ -155,7 +144,8 @@ export interface ScriptureCardMetadata {
   slug?: string
   cardCategory?: AllowedCardCategory | string
   plannedYearMonth?: string
-  editorialStatus?: AllowedCardEditorialStatus | string
+  publicationStatus?: string
+  editorialStatus?: string
   withdrawn?: boolean
   hasArtwork?: boolean
   artworkAssetValid?: boolean
@@ -170,9 +160,6 @@ export interface ScriptureCardMetadata {
   scriptureReference?: string
   translation?: string
   scriptureRightsConfirmed?: boolean
-  reviewedBy?: string
-  reviewerRole?: AllowedReviewerRole | string
-  reviewedAt?: string
 }
 
 export interface PreviewNewsMetadata {
@@ -189,9 +176,6 @@ export interface PreviewNewsMetadata {
   hasBody?: boolean
   hasCoverImage?: boolean
   hasCoverImageAlt?: boolean
-  reviewedBy?: string
-  reviewerRole?: string
-  reviewedAt?: string
 }
 
 export interface OtherMonthMetadata {
@@ -269,11 +253,8 @@ export interface MonthlyReadinessReport {
     presence: DocumentPresenceState
     activeSourcePerspective: 'published' | 'draft' | 'none'
     title?: string
-    editorialStatus?: string
+    publicationStatus?: string
     withdrawn: boolean
-    reviewerRole?: string
-    reviewedBy?: string
-    reviewedAt?: string
     editorTarget?: EditorDocumentTarget
   }
   calendarSummary: {
@@ -291,7 +272,6 @@ export interface MonthlyReadinessReport {
     publishedAndReadyCount: number
     draftOnlyCount: number
     missingCount: number
-    unreviewedOrUnapprovedCount: number
     withdrawnCount: number
     scriptureRightsIssuesCount: number
     draftPendingEditsCount: number
@@ -308,7 +288,7 @@ export interface MonthlyReadinessReport {
     discoveryCount: number
     subsetViolationsCount: number
     linkedCardCount: number
-    publishedApprovedCardCount: number
+    publishedReleasedCardCount: number
     legacyReservedCardCount: number
     unlinkedDiscoveryOrFullMonthCount: number
     fullMonthCardStatus: 'linkedAndReady' | 'linkedWithIssues' | 'legacyReservedId' | 'unlinked'

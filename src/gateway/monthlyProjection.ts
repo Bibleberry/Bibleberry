@@ -1,3 +1,4 @@
+import { isReleasedCard, isScheduledMonth } from './publicationIntent.ts'
 import {
   YEAR_MONTH_PATTERN,
   computeAdvancePreviewStartDate,
@@ -8,11 +9,14 @@ import {
 } from './localRelease.ts'
 import {
   hasNamespaceDelimiter,
+  hasValidChallengeScreens,
+  hasValidCompanionLinks,
+  hasValidIntroductionScreen,
+  hasValidPortableText,
   isPlainObject,
   sanitizeBlock,
   sanitizePortableText,
   sanitizeScripture,
-  validateScreenBlocks,
   type ProjectionValidationResult,
 } from './projection.ts'
 import type {
@@ -37,8 +41,6 @@ export interface MonthlyProjectionOptions {
   readonly sanityDataset?: string
 }
 
-const ALLOWED_REVIEWER_ROLES = new Set(['theological_editorial', 'technical_synthetic'])
-const ALLOWED_INTRO_BLOCK_TYPES = new Set(['statementBlock', 'richTextBlock', 'scriptureBlock'])
 const ALLOWED_CHALLENGE_TYPES = new Set(['teaching', 'discipline', 'reflection', 'memorization'])
 const ALLOWED_NEWS_CATEGORIES = new Set<GatewayNewsCategory>([
   'monthlyPreview',
@@ -70,18 +72,6 @@ function isNotWithdrawnFlag(value: unknown): boolean {
   return value === undefined || value === null || value === false
 }
 
-function isValidEditorialReview(review: unknown): boolean {
-  if (!isPlainObject(review)) return false
-  if (typeof review.reviewedBy !== 'string' || review.reviewedBy.trim().length === 0) return false
-  if (typeof review.reviewerRole !== 'string' || !ALLOWED_REVIEWER_ROLES.has(review.reviewerRole)) {
-    return false
-  }
-  if (typeof review.reviewedAt !== 'string' || !Number.isFinite(Date.parse(review.reviewedAt))) {
-    return false
-  }
-  return true
-}
-
 function sanitizeCoverImage(
   rawCoverImage: unknown,
 ): { ok: true; coverImage?: GatewayCoverImage } | { ok: false } {
@@ -90,9 +80,6 @@ function sanitizeCoverImage(
   }
   if (!isPlainObject(rawCoverImage)) {
     return { ok: false }
-  }
-  if (rawCoverImage.url === undefined || rawCoverImage.url === null) {
-    return { ok: true }
   }
   if (typeof rawCoverImage.url !== 'string' || rawCoverImage.url.trim().length === 0) {
     return { ok: false }
@@ -122,16 +109,9 @@ function sanitizeIntroScreen(
   rawScreen: unknown,
   fallbackId: string,
 ): GatewayIntroductionScreen | null {
-  if (!isPlainObject(rawScreen)) return null
-  if (!Array.isArray(rawScreen.blocks) || rawScreen.blocks.length === 0) return null
-
+  if (!hasValidIntroductionScreen(rawScreen)) return null
   const cleanBlocks: Record<string, unknown>[] = []
   for (const rawBlock of rawScreen.blocks) {
-    if (!isPlainObject(rawBlock)) return null
-    const blockType = rawBlock._type
-    if (typeof blockType !== 'string' || !ALLOWED_INTRO_BLOCK_TYPES.has(blockType)) {
-      return null
-    }
     const sanitized = sanitizeBlock(rawBlock)
     if (!sanitized) return null
     cleanBlocks.push(sanitized)
@@ -195,7 +175,7 @@ interface ValidatedMonthBase {
   readonly rosterVersion: number
   readonly finalizedChallengeIds: ReadonlySet<string>
   readonly previewScreens: readonly GatewayIntroductionScreen[]
-  readonly welcomeScreen?: GatewayIntroductionScreen
+  readonly welcomeScreen: GatewayIntroductionScreen
   readonly slots: readonly NormalizedSlot[]
   readonly activeChallengeIds: ReadonlySet<string>
   readonly withdrawnChallengeIds: ReadonlySet<string>
@@ -205,7 +185,7 @@ function validateMonthlyBase(
   rawDoc: unknown,
   requestedYearMonth: string,
   authorizedLocalDate: string,
-  options: { readonly requireWelcomeAndChallengeRoutes: boolean },
+  options: { readonly requireChallengeRoutes: boolean },
 ): ProjectionValidationResult<ValidatedMonthBase> {
   const parsedYM = parseYearMonth(requestedYearMonth)
   if (!parsedYM || !isValidCivilDate(authorizedLocalDate)) {
@@ -238,14 +218,11 @@ function validateMonthlyBase(
       ? doc.subtitle.trim()
       : undefined
 
-  if (doc.editorialStatus !== 'scheduled') {
+  if (!isScheduledMonth(doc)) {
     return { ok: false, reason: 'embargoed' }
   }
   if (!isNotWithdrawnFlag(doc.withdrawn)) {
     return { ok: false, reason: 'withdrawn' }
-  }
-  if (!isValidEditorialReview(doc.editorialReview)) {
-    return { ok: false, reason: 'unreviewed' }
   }
 
   const coverCheck = sanitizeCoverImage(doc.coverImage)
@@ -353,7 +330,7 @@ function validateMonthlyBase(
       continue
     }
 
-    // Scheduled slot requires valid, published, reviewed, block-approved, licensed Challenge
+    // Scheduled slot requires valid, published, structurally valid, licensed Challenge
     if (!isPlainObject(rawSlot.challenge)) {
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
@@ -361,7 +338,7 @@ function validateMonthlyBase(
     if (typeof ch._id !== 'string' || ch._id.trim().length === 0 || hasNamespaceDelimiter(ch._id)) {
       return { ok: false, reason: 'draftDocument' }
     }
-    if (rawChallengeRef && rawChallengeRef !== ch._id) {
+    if (rawChallengeRef !== ch._id) {
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
     if (seenChallengeIds.has(ch._id)) {
@@ -380,7 +357,7 @@ function validateMonthlyBase(
     }
 
     // Emergency individual Challenge withdrawal suppresses immediately even before rosterVersion >= 2.
-    // Check explicit withdrawal before content/review fields that may have been retracted alongside withdrawal.
+    // Check explicit withdrawal before content fields that may have been retracted alongside withdrawal.
     if (ch.withdrawn === true) {
       withdrawnChallengeIds.add(ch._id)
       normalizedSlots.push({
@@ -395,19 +372,11 @@ function validateMonthlyBase(
       return { ok: false, reason: 'malformedDocument' }
     }
 
-    const eligibility = isPlainObject(ch.editorialEligibility) ? ch.editorialEligibility : undefined
-    if (eligibility?.adaptationReviewed !== true) {
-      return { ok: false, reason: 'unreviewed' }
+    if (ch._type !== 'challenge' || !hasValidChallengeScreens(ch.screens)) {
+      return { ok: false, reason: 'invalidScreens' }
     }
-    if (
-      typeof ch.unapprovedBlockCount !== 'number' ||
-      !Number.isFinite(ch.unapprovedBlockCount) ||
-      ch.unapprovedBlockCount !== 0
-    ) {
-      return { ok: false, reason: 'unapprovedBlocks' }
-    }
-    if (ch.screens !== undefined && !validateScreenBlocks(ch.screens)) {
-      return { ok: false, reason: 'unapprovedBlocks' }
+    if (!hasValidCompanionLinks(ch.companionLinks)) {
+      return { ok: false, reason: 'malformedDocument' }
     }
     if (!sanitizeScripture(ch.primaryScripture)) {
       return { ok: false, reason: 'unlicensedScripture' }
@@ -420,7 +389,7 @@ function validateMonthlyBase(
 
     let challengeSlug: string | undefined
     let challengeType: string | undefined
-    if (options.requireWelcomeAndChallengeRoutes) {
+    if (options.requireChallengeRoutes) {
       challengeSlug = typeof ch.slug === 'string' ? ch.slug.trim() : ''
       if (!challengeSlug) {
         return { ok: false, reason: 'malformedDocument' }
@@ -468,21 +437,19 @@ function validateMonthlyBase(
   }
 
   const previewScreens: GatewayIntroductionScreen[] = []
+  const previewScreenIds = new Set<string>()
   for (let i = 0; i < doc.introduction.previewScreens.length; i++) {
     const clean = sanitizeIntroScreen(doc.introduction.previewScreens[i], `intro-${i + 1}`)
-    if (!clean) {
+    if (!clean || previewScreenIds.has(clean.id)) {
       return { ok: false, reason: 'malformedDocument' }
     }
+    previewScreenIds.add(clean.id)
     previewScreens.push(clean)
   }
 
-  let welcomeScreen: GatewayIntroductionScreen | undefined
-  if (options.requireWelcomeAndChallengeRoutes) {
-    const cleanWelcome = sanitizeIntroScreen(doc.introduction.welcomeScreen, 'welcome')
-    if (!cleanWelcome) {
-      return { ok: false, reason: 'malformedDocument' }
-    }
-    welcomeScreen = cleanWelcome
+  const welcomeScreen = sanitizeIntroScreen(doc.introduction.welcomeScreen, 'welcome')
+  if (!welcomeScreen) {
+    return { ok: false, reason: 'malformedDocument' }
   }
 
   return {
@@ -499,7 +466,7 @@ function validateMonthlyBase(
       rosterVersion,
       finalizedChallengeIds,
       previewScreens,
-      ...(welcomeScreen ? { welcomeScreen } : {}),
+      welcomeScreen,
       slots: normalizedSlots,
       activeChallengeIds,
       withdrawnChallengeIds,
@@ -578,7 +545,7 @@ type LinkedCardValidationResult =
 
 /**
  * Validates and projects an optional linked `scriptureCard` reference.
- * Fails closed (`card: undefined`) on any invalid/draft/unapproved/withdrawn/mislinked
+ * Fails closed (`card: undefined`) on any invalid/draft/unreleased/withdrawn/mislinked
  * card so invalid card art/text never leaks while unrelated month access stays intact.
  */
 function validateAndProjectLinkedCard(
@@ -636,10 +603,7 @@ function validateAndProjectLinkedCard(
     return { linked: true, cardId }
   }
 
-  if (card.editorialStatus !== 'approved' || !isNotWithdrawnFlag(card.withdrawn)) {
-    return { linked: true, cardId }
-  }
-  if (!isValidEditorialReview(card.editorialReview)) {
+  if (!isReleasedCard(card) || !isNotWithdrawnFlag(card.withdrawn)) {
     return { linked: true, cardId }
   }
   if (card.cardCategory !== expectedCategory) {
@@ -960,7 +924,7 @@ export function validateAndProjectMonthPreview(
     rawDoc,
     requestedYearMonth,
     serverContext.authorizedLocalDate,
-    { requireWelcomeAndChallengeRoutes: false },
+    { requireChallengeRoutes: false },
   )
   if (!baseResult.ok) {
     return baseResult
@@ -1028,7 +992,7 @@ export function validateAndProjectMonthDetail(
     rawDoc,
     requestedYearMonth,
     serverContext.authorizedLocalDate,
-    { requireWelcomeAndChallengeRoutes: true },
+    { requireChallengeRoutes: true },
   )
   if (!baseResult.ok) {
     return baseResult
@@ -1143,7 +1107,7 @@ export function evaluateMonthProgress(
     rawDoc,
     requestedYearMonth,
     serverContext.authorizedLocalDate,
-    { requireWelcomeAndChallengeRoutes: true },
+    { requireChallengeRoutes: true },
   )
   if (!baseResult.ok) {
     return baseResult
@@ -1246,7 +1210,7 @@ export function evaluateMonthProgress(
 
 /**
  * Validates and projects a single `newsArticle` for `GET /api/news`.
- * Enforces editorial review, publishOnDate <= authorizedLocalDate, withdrawal,
+ * Enforces publishOnDate <= authorizedLocalDate, withdrawal,
  * and advance-preview eligibility on `monthlyPreview` articles.
  */
 export function validateAndProjectNewsArticle(
@@ -1268,14 +1232,14 @@ export function validateAndProjectNewsArticle(
     return { ok: false, reason: 'withdrawn' }
   }
 
-  if (!isValidEditorialReview(doc.editorialReview)) {
-    return { ok: false, reason: 'unreviewed' }
-  }
 
   const category = doc.category
   if (typeof category !== 'string' || !ALLOWED_NEWS_CATEGORIES.has(category as GatewayNewsCategory)) {
     return { ok: false, reason: 'malformedDocument' }
   }
+  if (doc._type !== 'newsArticle') return { ok: false, reason: 'malformedDocument' }
+  const coverCheck = sanitizeCoverImage(doc.coverImage)
+  if (!coverCheck.ok) return { ok: false, reason: 'malformedDocument' }
   const typedCategory = category as GatewayNewsCategory
   if (categoryFilter && typedCategory !== categoryFilter) {
     return { ok: false, reason: 'malformedDocument' }
@@ -1293,6 +1257,10 @@ export function validateAndProjectNewsArticle(
   }
   if (doc.publishOnDate > authorizedLocalDate) {
     return { ok: false, reason: 'embargoed' }
+  }
+
+  if (!hasValidPortableText(doc.body)) {
+    return { ok: false, reason: 'malformedDocument' }
   }
 
   if (typedCategory === 'monthlyPreview') {
@@ -1330,7 +1298,7 @@ export function validateAndProjectNewsArticle(
     if (rm.month !== undefined && rm.month !== null && rm.month !== parsedYM.month) {
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
-    if (rm.editorialStatus !== 'scheduled') {
+    if (!isScheduledMonth(rm)) {
       return { ok: false, reason: 'embargoed' }
     }
     if (!isNotWithdrawnFlag(rm.withdrawn)) {
@@ -1363,13 +1331,6 @@ export function validateAndProjectNewsArticle(
     return { ok: false, reason: 'malformedDocument' }
   }
 
-  const coverCheck = sanitizeCoverImage(doc.coverImage)
-  if (!coverCheck.ok) {
-    return { ok: false, reason: 'malformedDocument' }
-  }
-
-  const body = sanitizePortableText(doc.body)
-
   return {
     ok: true,
     document: {
@@ -1379,7 +1340,7 @@ export function validateAndProjectNewsArticle(
       publishedOn: doc.publishOnDate,
       title,
       summary,
-      ...(body.length > 0 ? { body } : {}),
+      body: sanitizePortableText(doc.body),
       ...(coverCheck.coverImage ? { coverImage: coverCheck.coverImage } : {}),
     },
   }
@@ -1390,7 +1351,7 @@ export function validateAndProjectNewsArticle(
  * historical Library summary for `GET /api/library/months`.
  *
  * Reuses `validateAndProjectMonthDetail` so only fully qualified, finalized,
- * editorially reviewed, scheduled, non-withdrawn historical months strictly earlier
+ * scheduled, non-withdrawn historical months strictly earlier
  * than `serverContext.authorizedLocalDate.slice(0, 7)` are admitted. Omits all
  * Sanity document IDs, slots, Challenge titles/bodies, discovery rules, Card data,
  * editorial metadata, and non-Sanity-CDN URLs.
@@ -1560,7 +1521,7 @@ export function evaluateTrustedMonthAwardEligibility(
   options?: MonthlyProjectionOptions,
 ): ProjectionValidationResult<TrustedMonthAwardEligibility> {
   const baseResult = validateMonthlyBase(rawDoc, requestedYearMonth, authorizedLocalDate, {
-    requireWelcomeAndChallengeRoutes: true,
+    requireChallengeRoutes: true,
   })
   if (!baseResult.ok) {
     return baseResult

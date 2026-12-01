@@ -74,7 +74,7 @@ test('requires gateway detail for the exact identity, publication slot and saved
   assert.equal(confirmsPriorMonthPosition(candidate, { ...detail, source: 'catalog' }), false)
   assert.equal(confirmsPriorMonthPosition(candidate, { status: 'notFound', source: 'gateway' }), false)
   assert.equal(confirmsPriorMonthPosition(candidate, { ...detail, challenge: { ...detail.challenge, documentId: 'older' } }), false)
-  assert.equal(confirmsPriorMonthPosition(candidate, { ...detail, challenge: { ...detail.challenge, editorial: { adaptationReviewed: false } } }), false)
+  assert.equal(confirmsPriorMonthPosition(candidate, { ...detail, challenge: { ...detail.challenge, calendarSlot: undefined } }), false)
   assert.equal(confirmsPriorMonthPosition(candidate, { ...detail, challenge: { ...detail.challenge, screens: [{ id: 'two' }, { id: 'two' }] } } as unknown as ChallengeDetailResult), false)
   assert.equal(confirmsPriorMonthPosition({ ...candidate, resumeScreenId: 'removed' }, detail), false)
 })
@@ -135,15 +135,14 @@ test('does not settle on inconsistent gateway responses and skips candidates tha
     position('older', 'two'),
     position('recent', 'two'),
   ])
-  const admittedDetail = (id: string, day: number, reviewed = true): ChallengeDetailResult => ({
+  const admittedDetail = (id: string, day: number, validScreens = true): ChallengeDetailResult => ({
     status: 'ready',
     source: 'gateway',
     challenge: {
       documentId: id,
       id,
-      editorial: { adaptationReviewed: reviewed },
       calendarSlot: { monthId: endingMonth, publicationDate: `2026-12-${day}` },
-      screens: [{ id: 'one' }, { id: 'two' }],
+      screens: validScreens ? [{ id: 'one' }, { id: 'two' }] : [],
     },
   }) as unknown as ChallengeDetailResult
 

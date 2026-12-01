@@ -47,6 +47,11 @@ function makeChallengeForSlot(yearMonth: string, dayOfMonth: number) {
       adaptationReviewed: true,
       reviewedAt: '2098-03-15T12:00:00.000Z',
     },
+    screens: [{
+      _key: 'encounter',
+      _type: 'challengeScreen',
+      blocks: [{ _key: 'teaching', _type: 'statementBlock', text: 'A synthetic teaching screen.' }],
+    }],
     unapprovedBlockCount: 0,
     primaryScripture: {
       reference: `Psalm 23:${(dayOfMonth % 6) + 1}`,
@@ -93,6 +98,7 @@ function makeSyntheticCardDoc(
       usageRightsConfirmed: true,
     },
     shareEligible: true,
+    publicationStatus: 'released',
     editorialStatus: 'approved',
     withdrawn: false,
     editorialReview: {
@@ -520,13 +526,13 @@ test('fails closed for invalid, draft, withdrawn, mislinked, unverified, or dupl
     {
       label: 'draft editorialStatus',
       mutate: d => {
-        d.discoveries[0].card = { ...baseCard, editorialStatus: 'draft' }
+        d.discoveries[0].card = { ...baseCard, publicationStatus: undefined, editorialStatus: 'draft' }
       },
     },
     {
       label: 'inReview editorialStatus',
       mutate: d => {
-        d.discoveries[0].card = { ...baseCard, editorialStatus: 'inReview' }
+        d.discoveries[0].card = { ...baseCard, publicationStatus: undefined, editorialStatus: 'inReview' }
       },
     },
     {
@@ -579,9 +585,9 @@ test('fails closed for invalid, draft, withdrawn, mislinked, unverified, or dupl
       },
     },
     {
-      label: 'missing editorialReview',
+      label: 'explicit hold overrides historic release intent',
       mutate: d => {
-        d.discoveries[0].card = { ...baseCard, editorialReview: {} }
+        d.discoveries[0].card = { ...baseCard, publicationStatus: 'held' }
       },
     },
     {

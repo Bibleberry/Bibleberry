@@ -77,8 +77,8 @@ function makePreviewNewsDoc(yearMonth: string, overrides: Record<string, unknown
   })
 }
 
-test('GET /api/news serves reviewed general articles and monthlyPreview strictly at preview start while excluding broken/unreviewed/withdrawn/future articles', async () => {
-  const generalUpdate = makeNewsDoc()
+test('GET /api/news serves general articles without review metadata and monthlyPreview strictly at preview start while excluding broken/malformed/withdrawn/future articles', async () => {
+  const generalUpdate = makeNewsDoc({ editorialReview: undefined })
   const announcement = makeNewsDoc({
     _id: 'news-announcement-1',
     title: 'General Announcement',
@@ -93,11 +93,11 @@ test('GET /api/news serves reviewed general articles and monthlyPreview strictly
     slug: 'future-1',
     publishOnDate: '2098-03-05',
   })
-  const unreviewedArticle = makeNewsDoc({
+  const malformedArticle = makeNewsDoc({
     _id: 'news-unreviewed-1',
     title: 'SECRET_UNREVIEWED_NEWS',
     slug: 'unreviewed-1',
-    editorialReview: { reviewerRole: 'technical_synthetic' },
+    summary: '',
   })
   const withdrawnArticle = makeNewsDoc({
     _id: 'news-withdrawn-1',
@@ -142,7 +142,7 @@ test('GET /api/news serves reviewed general articles and monthlyPreview strictly
     announcement,
     marchPreview,
     futureArticle,
-    unreviewedArticle,
+    malformedArticle,
     withdrawnArticle,
     draftArticle,
     brokenPreviewMonth,
@@ -269,8 +269,15 @@ test('GET /api/news enforces coverImage alt requirement and handles valid coverI
     },
   })
 
+  const missingAsset = makeNewsDoc({
+    _id: 'news-cover-missing-asset',
+    slug: 'cover-missing-asset',
+    title: 'SECRET_MISSING_ASSET_NEWS',
+    coverImage: { url: null, alt: 'Dangling asset reference' },
+  })
+
   const mockFetch = createMockFetch(() =>
-    new Response(JSON.stringify({ result: [validCover, missingAlt] }), { status: 200 }),
+    new Response(JSON.stringify({ result: [validCover, missingAlt, missingAsset] }), { status: 200 }),
   )
   const res = await handleGatewayRequest(
     new Request('http://localhost/api/news'),
@@ -280,6 +287,7 @@ test('GET /api/news enforces coverImage alt requirement and handles valid coverI
   assert.equal(res.status, 200)
   const text = await res.text()
   assert.equal(text.includes('SECRET_MISSING_ALT_NEWS'), false)
+  assert.equal(text.includes('SECRET_MISSING_ASSET_NEWS'), false)
   const body = JSON.parse(text) as {
     articles: Array<{ documentId: string; coverImage?: { url: string; alt: string } }>
   }
@@ -385,4 +393,47 @@ test('GET /api/news enforces minimal monthlyPreview allowlist (strips sentinel b
       alt: 'General ministry update cover',
     })
   }
+})
+
+test('News excludes missing or malformed bodies and keeps a valid preview summary-only', async () => {
+  const badBodies = [
+    undefined,
+    [],
+    [{ _type: 'image', _key: 'not-text' }],
+    [{ _type: 'block', _key: 'broken', style: 'normal', markDefs: [], children: [] }],
+  ]
+  const invalidArticles = badBodies.flatMap((body, index) => [
+    makeNewsDoc({
+      _id: 'invalid-body-' + index,
+      slug: 'invalid-body-' + index,
+      title: 'INVALID_NEWS_SENTINEL',
+      editorialReview: undefined,
+      body,
+    }),
+    makePreviewNewsDoc('2098-02', {
+      publishOnDate: '2098-02-01',
+      title: 'INVALID_NEWS_SENTINEL',
+      editorialReview: undefined,
+      body,
+    }),
+  ])
+  const validNews = makeNewsDoc({ editorialReview: undefined })
+  const validPreview = makePreviewNewsDoc('2098-03', { editorialReview: undefined })
+  const response = await handleGatewayRequest(
+    new Request('http://localhost/api/news'),
+    TEST_ENV,
+    {
+      getNow: () => new Date('2098-02-27T16:00:00Z'),
+      fetchImpl: createMockFetch(() => Response.json({ result: [...invalidArticles, validNews, validPreview] })),
+    },
+  )
+  assert.equal(response.status, 200)
+  const text = await response.text()
+  assert.doesNotMatch(text, /INVALID_NEWS_SENTINEL/)
+  const { articles } = JSON.parse(text)
+  assert.equal(articles.length, 2)
+  assert.ok(articles.find(article => article.category === 'ministryUpdate')?.body.length)
+  const preview = articles.find(article => article.category === 'monthlyPreview')
+  assert.deepEqual(preview?.destination, { kind: 'month', monthId: '2098-03' })
+  assert.equal(preview?.body, undefined)
 })

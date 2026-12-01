@@ -90,6 +90,11 @@ export function makeTrustedMonth(yearMonth: string, options: TrustedMonthOptions
       challengeType: 'teaching',
       withdrawn: false,
       editorialEligibility: { adaptationReviewed: true, reviewedAt: '2026-08-01T12:00:00.000Z' },
+      screens: [{
+        _key: 'encounter',
+        _type: 'challengeScreen',
+        blocks: [{ _key: 'teaching', _type: 'statementBlock', text: 'A synthetic teaching screen.' }],
+      }],
       unapprovedBlockCount: 0,
       primaryScripture: {
         reference: `Psalm 23:${(day % 6) + 1}`,

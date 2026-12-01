@@ -524,7 +524,7 @@ async function handleSingleChallengeRequest(
 
   const rawDoc = upstream.result
   if (!rawDoc || typeof rawDoc !== 'object') {
-    // Challenge does not exist, or was filtered out by GROQ (unreviewed or future release)
+    // Challenge does not exist, or was filtered out by GROQ (for example, future release)
     diagnostics.contentUnavailable({
       event: 'contentUnavailable',
       level: 'info',

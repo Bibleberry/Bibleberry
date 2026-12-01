@@ -51,6 +51,11 @@ function makeChallengeForSlot(
       adaptationReviewed: true,
       reviewedAt: '2096-01-15T12:00:00.000Z',
     },
+    screens: [{
+      _key: 'encounter',
+      _type: 'challengeScreen',
+      blocks: [{ _key: 'teaching', _type: 'statementBlock', text: 'A synthetic teaching screen.' }],
+    }],
     unapprovedBlockCount: 0,
     primaryScripture: {
       reference: `Psalm 23:${(dayOfMonth % 6) + 1}`,
@@ -254,7 +259,7 @@ test('GET /api/months/:yearMonth/preview enforces exact Dec 28 and Feb 27 previe
     assert.equal(capturedUrl?.searchParams.get('$yearMonth'), JSON.stringify('2098-03'))
     const queryText = capturedUrl?.searchParams.get('query') ?? ''
     assert.equal(queryText.includes('!(_id in path("drafts.**"))'), true)
-    assert.equal(queryText.includes('editorialStatus == "scheduled"'), true)
+    assert.equal(queryText.includes('coalesce(publicationStatus, editorialStatus) == "scheduled"'), true)
     assert.equal(queryText.includes('withdrawn != true'), true)
 
     const nyRes = await handleGatewayRequest(
@@ -463,14 +468,12 @@ test('month endpoints return byte-identical neutral 404 across nonexistent, malf
     'month-2098-05',
   ]
 
-  const unreviewedSlotDoc = makeMonthlyPublicationDoc('2098-04')
-  ;(unreviewedSlotDoc.slots[3].challenge as Record<string, unknown>).title = 'SECRET_UNREVIEWED_TITLE'
-  ;(unreviewedSlotDoc.slots[3].challenge as Record<string, unknown>).editorialEligibility = {
-    adaptationReviewed: false,
-  }
+  const missingScreensDoc = makeMonthlyPublicationDoc('2098-04')
+  ;(missingScreensDoc.slots[3].challenge as Record<string, unknown>).title = 'SECRET_UNREVIEWED_TITLE'
+  ;(missingScreensDoc.slots[3].challenge as Record<string, unknown>).screens = undefined
 
-  const unapprovedBlockSlotDoc = makeMonthlyPublicationDoc('2098-04')
-  ;(unapprovedBlockSlotDoc.slots[3].challenge as Record<string, unknown>).unapprovedBlockCount = 1
+  const invalidBlockSlotDoc = makeMonthlyPublicationDoc('2098-04')
+  ;(invalidBlockSlotDoc.slots[3].challenge as Record<string, unknown>).screens = [{ _key: 'invalid', _type: 'challengeScreen', blocks: [] }]
 
   const unlicensedScriptureSlotDoc = makeMonthlyPublicationDoc('2098-04')
   ;(unlicensedScriptureSlotDoc.slots[3].challenge as Record<string, unknown>).primaryScripture = {
@@ -499,12 +502,12 @@ test('month endpoints return byte-identical neutral 404 across nonexistent, malf
     { label: 'draft month', path: '/api/months/2098-04', doc: { ...baseDoc, _id: 'drafts.month-2098-04' } },
     { label: 'approved not scheduled', path: '/api/months/2098-04', doc: { ...baseDoc, editorialStatus: 'approved' } },
     { label: 'withdrawn month', path: '/api/months/2098-04', doc: { ...baseDoc, withdrawn: true } },
-    { label: 'unreviewed month', path: '/api/months/2098-04', doc: { ...baseDoc, editorialReview: {} } },
+    { label: 'held month', path: '/api/months/2098-04', doc: { ...baseDoc, publicationStatus: 'held' } },
     { label: 'bad slot count', path: '/api/months/2098-04', doc: badLengthDoc },
     { label: 'duplicate slot within month', path: '/api/months/2098-04', doc: duplicateIntraMonthDoc },
     { label: 'duplicate assignment across months', path: '/api/months/2098-04', doc: duplicateCrossMonthDoc },
-    { label: 'unreviewed slot Challenge', path: '/api/months/2098-04', doc: unreviewedSlotDoc },
-    { label: 'unapproved block slot Challenge', path: '/api/months/2098-04', doc: unapprovedBlockSlotDoc },
+    { label: 'slot Challenge without screens', path: '/api/months/2098-04', doc: missingScreensDoc },
+    { label: 'invalid block in slot Challenge', path: '/api/months/2098-04', doc: invalidBlockSlotDoc },
     { label: 'unlicensed Scripture slot Challenge', path: '/api/months/2098-04', doc: unlicensedScriptureSlotDoc },
     { label: 'coverImage missing alt', path: '/api/months/2098-04', doc: missingAltCoverDoc },
   ]
@@ -1267,5 +1270,46 @@ test('canonical dot-ID rejection is consistent fail-closed (404 / draftDocument)
       ),
       { ok: false, reason: 'draftDocument' },
     )
+  }
+})
+
+test('malformed Introduction or Welcome blocks withhold the month across public routes', async () => {
+  const valid = makeMonthlyPublicationDoc('2098-04', {
+    publicationStatus: 'scheduled',
+    editorialStatus: undefined,
+    editorialReview: undefined,
+  })
+  const missingStatementText = { _key: 'invalid-intro', _type: 'statementBlock', label: 'INVALID_INTRO_SENTINEL' }
+  const malformedRichText = {
+    _key: 'invalid-welcome',
+    _type: 'richTextBlock',
+    body: [{ _type: 'block', _key: 'INVALID_WELCOME_SENTINEL', style: 'normal', children: [], markDefs: [] }],
+  }
+
+  for (const doc of [
+    valid,
+    { ...valid, introduction: { ...valid.introduction, previewScreens: [
+      { ...valid.introduction.previewScreens[0], blocks: [missingStatementText] },
+    ] } },
+    { ...valid, introduction: { ...valid.introduction, welcomeScreen: {
+      ...valid.introduction.welcomeScreen, blocks: [malformedRichText],
+    } } },
+  ]) {
+    for (const [path, date] of [
+      ['/api/months/2098-04/preview', '2098-03-28T15:00:00Z'],
+      ['/api/months/2098-04', '2098-04-01T15:00:00Z'],
+      ['/api/library/months', '2098-05-01T15:00:00Z'],
+    ]) {
+      const listing = path === '/api/library/months'
+      const response = await handleGatewayRequest(new Request('http://localhost' + path), TEST_ENV, {
+        getNow: () => new Date(date),
+        fetchImpl: createMockFetch(() => Response.json({ result: listing ? [doc] : doc })),
+      })
+      assert.equal(response.status, doc === valid || listing ? 200 : 404, path)
+      const body = await response.text()
+      assert.doesNotMatch(body, /INVALID_(INTRO|WELCOME)_SENTINEL|card-2098-04-shepherd-theme/)
+      if (listing) assert.equal(JSON.parse(body).items.length, doc === valid ? 1 : 0)
+      if (path.endsWith('/preview')) assert.doesNotMatch(body, /Welcome statement visible only at month start/)
+    }
   }
 })

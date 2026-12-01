@@ -44,6 +44,11 @@ function makeChallengeForSlot(
       adaptationReviewed: true,
       reviewedAt: '2026-01-15T12:00:00.000Z',
     },
+    screens: [{
+      _key: 'encounter',
+      _type: 'challengeScreen',
+      blocks: [{ _key: 'teaching', _type: 'statementBlock', text: 'A synthetic teaching screen.' }],
+    }],
     unapprovedBlockCount: 0,
     primaryScripture: {
       reference: `Psalm 23:${(dayOfMonth % 6) + 1}`,
@@ -202,8 +207,8 @@ test('GET /api/library/months returns authorized historical month A while exclud
     editorialStatus: 'approved',
     title: 'UNSCHEDULED_MONTH_EXCLUDED',
   })
-  const unreviewedC = makeMonthlyPublicationDoc('2026-08', {
-    editorialReview: { reviewerRole: 'technical_synthetic' },
+  const heldC = makeMonthlyPublicationDoc('2026-08', {
+    publicationStatus: 'held',
     title: 'UNREVIEWED_MONTH_EXCLUDED',
   })
   const unfinalizedC = makeMonthlyPublicationDoc('2026-07', {
@@ -224,7 +229,7 @@ test('GET /api/library/months returns authorized historical month A while exclud
     currentB,
     historicalA,
     draftStatusC,
-    unreviewedC,
+    heldC,
     unfinalizedC,
     withdrawnD,
   ]
@@ -778,8 +783,8 @@ test('omits cross-namespace draft/version IDs, bad references, Option 4A all-wit
     },
   })
 
-  const unapprovedBlock = makeMonthlyPublicationDoc('2026-02')
-  unapprovedBlock.slots[0].challenge.unapprovedBlockCount = 1
+  const invalidBlock = makeMonthlyPublicationDoc('2026-02')
+  invalidBlock.slots[0].challenge.screens[0].blocks = []
 
   const badDiscoverySubset = makeMonthlyPublicationDoc('2026-01')
   badDiscoverySubset.discoveries[0].qualifyingChallengeIds = ['foreign-challenge-id']
@@ -817,7 +822,7 @@ test('omits cross-namespace draft/version IDs, bad references, Option 4A all-wit
           crossMonthCollision,
           arbitraryCoverUrl,
           crossDatasetCoverUrl,
-          unapprovedBlock,
+          invalidBlock,
           badDiscoverySubset,
         ],
       }),
@@ -999,7 +1004,7 @@ test('bounded scan limit returns honest continuation cursor without claiming end
     invalidMonths.push(
       makeMonthlyPublicationDoc(ym, {
         withdrawn: false,
-        editorialReview: { reviewerRole: 'technical_synthetic' }, // unreviewed
+        publicationStatus: 'held', // held
         title: `INVALID_SCAN_LIMIT_${ym}`,
       }),
     )
@@ -1323,7 +1328,7 @@ test('month/theme search filters authorized windows without changing their curso
 test('sparse search continuation does not disclose the last rejected publication date', async () => {
   const docs = Array.from({ length: 20 }, (_, i) =>
     makeMonthlyPublicationDoc(`${2025 - i}-03`, {
-      editorialReview: { reviewerRole: 'technical_synthetic' }, title: 'Private theme',
+      publicationStatus: 'held', title: 'Private theme',
     }))
   const fetchImpl = createMockFetch(url => {
     const upper = JSON.parse(url.searchParams.get('$upperBoundYearMonth')!)
