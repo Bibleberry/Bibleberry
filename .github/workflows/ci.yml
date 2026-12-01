@@ -113,6 +113,10 @@ jobs:
           tests/r06Library/r06LibraryModel.test.ts
           tests/releaseAudit/monthlyPublicationAudit.test.ts
           tests/shelfUI/shelfModel.test.ts
+          tests/accountAuth/sessionLifecycleCoordinator.test.ts
+          tests/accountFeedback/supabaseMergeAcknowledgements.test.ts
+          tests/accountRecovery/projection.test.ts
+          tests/accountRecovery/reader.test.ts
 
       - name: Lint application
         if: steps.scope.outputs.should_run == 'true'
