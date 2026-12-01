@@ -10,6 +10,13 @@ import {
   todayDocumentId,
 } from '../readerShell/fixtures/m1aGatewayFixtures.ts'
 import type {} from './harness/main.tsx'
+import {
+  acknowledgementPath,
+  createAccountServiceFixture,
+  fixtureCode,
+  fixtureEmail,
+  fixtureOtherEmail,
+} from './accountServiceFixture.ts'
 
 // The offline cases exercise the real reader and browser acknowledgement store without an API.
 const readerOnly = process.env.TIMBER_READER_ONLY === '1'
@@ -90,8 +97,11 @@ async function configure(context: BrowserContext, awards = false) {
   return gateway
 }
 
-async function open(page: Page, mode: 'transfer' | 'readback' = 'transfer') {
-  if (mode === 'transfer') await page.addInitScript(() => { window.timberTransferEnabled = true })
+async function open(page: Page, mode: 'transfer' | 'readback' = 'transfer', atlas?: Window['atlasMode']) {
+  await page.addInitScript(({ transfer, atlas }) => {
+    window.timberTransferEnabled = transfer
+    window.atlasMode = atlas
+  }, { transfer: mode === 'transfer', atlas })
   await page.goto(origin)
   await expect(button(page, 'Local account proof')).toBeVisible()
 }
@@ -149,8 +159,13 @@ async function fillPrivate(page: Page, field: string, value: string) {
   }, value)
 }
 
+async function openAccountPanel(page: Page) {
+  const panel = button(page, 'Local account proof')
+  if (await panel.getAttribute('aria-expanded') === 'false') await panel.click()
+}
+
 async function signIn(page: Page, email: string, options: { wrongFirst?: boolean; after?: string } = {}) {
-  await button(page, 'Local account proof').click()
+  await openAccountPanel(page)
   const before = await guestState(page)
   if (options.after) await delay(1_100)
   await fillPrivate(page, 'Email address', email)
@@ -341,4 +356,307 @@ test('the isolated host preserves genuine guest Finish and Scripture across relo
   await expect(page.getByTestId('today-primary-status')).toHaveText('Completed')
   expect(await guestState(page)).toEqual(before)
   expect(await receipt(page)).toBeNull()
+})
+
+async function signInWithFixture(page: Page, email = fixtureEmail, wrongFirst = false) {
+  await openAccountPanel(page)
+  await fillPrivate(page, 'Email address', email)
+  await button(page, 'Request code').click()
+  await expect(page.getByRole('textbox', { name: 'Verification code' })).toBeVisible()
+  if (wrongFirst) {
+    await fillPrivate(page, 'Verification code', '000000')
+    await button(page, 'Verify code').click()
+    await expect(page.getByText('That code is incorrect. Check it or request a new code.')).toBeVisible()
+    expect(await receipt(page)).toBeNull()
+  }
+  await fillPrivate(page, 'Verification code', fixtureCode)
+  await button(page, 'Verify code').click()
+  await expect(page.getByText('Signed in.', { exact: true })).toBeVisible()
+}
+
+async function signOut(page: Page) {
+  await button(page, 'Sign out').click()
+  await expect(page.getByRole('textbox', { name: 'Email address' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.timberTest.status())).toBe('guest')
+}
+
+async function prepareAtlas(
+  context: BrowserContext,
+  fixture: ReturnType<typeof createAccountServiceFixture> | undefined,
+  mode: 'transfer' | 'readback',
+  lifecycle: Window['atlasMode'] = 'controlled',
+) {
+  await configure(context)
+  await fixture?.install(context, apiOrigin)
+  const page = await context.newPage()
+  await open(page, mode, lifecycle)
+  return page
+}
+
+function advanceToRenewal(page: Page) {
+  return page.evaluate(() => window.timberTest.lifecycle!.advance(window.timberTest.msUntilExpiry()! - 59_000))
+}
+
+function backgroundAndResume(page: Page) {
+  return page.evaluate(() => {
+    window.timberTest.lifecycle!.background()
+    window.timberTest.lifecycle!.foreground()
+  })
+}
+
+function probe(page: Page, revision: number, claim = false) {
+  return page.evaluate(([revision, claim]) => window.timberTest.probeAcknowledgement(revision, claim),
+    [revision, claim] as const)
+}
+
+test('Atlas wire proof keeps the original receipt and claims with the bearer rotated during feedback', async ({ browser, context }) => {
+  const fixture = createAccountServiceFixture()
+  const page = await prepareAtlas(context, fixture, 'transfer')
+  await participate(page)
+  const guest = await guestState(page)
+  const { scripture, completed } = await savedRecord(page)
+  const held = fixture.holdNext(acknowledgementPath)
+  try {
+    await signInWithFixture(page, fixtureEmail, true)
+    await held.dispatched
+    const original = await receipt(page)
+    expect(original).toMatchObject({ status: 'committed', revision: 1, guestCleared: false, receiptMatches: true })
+
+    await backgroundAndResume(page)
+    await expect.poll(() => fixture.events.users).toBe(2)
+    await advanceToRenewal(page)
+    await expect.poll(() => fixture.events.refreshes).toBe(1)
+    await expect.poll(() => page.evaluate(() => window.timberTest.msUntilExpiry())).toBe(120_000)
+    expect(await receipt(page)).toEqual(original)
+    expect(fixture.events.commits).toHaveLength(1)
+  } finally {
+    held.release()
+  }
+  await expect(page.getByText(successText)).toBeVisible()
+  expect(fixture.events.reads).toEqual([1])
+  expect(fixture.events.claims).toEqual([2])
+
+  const second = await browser.newContext()
+  try {
+    const other = await prepareAtlas(second, fixture, 'readback')
+    await signInWithFixture(other)
+    expect(await readback(other, scripture.key)).toMatchObject({
+      status: 'found', revision: 1, completed, scripture: scripture.savedOn, earnedCards: 0,
+    })
+    expect(await probe(other, 1)).toBe(true)
+    expect(await probe(other, 1, true)).toBe(false)
+    expect(await probe(other, 2, true)).toBe('rejected')
+    await expect(other.getByText(successText)).toHaveCount(0)
+  } finally {
+    await second.close()
+  }
+  expect(fixture.events.unauthorized).toBe(1)
+  expect(await guestState(page)).toEqual(guest)
+})
+
+test('Atlas wire proof rechecks a lost claim and recovers after a transient network error and offline expiry', async ({ context }) => {
+  const fixture = createAccountServiceFixture()
+  fixture.loseNextClaim()
+  const page = await prepareAtlas(context, fixture, 'transfer')
+  await participate(page)
+  const guest = await guestState(page)
+  await signInWithFixture(page)
+  await expect(button(page, 'Recheck guest transfer')).toBeVisible()
+  const original = await receipt(page)
+  expect(original).toMatchObject({ status: 'committed', revision: 1, receiptMatches: true })
+  await button(page, 'Recheck guest transfer').click()
+  await expect(button(page, 'Recheck guest transfer')).toHaveCount(0)
+  expect(fixture.events.reads).toEqual([1, 1])
+  expect(fixture.events.claims).toEqual([1])
+
+  fixture.failNextUser()
+  await backgroundAndResume(page)
+  await expect.poll(() => page.evaluate(() => window.timberTest.status())).toBe('expired')
+  const { scripture } = await savedRecord(page)
+  expect(await readback(page, scripture.key)).toEqual({ status: undefined })
+  await page.evaluate(() => {
+    window.timberTest.lifecycle!.setOnline(false)
+    window.timberTest.lifecycle!.setOnline(true)
+  })
+  await expect.poll(() => page.evaluate(() => window.timberTest.status())).toBe('authenticated')
+  await expect.poll(() => fixture.events.reads).toEqual([1, 1, 1])
+  await page.evaluate(() => {
+    window.timberTest.lifecycle!.setOnline(false)
+    window.timberTest.lifecycle!.advance(121_000)
+  })
+  await expect.poll(() => page.evaluate(() => window.timberTest.status())).toBe('expired')
+  expect(await readback(page, scripture.key)).toEqual({ status: undefined })
+  expect(fixture.events.refreshes).toBe(0)
+  await page.evaluate(() => window.timberTest.lifecycle!.setOnline(true))
+  await expect.poll(() => page.evaluate(() => window.timberTest.status())).toBe('authenticated')
+  await expect.poll(() => fixture.events.reads).toEqual([1, 1, 1, 2])
+  expect(fixture.events.refreshes).toBe(1)
+  expect(await receipt(page)).toEqual(original)
+  expect(fixture.events.commits).toHaveLength(1)
+  expect(fixture.events.claims).toEqual([1])
+  await expect(page.getByText(successText)).toHaveCount(0)
+  expect(await guestState(page)).toEqual(guest)
+})
+
+test('Atlas wire proof retries the original key and refuses evidence from a duplicate envelope', async ({ context }) => {
+  const fixture = createAccountServiceFixture()
+  fixture.loseNextCommit()
+  const page = await prepareAtlas(context, fixture, 'transfer')
+  await participate(page)
+  const guest = await guestState(page)
+  await signInWithFixture(page)
+  await expect(button(page, 'Retry guest transfer')).toBeVisible()
+  await button(page, 'Retry guest transfer').click()
+  await expect(page.getByText('We could not verify the guest transfer. You can keep reading.')).toBeVisible()
+  expect(await receipt(page)).toMatchObject({ status: 'alreadyCommittedDuplicate', revision: 1, guestCleared: false })
+  expect(fixture.events.commits).toHaveLength(2)
+  const [first, retry] = fixture.events.commits
+  expect(retry.idempotencyKey).toBe(first.idempotencyKey)
+  expect(retry.guestPayloadFingerprint).toBe(first.guestPayloadFingerprint)
+  expect(fixture.events.claims).toEqual([])
+  expect(await guestState(page)).toEqual(guest)
+})
+
+test('Atlas wire proof cancels late feedback, readback and lifecycle across installation changes', async ({ context }) => {
+  const fixture = createAccountServiceFixture()
+  const page = await prepareAtlas(context, fixture, 'transfer')
+  await participate(page)
+  const guest = await guestState(page)
+  const { scripture } = await savedRecord(page)
+  await page.evaluate(path => window.timberTest.heldResponse!.hold(path, true), acknowledgementPath)
+  try {
+    await signInWithFixture(page)
+    await expect.poll(() => page.evaluate(() => window.timberTest.heldResponse!.arrived())).toBe(true)
+    expect(fixture.events.claims).toEqual([1])
+    await signOut(page)
+    await signInWithFixture(page)
+    expect(await receipt(page)).toBeNull()
+  } finally {
+    await page.evaluate(() => window.timberTest.heldResponse!.release())
+  }
+  await expect(page.getByText(successText)).toHaveCount(0)
+  const readPath = '/rest/v1/rpc/get_account_participation'
+  await page.evaluate(path => window.timberTest.heldResponse!.hold(path), readPath)
+  const reading = readback(page, scripture.key)
+  try {
+    await expect.poll(() => page.evaluate(() => window.timberTest.heldResponse!.arrived())).toBe(true)
+    await signOut(page)
+    await signInWithFixture(page)
+  } finally {
+    await page.evaluate(() => window.timberTest.heldResponse!.release())
+  }
+  expect(await reading).toEqual({ status: undefined })
+  expect(await readback(page, scripture.key)).toMatchObject({ status: 'found', revision: 1 })
+  await signOut(page)
+  await signInWithFixture(page, fixtureOtherEmail)
+  expect(await readback(page, scripture.key)).toEqual({ status: 'notFound' })
+  expect(await receipt(page)).toBeNull()
+
+  const checking = fixture.holdNext('/auth/v1/user')
+  try {
+    await backgroundAndResume(page)
+    await checking.dispatched
+    await page.evaluate(() => window.timberTest.lifecycle!.background())
+    checking.release()
+    await expect.poll(() => page.evaluate(() => window.timberTest.lifecycle!.pendingTimers())).toBe(0)
+    await page.evaluate(() => window.timberTest.lifecycle!.foreground())
+    await expect.poll(() => fixture.events.users).toBe(6)
+  } finally {
+    checking.release()
+  }
+  await page.evaluate(() => window.timberTest.heldResponse!.hold('/auth/v1/user'))
+  await backgroundAndResume(page)
+  await expect.poll(() => page.evaluate(() => window.timberTest.heldResponse!.arrived())).toBe(true)
+  await page.evaluate(() => {
+    window.timberTest.dispose()
+    window.timberTest.heldResponse!.release()
+    window.timberTest.lifecycle!.foreground()
+    window.timberTest.lifecycle!.advance(600_000)
+  })
+  await expect.poll(() => page.evaluate(() => window.timberTest.status())).toBe('guest')
+  expect(await page.evaluate(() => window.timberTest.lifecycle!.pendingTimers())).toBe(0)
+  expect(await readback(page, scripture.key)).toEqual({ status: undefined })
+  expect(fixture.events.commits).toHaveLength(1)
+  expect(fixture.events.claims).toEqual([1])
+  expect(await guestState(page)).toEqual(guest)
+})
+
+test('Atlas real OTP, proactive renewal and receipt claim across independent clients', async ({ browser, context }) => {
+  test.skip(readerOnly, 'Requires the guarded disposable Supabase stack.')
+  const page = await prepareAtlas(context, undefined, 'transfer')
+  await participate(page)
+  const guest = await guestState(page)
+  const { scripture, completed } = await savedRecord(page)
+  let commits = 0
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === commitPath && request.method() === 'POST') commits++
+  })
+  const email = freshEmail()
+  const firstMail = await signIn(page, email, { wrongFirst: true })
+  await expect(page.getByText(successText)).toBeVisible()
+  const original = await receipt(page)
+  expect(original).toMatchObject({ status: 'committed', revision: 1, guestCleared: false, receiptMatches: true })
+  const reverified = page.waitForResponse(response => new URL(response.url()).pathname === '/auth/v1/user' && response.ok())
+  await backgroundAndResume(page)
+  await reverified
+  const rotated = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname === '/auth/v1/token' && url.searchParams.get('grant_type') === 'refresh_token' && response.ok()
+  })
+  const verifiedRotation = page.waitForResponse(response => new URL(response.url()).pathname === '/auth/v1/user' && response.ok())
+  await advanceToRenewal(page)
+  await Promise.all([rotated, verifiedRotation])
+  expect(await receipt(page)).toEqual(original)
+  expect(commits).toBe(1)
+  await expect(page.getByText(successText)).toBeVisible()
+  expect(await guestState(page)).toEqual(guest)
+
+  const second = await browser.newContext()
+  try {
+    const other = await prepareAtlas(second, undefined, 'readback', 'browser')
+    await signIn(other, email, { after: firstMail })
+    expect(await readback(other, scripture.key)).toMatchObject({
+      status: 'found', revision: 1, completed, scripture: scripture.savedOn, earnedCards: 0,
+    })
+    expect(await probe(other, 1)).toBe(true)
+    expect(await probe(other, 1, true)).toBe(false)
+    expect(await probe(other, 2, true)).toBe('rejected')
+    await expect(other.getByText(successText)).toHaveCount(0)
+  } finally {
+    await second.close()
+  }
+})
+
+test('Atlas real claim with a lost response is acknowledged on recheck without transfer replay', async ({ context }) => {
+  test.skip(readerOnly, 'Requires the guarded disposable Supabase stack.')
+  const page = await prepareAtlas(context, undefined, 'transfer', 'browser')
+  await participate(page)
+  const guest = await guestState(page)
+  let claims = 0
+  let won = false
+  await page.route(`${apiOrigin}${acknowledgementPath}`, async route => {
+    const request = route.request()
+    if (request.method() !== 'POST' || !request.postDataJSON().p_claim) return route.fallback()
+    claims++
+    if (claims !== 1) return route.fallback()
+    try {
+      const response = await route.fetch({ maxRedirects: 0 })
+      won = response.ok() && await response.json() === true
+    } catch { /* Keep request and response details out of diagnostics. */ }
+    await route.abort('failed')
+  })
+  const email = freshEmail()
+  const mail = await signIn(page, email)
+  await expect(button(page, 'Recheck guest transfer')).toBeVisible()
+  expect(won).toBe(true)
+  await button(page, 'Recheck guest transfer').click()
+  await expect(button(page, 'Recheck guest transfer')).toHaveCount(0)
+  expect(claims).toBe(1)
+  expect(await receipt(page)).toMatchObject({ status: 'committed', revision: 1, guestCleared: false })
+  await expect(page.getByText(successText)).toHaveCount(0)
+  await signOut(page)
+  await signIn(page, email, { after: mail })
+  expect(await receipt(page)).toBeNull()
+  expect(claims).toBe(1)
+  expect(await guestState(page)).toEqual(guest)
 })
