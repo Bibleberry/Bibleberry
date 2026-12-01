@@ -7,7 +7,7 @@ import {
   RESTRICTED_CARD_IMAGE_URL,
   SYNTHETIC_CARD_SVG,
 } from '../readerShell/fixtures/m1aGatewayFixtures.ts'
-import { accountA, accountB, accountEnvelope, award, card, completionATitle, completionBTitle,
+import { accountA, accountB, accountC, accountEnvelope, award, card, completionATitle, completionBTitle,
   citation, embargoedId } from './fixtures.ts'
 import type {} from './harness/main.tsx'
 
