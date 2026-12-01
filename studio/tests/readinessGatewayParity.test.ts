@@ -47,6 +47,7 @@ import {
   validateAndProjectNewsArticle,
 } from '../../src/gateway/monthlyProjection.ts'
 import {validateAndProjectChallenge} from '../../src/gateway/projection.ts'
+import * as queries from '../../src/gateway/query.ts'
 import {
   CARDS_METADATA_QUERY,
   CHALLENGES_METADATA_QUERY,
@@ -1486,7 +1487,6 @@ test('D-1 regression: isolated artwork URL-only defects (with valid image asset 
 })
 
 test('compatibility queries and Studio readiness agree on v2 exclusion from legacy serving', async () => {
-  const queries = await import('../../src/gateway/query.ts')
   const docs = baseDocs()
   const month = aprilMonth(docs)
   const challenge = aprilChallenge(docs, 1)
