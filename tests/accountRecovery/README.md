@@ -11,9 +11,11 @@ Run from the repository root:
 
 ```sh
 node --experimental-strip-types --test tests/accountRecovery/*.test.ts
-npx playwright test --config tests/accountRecovery/playwright.config.ts
+npx playwright test --config tests/accountRecovery/playwright.local.config.ts
 ```
 
+The local Playwright config follows the isolated account harness convention under
+`tests/accountIntegration/`. Run it explicitly from a checkout with Chromium installed.
 The unit tests inject the existing authorized read interface and a clock. Chromium runs the
 existing PostgREST read adapter with an injected fetch double and synthetic verified-session
 fixtures. The double deliberately answers after abort. Tests intercept synthetic art locally
