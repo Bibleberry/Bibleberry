@@ -1,4 +1,4 @@
-import {hasValidChallengeScreens} from '../challengeReaderShape'
+import {hasValidChallengeScreens} from '../../../src/gateway/projection'
 import {CHALLENGE_SCREENS_PROJECTION_GROQ} from '../../../src/gateway/query'
 import {isReleasedCard, isScheduledMonth} from '../../../src/gateway/publicationIntent'
 import {defineArrayMember, defineField, defineType} from 'sanity'

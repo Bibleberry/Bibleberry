@@ -1,4 +1,3 @@
-import { hasValidChallengeScreens } from '../../studio/schemaTypes/challengeReaderShape.ts'
 import { isReleasedCard, isScheduledMonth } from './publicationIntent.ts'
 import {
   YEAR_MONTH_PATTERN,
@@ -10,6 +9,7 @@ import {
 } from './localRelease.ts'
 import {
   hasNamespaceDelimiter,
+  hasValidChallengeScreens,
   isPlainObject,
   sanitizeBlock,
   sanitizePortableText,

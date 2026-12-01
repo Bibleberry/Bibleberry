@@ -1,4 +1,3 @@
-import { hasValidChallengeScreens } from '../../studio/schemaTypes/challengeReaderShape.ts'
 import { YEAR_MONTH_PATTERN, isValidCivilDate } from './localRelease.ts'
 import { isScheduledMonth } from './publicationIntent.ts'
 import type { GatewayCalendarSlot, GatewayCatalogSummary } from './types.ts'
@@ -482,6 +481,103 @@ export function sanitizeBlock(rawBlock: Record<string, unknown>): Record<string,
       // Unknown block types are omitted
       return null
   }
+}
+
+function hasText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isUniqueKeyedArray(
+  value: unknown,
+  minimum: number,
+  validate: (entry: Record<string, unknown>) => boolean,
+): boolean {
+  if (!Array.isArray(value) || value.length < minimum) return false
+  const keys = new Set<string>()
+  for (const entry of value) {
+    if (!isPlainObject(entry) || !hasText(entry._key) || keys.has(entry._key) || !validate(entry)) {
+      return false
+    }
+    keys.add(entry._key)
+  }
+  return true
+}
+
+function isHttpLink(value: unknown): boolean {
+  if (!hasText(value)) return false
+  try {
+    const { protocol } = new URL(value)
+    return protocol === 'https:' || protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
+function hasValidPortableText(value: unknown): boolean {
+  return isUniqueKeyedArray(value, 1, entry =>
+    entry._type === 'block' &&
+    ['normal', 'h2', 'h3', 'blockquote'].some(style => style === entry.style) &&
+    (entry.listItem == null || entry.listItem === 'bullet' || entry.listItem === 'number') &&
+    (entry.level == null || (typeof entry.level === 'number' && Number.isInteger(entry.level) && entry.level > 0)) &&
+    isUniqueKeyedArray(entry.markDefs, 0, link => link._type === 'link' && isHttpLink(link.href)) &&
+    isUniqueKeyedArray(entry.children, 1, span =>
+      span._type === 'span' && typeof span.text === 'string' &&
+      Array.isArray(span.marks) && span.marks.every(mark => typeof mark === 'string'),
+    ),
+  )
+}
+
+function isOptionalText(value: unknown): boolean {
+  return value == null || typeof value === 'string'
+}
+
+function hasValidChallengeBlock(block: Record<string, unknown>): boolean {
+  switch (block._type) {
+    case 'statementBlock':
+      return hasText(block.text) && isOptionalText(block.label)
+    case 'richTextBlock':
+      return hasValidPortableText(block.body)
+    case 'scriptureBlock':
+      return sanitizeScripture(block.scripture) !== null
+    case 'comparisonBlock':
+      return [block.left, block.right].every(side =>
+        isPlainObject(side) && hasText(side.title) && hasValidPortableText(side.body),
+      ) && isOptionalText(block.footer)
+    case 'visualCardsBlock':
+      return isUniqueKeyedArray(block.cards, 1, card =>
+        card._type === 'visualCard' && hasText(card.title) && isOptionalText(card.body),
+      )
+    case 'connectedSequenceBlock':
+      return (block.cycle == null || typeof block.cycle === 'boolean') &&
+        (block.cycle !== true || hasText(block.returnCaption)) &&
+        isOptionalText(block.returnCaption) && isOptionalText(block.conclusion) &&
+        isUniqueKeyedArray(block.steps, 2, step =>
+          step._type === 'sequenceStep' && hasText(step.title) && hasText(step.body),
+        )
+    case 'reflectionBlock':
+      return hasText(block.question) && isOptionalText(block.closing) &&
+        (block.choices == null || isUniqueKeyedArray(block.choices, 2, choice =>
+          choice._type === 'reflectionChoice' && hasText(choice.label) && hasText(choice.prompt),
+        ))
+    case 'optionalStudyBlock':
+      return hasText(block.title) && hasValidPortableText(block.body) &&
+        (block.scriptures == null || isUniqueKeyedArray(block.scriptures, 0, scripture =>
+          scripture._type === 'scriptureReference' && sanitizeScripture(scripture) !== null,
+        ))
+    case 'prayerBlock':
+      return Array.isArray(block.paragraphs) && block.paragraphs.length > 0 && block.paragraphs.every(hasText)
+    default:
+      return false
+  }
+}
+
+/** Validate promised reader content before sanitization can discard damaged structure. */
+export function hasValidChallengeScreens(screens: unknown): boolean {
+  return isUniqueKeyedArray(screens, 1, screen =>
+    screen._type === 'challengeScreen' &&
+    isOptionalText(screen.screenLabel) && isOptionalText(screen.heading) &&
+    isUniqueKeyedArray(screen.blocks, 1, hasValidChallengeBlock),
+  )
 }
 
 function sanitizeScreens(screens: unknown): Record<string, unknown>[] {
