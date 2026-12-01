@@ -159,3 +159,16 @@ test('fails closed on production or unsupported action without echoing supplied 
   assert.doesNotMatch(run.stderr, new RegExp(dir))
   assert.equal(run.stdout, '')
 })
+
+test('the CLI emits the same result by default and with explicit dry-run', async t => {
+  const { dir } = await makePackage(t)
+  const base = ['--experimental-strip-types', 'scripts/contentImport/cli.ts']
+  const env = { ...process.env, SANITY_PROJECT_ID: '80016lrq', SANITY_DATASET: 'staging', SANITY_WRITE_TOKEN: 'sentinel-do-not-print' }
+  const run = spawnSync(process.execPath, [...base, dir], { env, encoding: 'utf8' })
+  const dryRun = spawnSync(process.execPath, [...base, '--dry-run', dir], { env, encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  assert.equal(dryRun.status, 0, dryRun.stderr)
+  assert.equal(run.stdout, dryRun.stdout)
+  assert.deepEqual(JSON.parse(run.stdout), await planImport(dir))
+  assert.doesNotMatch(run.stdout + run.stderr, /sentinel-do-not-print/)
+})
