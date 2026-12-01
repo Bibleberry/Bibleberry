@@ -2,11 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createAccountRecoveryReader, type RecoveryAuthority } from '../../src/accountRecovery/reader.ts'
 import type { AccountTransportFetchResult } from '../../src/accountSync/transport.ts'
-import type { ProposedAccountParticipationEnvelope } from '../../src/accountSync/types.ts'
 import { accountA, accountB, accountEnvelope, catalog, verifiedSession } from './fixtures.ts'
 
 function found(accountId = accountA, revision = 4): AccountTransportFetchResult {
-  return { status: 'found', revision, envelope: accountEnvelope(accountId, revision) as ProposedAccountParticipationEnvelope }
+  return { status: 'found', revision, envelope: accountEnvelope(accountId, revision) }
 }
 
 function setup() {

@@ -1,4 +1,5 @@
 import type { VerifiedAuthSession } from '../../src/accountAuth/types.ts'
+import type { ProposedAccountParticipationEnvelope } from '../../src/accountSync/types.ts'
 import { parseAccountId } from '../../src/accountSync/reconcile.ts'
 import type { RecoveryReleaseCatalog } from '../../src/accountRecovery/projection.ts'
 import { validateEarnedCardSnapshot } from '../../src/participation/awards.ts'
@@ -33,9 +34,9 @@ export const completionBTitle = 'November Challenge B'
 export const card = validateEarnedCardSnapshot(currentThematicEarnedCard, parsePublicationYearMonth(currentMonthId)!)!
 export const award = {
   ...parseMonthlyAwardIdParts(currentThematicAwardId)!,
-  earnedOn: '2026-11-15',
+  earnedOn: parseLocalCalendarDate('2026-11-15')!,
   dateProvenance: 'clientReported',
-  clientClaimedOn: '2026-11-14',
+  clientClaimedOn: parseLocalCalendarDate('2026-11-14')!,
   hubAnnouncementAcked: false,
   cardViewed: false,
   cardDocumentId: card.cardDocumentId,
@@ -73,6 +74,11 @@ export function citation(reference: string, sourceChallengeId?: typeof completio
 export function accountEnvelope(accountId = accountA, revision = 4) {
   const isA = accountId === accountA
   const completion = isA ? completionId : completionBId
+  const retainedPosition = {
+    updatedOn: parseLocalCalendarDate('2026-11-14')!,
+    screenId: 'unknown-opaque-key',
+    unresolvedConflict: true,
+  }
   return {
     accountId,
     namespace: 'cms',
@@ -82,25 +88,23 @@ export function accountEnvelope(accountId = accountA, revision = 4) {
       ...emptyReaderParticipationData(),
       completedChallenges: {
         [completion]: {
-          completedOn: '2026-11-15',
+          completedOn: parseLocalCalendarDate('2026-11-15')!,
           dateProvenance: 'clientReported',
-          clientClaimedOn: '2026-11-14',
+          clientClaimedOn: parseLocalCalendarDate('2026-11-14')!,
         },
       },
-      inProgressChallenges: isA ? {
-        [positionId]: { updatedOn: '2026-11-14', screenId: 'unknown-opaque-key', unresolvedConflict: true },
-      } : {},
-      lastOpenedChallenge: isA ? { challengeId: positionId, openedOn: '2026-11-14' } : null,
+      inProgressChallenges: isA ? { [positionId]: retainedPosition } : {},
+      lastOpenedChallenge: isA ? { challengeId: positionId, openedOn: parseLocalCalendarDate('2026-11-14')! } : null,
       savedScriptures: [citation(isA ? 'John 3:16' : 'Romans 8:1', completion)],
       earnedAwards: isA ? { [award.awardId]: award } : {},
       shelf: isA ? {
         months: [
-          { yearMonth: '2026-08', admissionKind: 'readerSelected', isProtected: true },
-          { yearMonth: monthId, admissionKind: 'autoAdmitted', isProtected: false },
+          { yearMonth: parsePublicationYearMonth('2026-08')!, admissionKind: 'readerSelected', isProtected: true },
+          { yearMonth: parsePublicationYearMonth(monthId)!, admissionKind: 'autoAdmitted', isProtected: false },
         ],
-        activeFocusMonth: '2026-09',
-        updatedOn: '2026-11-05',
+        activeFocusMonth: parsePublicationYearMonth('2026-09')!,
+        updatedOn: parseLocalCalendarDate('2026-11-05')!,
       } : { months: [] },
     },
-  }
+  } satisfies ProposedAccountParticipationEnvelope
 }
