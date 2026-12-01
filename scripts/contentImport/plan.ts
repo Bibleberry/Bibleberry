@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { validateStagingTarget } from '../staging-fixtures.ts'
 import { realpath } from 'node:fs/promises'
+import { crc32 } from 'node:zlib'
 import { isPlainObject } from '../../src/gateway/projection.ts'
 import { contractVersion, isReservedDate, isReservedIdentity, manifestSchema, schemaErrors, stagingTarget, stripDraftPrefix } from './contract.ts'
 import type { Manifest, ReportIssue } from './contract.ts'
@@ -9,16 +10,45 @@ import type { InspectedDocument } from './documents.ts'
 import { decodeUtf8, InputError, parseDocuments, parseJson, readPackageFile, sha256 } from './packageFiles.ts'
 
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
-const pngEnd = Buffer.from('0000000049454e44ae426082', 'hex')
+const pngIntegerMax = 0x7fffffff
+const pngChunkOverhead = 12 // Length, type, and CRC fields.
 
-function pngIdentity(bytes: Buffer): string | undefined {
-  if (bytes.length <= 45 || !bytes.subarray(0, 8).equals(pngSignature)
-    || bytes.readUInt32BE(8) !== 13 || bytes.toString('ascii', 12, 16) !== 'IHDR'
-    || !bytes.subarray(-12).equals(pngEnd)) return
-  const width = bytes.readUInt32BE(16)
-  const height = bytes.readUInt32BE(20)
-  if (!width || !height) return
-  return `image-${createHash('sha1').update(bytes).digest('hex')}-${width}x${height}-png`
+function pngDimensions(bytes: Buffer): { width: number; height: number } | undefined {
+  if (!bytes.subarray(0, pngSignature.length).equals(pngSignature)) return
+
+  let offset = pngSignature.length
+  let dimensions: { width: number; height: number } | undefined
+  let imageData: 'before' | 'in' | 'after' = 'before'
+
+  while (bytes.length - offset >= pngChunkOverhead) {
+    const length = bytes.readUInt32BE(offset)
+    if (length > pngIntegerMax || length > bytes.length - offset - pngChunkOverhead) return
+    const typeOffset = offset + 4
+    const dataOffset = typeOffset + 4
+    const crcOffset = dataOffset + length
+    const nextOffset = crcOffset + 4
+    const type = bytes.toString('latin1', typeOffset, dataOffset)
+    if (!/^[A-Za-z]{4}$/.test(type)
+      || crc32(bytes.subarray(typeOffset, crcOffset)) !== bytes.readUInt32BE(crcOffset)) return
+
+    if (!dimensions) {
+      if (type !== 'IHDR' || length !== 13) return
+      const width = bytes.readUInt32BE(dataOffset)
+      const height = bytes.readUInt32BE(dataOffset + 4)
+      if (!width || !height || width > pngIntegerMax || height > pngIntegerMax) return
+      dimensions = { width, height }
+    } else if (type === 'IHDR') {
+      return
+    } else if (type === 'IEND') {
+      return length === 0 && nextOffset === bytes.length && imageData !== 'before' ? dimensions : undefined
+    } else if (type === 'IDAT') {
+      if (imageData === 'after') return
+      imageData = 'in'
+    } else if (imageData === 'in') {
+      imageData = 'after'
+    }
+    offset = nextOffset
+  }
 }
 
 function equalSet(actual: Iterable<string>, expected: string[]): boolean {
@@ -98,7 +128,14 @@ export async function planImport(directory: string, env: {
     try {
       const bytes = await readPackageFile(root, asset.path, `${path}.path`)
       if (sha256(bytes) !== asset.sha256) report(`${path}.sha256`, 'does not match the asset bytes')
-      if (pngIdentity(bytes) !== asset.id) report(`${path}.id`, 'PNG framing or content-derived image ID does not match')
+      const dimensions = pngDimensions(bytes)
+      if (!dimensions) {
+        report(`${path}.path`, 'invalid PNG chunk framing')
+      } else {
+        const hash = createHash('sha1').update(bytes).digest('hex')
+        const expectedId = `image-${hash}-${dimensions.width}x${dimensions.height}-png`
+        if (expectedId !== asset.id) report(`${path}.id`, 'content-derived image ID does not match')
+      }
     } catch (error) {
       if (!(error instanceof InputError)) throw error
       report(error.path, error.message)

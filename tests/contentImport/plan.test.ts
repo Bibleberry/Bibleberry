@@ -9,17 +9,19 @@ import type { TestContext } from 'node:test'
 import { planImport } from '../../scripts/contentImport/plan.ts'
 import { sha256 } from '../../scripts/contentImport/packageFiles.ts'
 
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhioAAAAASUVORK5CYII=', 'base64')
-const assetId = `image-${createHash('sha1').update(png).digest('hex')}-1x1-png`
+// One 8-bit grayscale pixel generated with Python's zlib and chunk CRCs.
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==', 'base64')
+const pngAssetId = (bytes: Buffer) => `image-${createHash('sha1').update(bytes).digest('hex')}-1x1-png`
 const reference = (_ref: string) => ({ _type: 'reference', _ref, _weak: true })
 const slug = (current: string) => ({ _type: 'slug', current })
 const publication = 'month-2026-12'
 const challenge = 'qa-quartz-challenge'
 const news = 'news-preview-2026-12'
 
-async function makePackage(t: TestContext, format = 'json') {
+async function makePackage(t: TestContext, format = 'json', assetBytes = png) {
   const dir = await mkdtemp(join(tmpdir(), 'quartz-plan-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
+  const assetId = pngAssetId(assetBytes)
   const records = [
     {
       _id: news, _type: 'newsArticle', title: 'Synthetic QA preview', slug: slug('qa-quartz-preview'),
@@ -63,13 +65,13 @@ async function makePackage(t: TestContext, format = 'json') {
       { id: publication, type: 'monthlyPublication', intendedMonth: '2026-12', slotDates: ['2026-12-01'], references: [challenge, news] },
     ],
     assets: [{
-      id: assetId, path: 'pixel.png', sha256: sha256(png),
+      id: assetId, path: 'pixel.png', sha256: sha256(assetBytes),
       rights: { attribution: 'Test fixture', basis: 'Synthetic pixel for tests', scope: 'private-staging-test' },
     }],
     conflictPolicy: 'create-only',
     cleanup: { owner: 'test-operator', documentIds: [news, challenge, publication], assets: 'retain' },
   }
-  await writeFile(join(dir, 'pixel.png'), png)
+  await writeFile(join(dir, 'pixel.png'), assetBytes)
   async function write() {
     const bytes = Buffer.from(format === 'ndjson'
       ? records.map(record => JSON.stringify(record)).join('\r\n')
@@ -94,7 +96,7 @@ test('plans one closed, source-independent tranche reproducibly as JSON and NDJS
     assert.equal(first.delivery, 'not-run')
     assert.equal(first.pendingValidation.length, 3)
     assert.deepEqual(first.plan.documents.map(entry => entry.id), [publication, news, challenge])
-    assert.deepEqual(first.plan.documents[1].assets, [assetId])
+    assert.deepEqual(first.plan.documents[1].assets, [pngAssetId(png)])
     assert.deepEqual(first.plan.documents[2].conflictIds, [challenge, `drafts.${challenge}`])
     assert.equal(first.plan.cleanup.assets, 'retain')
     assert.ok(!JSON.stringify(first).includes('Generated test material.'))
@@ -135,10 +137,12 @@ test('rejects reserved identities and draft/published pairs, including weak dang
 })
 
 test('checks payload and asset digests, asset identity and inventory rights independently', async t => {
-  const { dir, manifest, write } = await makePackage(t)
+  const { dir, manifest, records, write } = await makePackage(t)
   await writeFile(join(dir, 'content.data'), '[]')
   assert.equal((await planImport(dir)).issues[0].path, 'manifest.payload.sha256')
-  await writeFile(join(dir, 'pixel.png'), 'wrong content')
+  manifest.assets[0].sha256 = '0'.repeat(64)
+  manifest.assets[0].id = `image-${'0'.repeat(40)}-1x1-png`
+  records[0].coverImage!.asset = reference(manifest.assets[0].id)
   await write()
   const result = await planImport(dir)
   assert.deepEqual(result.issues.map(issue => issue.path), ['manifest.assets[0].sha256', 'manifest.assets[0].id'])
@@ -146,6 +150,43 @@ test('checks payload and asset digests, asset identity and inventory rights inde
   await write()
   assert.equal((await planImport(dir)).issues[0].path, 'manifest.assets[0].rights.basis')
 })
+
+const idatOffset = 33
+const iendOffset = png.length - 12
+const badCrc = Buffer.from(png)
+badCrc[iendOffset - 1] ^= 1
+const badLength = Buffer.from(png)
+badLength.writeUInt32BE(0x7fffffff, idatOffset)
+const noIdat = Buffer.concat([png.subarray(0, idatOffset), png.subarray(iendOffset)])
+const secondHeader = Buffer.concat([png.subarray(0, idatOffset), png.subarray(8)])
+const trailingBytes = Buffer.concat([png, Buffer.from([0])])
+const splitIdat = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAABElEQVR4nGP4TRdsqgAAAAZJREFUDwABAQEAYcWXBgAAAABJRU5ErkJggg==', 'base64')
+const textChunk = Buffer.from('0000001274455874436f6d6d656e74007465737420706978656c62cd8ba6', 'hex')
+const separatedIdat = Buffer.concat([splitIdat.subarray(0, 49), textChunk, splitIdat.subarray(49)])
+
+test('accepts consecutive IDAT chunks', async t => {
+  const { dir } = await makePackage(t, 'json', splitIdat)
+  const result = await planImport(dir)
+  assert.equal(result.packageValidation, 'passed', JSON.stringify(result.issues))
+})
+
+for (const [name, bytes] of Object.entries({
+  'an incorrect IDAT CRC': badCrc,
+  'an IDAT length beyond the file': badLength,
+  'missing IDAT': noIdat,
+  'a second IHDR': secondHeader,
+  'nonconsecutive IDAT chunks': separatedIdat,
+  'trailing bytes after IEND': trailingBytes,
+})) {
+  test(`rejects PNG framing for ${name} with matching digest, ID and document reference`, async t => {
+    const { dir } = await makePackage(t, 'json', bytes)
+    const result = await planImport(dir)
+    assert.equal(result.packageValidation, 'failed')
+    assert.equal(result.importReady, false)
+    assert.ok(!('plan' in result))
+    assert.deepEqual(result.issues, [{ path: 'manifest.assets[0].path', message: 'invalid PNG chunk framing' }])
+  })
+}
 
 test('fails closed on production or unsupported action without echoing supplied values', async t => {
   const { dir, manifest, write } = await makePackage(t)
