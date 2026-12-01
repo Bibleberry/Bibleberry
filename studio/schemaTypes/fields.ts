@@ -1,21 +1,5 @@
 import {defineArrayMember, defineField} from 'sanity'
 
-export const reviewStatusField = () => defineField({
-  name: 'reviewStatus',
-  title: 'Editorial review status',
-  type: 'string',
-  description: 'Proposed adaptations remain unpublished until Alexis reviews and approves them.',
-  options: {
-    list: [
-      {title: 'Proposed — needs Alexis’s review', value: 'proposed'},
-      {title: 'Approved by Alexis', value: 'approved'},
-    ],
-    layout: 'radio',
-  },
-  initialValue: 'proposed',
-  validation: Rule => Rule.required(),
-})
-
 export const portableTextField = (name = 'body', title = 'Body') => defineField({
   name,
   title,

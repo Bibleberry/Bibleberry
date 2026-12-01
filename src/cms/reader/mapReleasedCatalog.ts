@@ -127,7 +127,7 @@ const sequenceSchema = z.number().int().positive()
 
 const gatewayCatalogItemSchema = z.object({
   _id: requiredText.refine(
-    id => !id.startsWith('drafts.'),
+    id => !id.includes('.') && id === id.trim(),
     'Published Challenge document ID must not be a draft.',
   ),
   slug: requiredText,
@@ -139,10 +139,6 @@ const gatewayCatalogItemSchema = z.object({
   summary: optionalText,
   series: seriesSchema.nullish(),
   primaryScripture: scriptureSchema,
-  editorialEligibility: z.object({
-    adaptationReviewed: z.literal(true),
-    reviewedAt: explicitInstant,
-  }),
 }).superRefine((item, ctx) => {
   if (!item.releaseAt && !item.calendarSlot) {
     ctx.addIssue({

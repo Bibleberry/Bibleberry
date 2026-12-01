@@ -707,7 +707,7 @@ test('gateway denials and invalid responses expose no teaching and grant no cred
     { status: 403 }, { status: 404 }, { status: 410 }, { status: 503 },
     { json: { ok: false, challenge } },
     { json: { ok: true, challenge: { ...challenge, screens: [] } } },
-    { json: { ok: true, challenge: { ...challenge, editorialEligibility: { adaptationReviewed: false } } } },
+    { json: { ok: true, challenge: { ...challenge, withdrawn: true } } },
     { json: { ok: true, challenge: { ...challenge, slug: 'a-different-teaching' } } },
   ]
   for (const response of responses) {
@@ -1556,7 +1556,7 @@ test('retries Month and Introduction failures and replays without erasing scroll
 test('fails closed on withdrawn and unauthorized Today or Month Challenges without leaking manuscript bodies, unearned card art, completions, or awards', async ({ page }) => {
   await mockGateway(page)
 
-  // Today's Challenge is withdrawn (404 neutral gateway response); Day 14 returns an unreviewed payload; Day 16 is unreleased (404);
+  // Today's Challenge is withdrawn (404 neutral gateway response); Day 14 returns a withdrawn payload; Day 16 is unreleased (404);
   // progress attempts to leak unearned Card metadata and image URL on an unearned discovery
   await page.route(`**/api/challenges/${todaySlug}`, route =>
     route.fulfill({ status: 404, json: { ok: false, error: 'Not found' } }),
@@ -1877,7 +1877,7 @@ test('J4 G02 does not present a prior-month Challenge that fails admission', asy
   await mockGateway(page)
   await seedValidPriorMonthPosition(page)
   await page.route(`**/api/challenges/${teachingSlug}`, route => route.fulfill({
-    json: { ok: true, challenge: { ...challenge, editorialEligibility: { adaptationReviewed: false } } },
+    json: { ok: true, challenge: { ...challenge, withdrawn: true } },
   }))
   await page.goto(readerUrl())
   await expect(page.getByTestId('today-primary-cta')).toBeVisible()

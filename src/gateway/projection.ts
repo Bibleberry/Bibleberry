@@ -1,18 +1,10 @@
 import { YEAR_MONTH_PATTERN, isValidCivilDate } from './localRelease.ts'
+import { isScheduledMonth } from './publicationIntent.ts'
 import type { GatewayCalendarSlot, GatewayCatalogSummary } from './types.ts'
-
-export const REVIEWED_BLOCK_TYPES = new Set([
-  'comparisonBlock',
-  'visualCardsBlock',
-  'connectedSequenceBlock',
-  'reflectionBlock',
-  'optionalStudyBlock',
-])
 
 export type ValidationFailureReason =
   | 'draftDocument'
-  | 'unreviewed'
-  | 'unapprovedBlocks'
+  | 'invalidScreens'
   | 'embargoed'
   | 'invalidTimestamp'
   | 'malformedDocument'
@@ -121,7 +113,7 @@ function evaluateChallengeRelease(
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
 
-    if (assignment.editorialStatus !== 'scheduled') {
+    if (!isScheduledMonth(assignment)) {
       return { ok: false, reason: 'embargoed' }
     }
 
@@ -139,7 +131,7 @@ function evaluateChallengeRelease(
         return { ok: false, reason: 'invalidCalendarAssignment' }
       }
       const ref = extractSlotChallengeRef(rawSlot)
-      if (ref === undefined || ref === challengeId) {
+      if (ref === challengeId) {
         matchingSlots.push(rawSlot)
       }
     }
@@ -197,11 +189,11 @@ function evaluateChallengeRelease(
 
   // Legacy unslotted fallback path: requires explicit UTC releaseAt timestamp.
   const releaseAt = doc.releaseAt
-  if (typeof releaseAt !== 'string' || releaseAt.trim().length === 0) {
+  if (typeof releaseAt !== 'string' || !/(?:Z|[+-]\d{2}:\d{2})$/.test(releaseAt)) {
     return { ok: false, reason: 'invalidTimestamp' }
   }
   const releaseTime = Date.parse(releaseAt)
-  if (!Number.isFinite(releaseTime)) {
+  if (!Number.isFinite(releaseTime) || !Number.isFinite(nowTime)) {
     return { ok: false, reason: 'invalidTimestamp' }
   }
   if (releaseTime > nowTime) {
@@ -313,10 +305,10 @@ function sanitizeCompanionLinks(links: unknown): Record<string, unknown>[] {
     .map(link => {
       const l = link as Record<string, unknown>
       const clean: Record<string, unknown> = {
-        _key: String(l._key ?? ''),
+        _key: l._key,
         _type: 'companionLink',
-        provider: String(l.provider ?? 'other'),
-        label: String(l.label ?? ''),
+        provider: l.provider,
+        label: l.label,
       }
       if (typeof l.description === 'string') clean.description = l.description
       if (typeof l.url === 'string') clean.url = l.url
@@ -408,7 +400,6 @@ export function sanitizeBlock(rawBlock: Record<string, unknown>): Record<string,
         body: sanitizePortableText(right?.body),
       }
       if (typeof rawBlock.footer === 'string') base.footer = rawBlock.footer
-      if (typeof rawBlock.reviewStatus === 'string') base.reviewStatus = rawBlock.reviewStatus
       return base
     }
 
@@ -426,7 +417,6 @@ export function sanitizeBlock(rawBlock: Record<string, unknown>): Record<string,
           if (typeof card.body === 'string') cleanCard.body = card.body
           return cleanCard
         })
-      if (typeof rawBlock.reviewStatus === 'string') base.reviewStatus = rawBlock.reviewStatus
       return base
     }
 
@@ -446,14 +436,13 @@ export function sanitizeBlock(rawBlock: Record<string, unknown>): Record<string,
       base.cycle = Boolean(rawBlock.cycle)
       if (typeof rawBlock.returnCaption === 'string') base.returnCaption = rawBlock.returnCaption
       if (typeof rawBlock.conclusion === 'string') base.conclusion = rawBlock.conclusion
-      if (typeof rawBlock.reviewStatus === 'string') base.reviewStatus = rawBlock.reviewStatus
       return base
     }
 
     case 'reflectionBlock': {
       base.question = String(rawBlock.question ?? '')
       const choices = Array.isArray(rawBlock.choices) ? rawBlock.choices : []
-      base.choices = choices
+      if (Array.isArray(rawBlock.choices)) base.choices = choices
         .filter(c => c && typeof c === 'object')
         .map(c => {
           const choice = c as Record<string, unknown>
@@ -465,7 +454,6 @@ export function sanitizeBlock(rawBlock: Record<string, unknown>): Record<string,
           }
         })
       if (typeof rawBlock.closing === 'string') base.closing = rawBlock.closing
-      if (typeof rawBlock.reviewStatus === 'string') base.reviewStatus = rawBlock.reviewStatus
       return base
     }
 
@@ -480,7 +468,6 @@ export function sanitizeBlock(rawBlock: Record<string, unknown>): Record<string,
         cleanScriptures.push(clean)
       }
       base.scriptures = cleanScriptures
-      if (typeof rawBlock.reviewStatus === 'string') base.reviewStatus = rawBlock.reviewStatus
       return base
     }
 
@@ -496,45 +483,123 @@ export function sanitizeBlock(rawBlock: Record<string, unknown>): Record<string,
   }
 }
 
-/**
- * Validates that all structured editorial blocks requiring approval have been approved
- * and that all blocks (including scriptures and Portable Text) satisfy the reader contract.
- */
-export function validateScreenBlocks(screens: unknown): boolean {
-  if (!Array.isArray(screens) || screens.length === 0) {
+function hasText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isUniqueKeyedArray(
+  value: unknown,
+  minimum: number,
+  validate: (entry: Record<string, unknown>) => boolean,
+): boolean {
+  if (!Array.isArray(value) || value.length < minimum) return false
+  const keys = new Set<string>()
+  for (const entry of value) {
+    if (!isPlainObject(entry) || !hasText(entry._key) || keys.has(entry._key) || !validate(entry)) {
+      return false
+    }
+    keys.add(entry._key)
+  }
+  return true
+}
+
+function isHttpLink(value: unknown): boolean {
+  if (!hasText(value)) return false
+  try {
+    const { protocol } = new URL(value)
+    return protocol === 'https:' || protocol === 'http:'
+  } catch {
     return false
   }
+}
 
-  const seenKeys = new Set<string>()
+export function hasValidPortableText(value: unknown): boolean {
+  return isUniqueKeyedArray(value, 1, entry =>
+    entry._type === 'block' &&
+    ['normal', 'h2', 'h3', 'blockquote'].some(style => style === entry.style) &&
+    (entry.listItem == null || entry.listItem === 'bullet' || entry.listItem === 'number') &&
+    (entry.level == null || (typeof entry.level === 'number' && Number.isInteger(entry.level) && entry.level > 0)) &&
+    isUniqueKeyedArray(entry.markDefs, 0, link => link._type === 'link' && isHttpLink(link.href)) &&
+    isUniqueKeyedArray(entry.children, 1, span =>
+      span._type === 'span' && typeof span.text === 'string' &&
+      Array.isArray(span.marks) && span.marks.every(mark => typeof mark === 'string'),
+    ),
+  )
+}
 
-  for (const screen of screens) {
-    if (!screen || typeof screen !== 'object') return false
-    const key = (screen as { _key?: unknown })._key
-    if (typeof key !== 'string' || key.trim().length === 0) return false
-    if (seenKeys.has(key)) return false
-    seenKeys.add(key)
+function isOptionalText(value: unknown): boolean {
+  return value == null || typeof value === 'string'
+}
 
-    const blocks = (screen as { blocks?: unknown }).blocks
-    if (!Array.isArray(blocks) || blocks.length === 0) return false
-
-    for (const block of blocks) {
-      if (!block || typeof block !== 'object') return false
-      const blockObj = block as Record<string, unknown>
-      const blockType = blockObj._type as string
-      if (typeof blockType === 'string' && REVIEWED_BLOCK_TYPES.has(blockType)) {
-        const reviewStatus = blockObj.reviewStatus
-        if (reviewStatus !== 'approved') {
-          return false
-        }
-      }
-      const sanitized = sanitizeBlock(blockObj)
-      if (!sanitized) {
-        return false
-      }
-    }
+function hasValidChallengeBlock(block: Record<string, unknown>): boolean {
+  switch (block._type) {
+    case 'statementBlock':
+      return hasText(block.text) && isOptionalText(block.label)
+    case 'richTextBlock':
+      return hasValidPortableText(block.body)
+    case 'scriptureBlock':
+      return sanitizeScripture(block.scripture) !== null
+    case 'comparisonBlock':
+      return [block.left, block.right].every(side =>
+        isPlainObject(side) && hasText(side.title) && hasValidPortableText(side.body),
+      ) && isOptionalText(block.footer)
+    case 'visualCardsBlock':
+      return isUniqueKeyedArray(block.cards, 1, card =>
+        card._type === 'visualCard' && hasText(card.title) && isOptionalText(card.body),
+      )
+    case 'connectedSequenceBlock':
+      return (block.cycle == null || typeof block.cycle === 'boolean') &&
+        (block.cycle !== true || hasText(block.returnCaption)) &&
+        isOptionalText(block.returnCaption) && isOptionalText(block.conclusion) &&
+        isUniqueKeyedArray(block.steps, 2, step =>
+          step._type === 'sequenceStep' && hasText(step.title) && hasText(step.body),
+        )
+    case 'reflectionBlock':
+      return hasText(block.question) && isOptionalText(block.closing) &&
+        (block.choices == null || isUniqueKeyedArray(block.choices, 2, choice =>
+          choice._type === 'reflectionChoice' && hasText(choice.label) && hasText(choice.prompt),
+        ))
+    case 'optionalStudyBlock':
+      return hasText(block.title) && hasValidPortableText(block.body) &&
+        (block.scriptures == null || isUniqueKeyedArray(block.scriptures, 0, scripture =>
+          scripture._type === 'scriptureReference' && sanitizeScripture(scripture) !== null,
+        ))
+    case 'prayerBlock':
+      return Array.isArray(block.paragraphs) && block.paragraphs.length > 0 && block.paragraphs.every(hasText)
+    default:
+      return false
   }
+}
 
-  return true
+export function hasValidCompanionLinks(links: unknown): boolean {
+  return links == null || isUniqueKeyedArray(links, 0, link =>
+    link._type === 'companionLink' &&
+    ['social', 'patreon', 'podcast', 'walkingReel', 'youtube', 'other'].some(provider => provider === link.provider) &&
+    hasText(link.label) &&
+    isOptionalText(link.description) && isOptionalText(link.availability) &&
+    (link.url == null || isHttpLink(link.url)),
+  )
+}
+
+export function hasValidIntroductionScreen(
+  screen: unknown,
+): screen is Record<string, unknown> & { blocks: Record<string, unknown>[] } {
+  return isPlainObject(screen) && screen._type === 'introductionScreen' &&
+    (screen._key == null || hasText(screen._key)) &&
+    isOptionalText(screen.screenLabel) && isOptionalText(screen.heading) && isOptionalText(screen.ctaLabel) &&
+    isUniqueKeyedArray(screen.blocks, 1, block =>
+      (block._type === 'statementBlock' || block._type === 'richTextBlock' || block._type === 'scriptureBlock') &&
+      hasValidChallengeBlock(block),
+    )
+}
+
+/** Validate promised reader content before sanitization can discard damaged structure. */
+export function hasValidChallengeScreens(screens: unknown): boolean {
+  return isUniqueKeyedArray(screens, 1, screen =>
+    screen._type === 'challengeScreen' &&
+    isOptionalText(screen.screenLabel) && isOptionalText(screen.heading) &&
+    isUniqueKeyedArray(screen.blocks, 1, hasValidChallengeBlock),
+  )
 }
 
 function sanitizeScreens(screens: unknown): Record<string, unknown>[] {
@@ -571,7 +636,6 @@ function validateAndProjectBase(
   rawDoc: unknown,
   nowTime: number,
   authorizedLocalDate: string | undefined,
-  requireUnapprovedBlockCount: boolean,
 ): ProjectionValidationResult<ValidatedChallengeBase> {
   if (!isPlainObject(rawDoc)) {
     return { ok: false, reason: 'malformedDocument' }
@@ -579,41 +643,30 @@ function validateAndProjectBase(
 
   const doc = rawDoc
 
-  // 1. Must be a canonical published document ID (no drafts.* / versions.* / namespace delimiter)
+  // Must be a canonical published document ID (no drafts.* / versions.* / namespace delimiter)
   const id = doc._id
-  if (typeof id !== 'string' || id.trim().length === 0 || hasNamespaceDelimiter(id)) {
+  if (typeof id !== 'string' || id.trim().length === 0 || id !== id.trim() || hasNamespaceDelimiter(id)) {
     return { ok: false, reason: 'draftDocument' }
   }
 
-  // 2. Editorial adaptation must be approved
-  const eligibility = isPlainObject(doc.editorialEligibility) ? doc.editorialEligibility : undefined
-  if (eligibility?.adaptationReviewed !== true) {
-    return { ok: false, reason: 'unreviewed' }
-  }
-
-  // 3. Evaluate dual-path release authorization (slotted monthly vs unslotted legacy)
+  // Evaluate dual-path release authorization (slotted monthly vs unslotted legacy)
   const release = evaluateChallengeRelease(doc, id, nowTime, authorizedLocalDate)
   if (!release.ok) {
     return release
   }
 
-  // 4. Enforce unapprovedBlockCount == 0 (mandatory on catalog, validated if present on detail)
-  if (requireUnapprovedBlockCount || doc.unapprovedBlockCount !== undefined) {
-    if (
-      typeof doc.unapprovedBlockCount !== 'number' ||
-      !Number.isFinite(doc.unapprovedBlockCount) ||
-      doc.unapprovedBlockCount !== 0
-    ) {
-      return { ok: false, reason: 'unapprovedBlocks' }
-    }
+  if (doc._type !== 'challenge' || typeof doc.title !== 'string' || !doc.title.trim()
+    || typeof doc.slug !== 'string' || !doc.slug.trim()
+    || !['teaching', 'discipline', 'reflection', 'memorization'].some(type => type === doc.challengeType)
+    || !hasValidCompanionLinks(doc.companionLinks)
+    || doc.seriesRef != null && (!isPlainObject(doc.series) || doc.series._id !== doc.seriesRef)) {
+    return { ok: false, reason: 'malformedDocument' }
+  }
+  if (!hasValidChallengeScreens(doc.screens)) {
+    return { ok: false, reason: 'invalidScreens' }
   }
 
-  // 5. Validate screens whenever required or supplied
-  if ((!requireUnapprovedBlockCount || doc.screens !== undefined) && !validateScreenBlocks(doc.screens)) {
-    return { ok: false, reason: 'unapprovedBlocks' }
-  }
-
-  // 6. Validate primary Scripture and rights
+  // Validate primary Scripture and rights
   const primaryScripture = sanitizeScripture(doc.primaryScripture)
   if (!primaryScripture) {
     return { ok: false, reason: 'unlicensedScripture' }
@@ -625,7 +678,7 @@ function validateAndProjectBase(
       ? doc.sequence
       : undefined
 
-  // 7. Deep allowlist summary projection (never synthesizes sequence or releaseAt)
+  // Deep allowlist summary projection (never synthesizes sequence or releaseAt)
   const summary: GatewayCatalogSummary = {
     _id: id,
     _type: 'challenge',
@@ -637,10 +690,6 @@ function validateAndProjectBase(
       ? { calendarSlot: release.calendarSlot }
       : { releaseAt: release.releaseAt }),
     primaryScripture,
-    editorialEligibility: {
-      adaptationReviewed: true,
-      reviewedAt: String(eligibility.reviewedAt ?? ''),
-    },
     ...(series ? { series } : {}),
     ...(typeof doc.summary === 'string' ? { summary: doc.summary } : {}),
   }
@@ -656,7 +705,7 @@ export function validateAndProjectChallenge(
   nowTime: number,
   authorizedLocalDate?: string,
 ): ProjectionValidationResult<Record<string, unknown>> {
-  const base = validateAndProjectBase(rawDoc, nowTime, authorizedLocalDate, false)
+  const base = validateAndProjectBase(rawDoc, nowTime, authorizedLocalDate)
   if (!base.ok) {
     return base
   }
@@ -679,7 +728,7 @@ export function validateAndProjectCatalogSummary(
   nowTime: number,
   authorizedLocalDate?: string,
 ): ProjectionValidationResult<GatewayCatalogSummary> {
-  const base = validateAndProjectBase(rawDoc, nowTime, authorizedLocalDate, true)
+  const base = validateAndProjectBase(rawDoc, nowTime, authorizedLocalDate)
   if (!base.ok) {
     return base
   }

@@ -560,7 +560,7 @@ test('withholds capture on embargoed/unauthorized/preview-withheld routes and di
   await expect(page.getByRole('heading', { name: 'Challenge unavailable' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Save Scripture/i })).toHaveCount(0)
 
-  // Unreviewed/unauthorized Challenge fails closed with no Save Scripture control or sentinel leak
+  // Withdrawn Challenge fails closed with no Save Scripture control or sentinel leak
   await page.goto(`${url}#/challenge/november-challenge-12`)
   await expect(page.getByRole('heading', { name: 'Challenge unavailable' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Save Scripture/i })).toHaveCount(0)

@@ -60,7 +60,7 @@ export function createTrustedScreenOrderReader(
 
     const raw = result.document
     if (!isPlainObject(raw) || raw._id !== documentId || raw._type !== 'challenge'
-      || raw.unapprovedBlockCount !== 0 || !Array.isArray(raw.monthlyAssignments)) {
+      || !Array.isArray(raw.monthlyAssignments)) {
       return { status: 'unavailable' }
     }
     // The trusted query projects only slots linked to this document. A missing or different

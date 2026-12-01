@@ -290,24 +290,13 @@ test('deriveReleasedChallengeDetailState enforces client-clock embargo for legac
   assert.equal(unspecifiedState.status, 'embargoed')
 })
 
-test('deriveReleasedChallengeDetailState fails closed for unreviewed challenge on gateway path', () => {
-  const unreviewedChallenge: CmsChallenge = {
-    ...sampleChallenge,
-    editorial: {
-      adaptationReviewed: false,
-      reviewedAt: null,
-    },
-  }
+test('deriveReleasedChallengeDetailState admits a valid gateway release without review metadata', () => {
   const state = deriveReleasedChallengeDetailState(
-    { status: 'ready', challenge: unreviewedChallenge, source: 'gateway' },
+    { status: 'ready', challenge: { ...sampleChallenge, editorial: undefined }, source: 'gateway' },
     'test-challenge-slug',
     new Date(),
   )
-  assert.equal(state.status, 'ineligible')
-  if (state.status === 'ineligible') {
-    assert.equal(state.slug, 'test-challenge-slug')
-    assert.equal(state.reason, 'unreviewed')
-  }
+  assert.equal(state.status, 'ready')
 })
 
 test('deriveReleasedChallengeDetailState fails closed for invalid timestamp on gateway path', () => {

@@ -15,22 +15,6 @@ export const ALLOWED_CARD_CATEGORIES = [
 
 export type AllowedCardCategory = (typeof ALLOWED_CARD_CATEGORIES)[number]
 
-export const ALLOWED_CARD_EDITORIAL_STATUSES = [
-  'draft',
-  'inReview',
-  'approved',
-] as const
-
-export type AllowedCardEditorialStatus = (typeof ALLOWED_CARD_EDITORIAL_STATUSES)[number]
-
-export const REVIEWED_BLOCK_TYPES = new Set([
-  'comparisonBlock',
-  'visualCardsBlock',
-  'connectedSequenceBlock',
-  'reflectionBlock',
-  'optionalStudyBlock',
-])
-
 export const ALLOWED_CHALLENGE_BLOCK_TYPES = [
   'statementBlock',
   'richTextBlock',

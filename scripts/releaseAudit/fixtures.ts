@@ -23,8 +23,8 @@ export const AUDIT_FIXTURE_MARKERS: readonly SecretMarker[] = [
   { markerId: 'private_participation_data', token: 'SENTINEL_PRIVATE_PARTICIPATION_USER' },
   { markerId: 'internal_editorial_notes', token: 'SENTINEL_INTERNAL_EDITORIAL_NOTE' },
   { markerId: 'draft_manuscript_text', token: 'SENTINEL_DRAFT_MANUSCRIPT' },
-  { markerId: 'unreviewed_manuscript_text', token: 'SENTINEL_UNREVIEWED_MANUSCRIPT' },
-  { markerId: 'unapproved_block_text', token: 'SENTINEL_UNAPPROVED_BLOCK_TEXT' },
+  { markerId: 'withdrawn_manuscript_text', token: 'SENTINEL_WITHDRAWN_MANUSCRIPT' },
+  { markerId: 'invalid_block_text', token: 'SENTINEL_INVALID_BLOCK_TEXT' },
   { markerId: 'unlicensed_scripture_passage', token: 'SECRET_UNLICENSED_R08A_PASSAGE' },
   { markerId: 'withdrawn_challenge_title', token: 'SECRET_WITHDRAWN_DAY_18_TITLE' },
   { markerId: 'retracted_withdrawn_passage', token: 'SECRET_RETRACTED_DAY_18_PASSAGE' },
@@ -69,8 +69,9 @@ export function buildAuditFixtureBundle(): AuditFixtureBundle {
   injectPrivateParticipationFields(previewDoc209803)
   const previewIntro209803 = previewDoc209803.introduction as Record<string, unknown>
   previewIntro209803.welcomeScreen = {
-    id: 'welcome-sentinel',
-    title: 'SENTINEL_PREMATURE_WELCOME_SCREEN',
+    _type: 'introductionScreen',
+    _key: 'welcome-sentinel',
+    heading: 'SENTINEL_PREMATURE_WELCOME_SCREEN',
     blocks: [{ _key: 'wb1', _type: 'statementBlock', text: 'SENTINEL_PREMATURE_WELCOME_SCREEN' }],
   }
   previewDoc209803.discoveries = [
@@ -177,7 +178,7 @@ export function buildAuditFixtureBundle(): AuditFixtureBundle {
   const activeChallenge209803Day05 = cloneObj(baseActive209803Day05) as Record<string, unknown>
   injectPrivateParticipationFields(activeChallenge209803Day05)
 
-  // 6. Unpublished / unreviewed / unapproved-block / unlicensed Challenge variants
+  // 6. Unpublished / withdrawn / malformed / unlicensed Challenge variants
   const draftChallengeDoc = cloneObj(activeChallenge209803Day05)
   draftChallengeDoc._id = `drafts.${String(activeChallenge209803Day05._id)}`
   draftChallengeDoc.screens = [
@@ -188,28 +189,26 @@ export function buildAuditFixtureBundle(): AuditFixtureBundle {
     },
   ]
 
-  const unreviewedChallengeDoc = cloneObj(activeChallenge209803Day05)
-  unreviewedChallengeDoc.editorialEligibility = { adaptationReviewed: false }
-  unreviewedChallengeDoc.screens = [
+  const withdrawnChallengeDoc = cloneObj(activeChallenge209803Day05)
+  withdrawnChallengeDoc.withdrawn = true
+  withdrawnChallengeDoc.screens = [
     {
       _key: 's-unrev',
       _type: 'challengeScreen',
-      blocks: [{ _key: 'b-unrev', _type: 'statementBlock', text: 'SENTINEL_UNREVIEWED_MANUSCRIPT' }],
+      blocks: [{ _key: 'b-unrev', _type: 'statementBlock', text: 'SENTINEL_WITHDRAWN_MANUSCRIPT' }],
     },
   ]
 
-  const unapprovedBlockChallengeDoc = cloneObj(activeChallenge209803Day05)
-  unapprovedBlockChallengeDoc.unapprovedBlockCount = 1
-  unapprovedBlockChallengeDoc.screens = [
+  const invalidBlockChallengeDoc = cloneObj(activeChallenge209803Day05)
+  invalidBlockChallengeDoc.screens = [
     {
       _key: 's-unapp',
       _type: 'challengeScreen',
       blocks: [
         {
           _key: 'b-unapp',
-          _type: 'statementBlock',
-          text: 'SENTINEL_UNAPPROVED_BLOCK_TEXT',
-          reviewStatus: 'proposed',
+          _type: 'comparisonBlock',
+          footer: 'SENTINEL_INVALID_BLOCK_TEXT',
         },
       ],
     },
@@ -255,8 +254,8 @@ export function buildAuditFixtureBundle(): AuditFixtureBundle {
     futureChallenge209803Day20,
     activeChallenge209803Day05,
     draftChallengeDoc,
-    unreviewedChallengeDoc,
-    unapprovedBlockChallengeDoc,
+    withdrawnChallengeDoc,
+    invalidBlockChallengeDoc,
     unlicensedScriptureChallengeDoc: unlicensedChallengeRaw,
     duplicateSlotDetailDoc: negativeVariants.duplicateIntraMonthSlotGateway,
     foreignSlotDetailDoc: negativeVariants.foreignMonthSlotRefGateway,
@@ -297,8 +296,8 @@ const REQUIRED_MARKER_INJECTION_DOCS: Readonly<Record<string, readonly (keyof Au
     'activeChallenge209803Day05',
   ],
   draft_manuscript_text: ['draftChallengeDoc'],
-  unreviewed_manuscript_text: ['unreviewedChallengeDoc'],
-  unapproved_block_text: ['unapprovedBlockChallengeDoc'],
+  withdrawn_manuscript_text: ['withdrawnChallengeDoc'],
+  invalid_block_text: ['invalidBlockChallengeDoc'],
   unlicensed_scripture_passage: ['unlicensedScriptureChallengeDoc'],
   withdrawn_challenge_title: ['immediateWithdrawalDetailDoc'],
   retracted_withdrawn_passage: ['retractedWithdrawalDetailDoc'],
@@ -334,8 +333,8 @@ export function validateAuditFixtureBundle(bundle: unknown): {
     'futureChallenge209803Day20',
     'activeChallenge209803Day05',
     'draftChallengeDoc',
-    'unreviewedChallengeDoc',
-    'unapprovedBlockChallengeDoc',
+    'withdrawnChallengeDoc',
+    'invalidBlockChallengeDoc',
     'unlicensedScriptureChallengeDoc',
     'duplicateSlotDetailDoc',
     'foreignSlotDetailDoc',

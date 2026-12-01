@@ -65,7 +65,7 @@ export const initialValueTemplates = [
         yearMonth,
         year,
         month,
-        editorialStatus: 'draft',
+        publicationStatus: 'held',
         withdrawn: false,
         slots: buildMonthlySlots(year, month),
         rosterFinalization: {
@@ -124,7 +124,7 @@ export const initialValueTemplates = [
         slug: {_type: 'slug', current: slug},
         assetRevision: 'v1',
         shareEligible: true,
-        editorialStatus: 'draft',
+        publicationStatus: 'held',
         withdrawn: false,
         scriptureCitation: {
           usageRightsConfirmed: false,

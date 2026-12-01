@@ -10,21 +10,6 @@ const requiredText = z.string().refine(value => value.trim().length > 0, 'A non-
 const optionalText = z.string().nullish()
 const stableKey = requiredText
 
-const explicitInstant = z.string().refine(value => {
-  const hasExplicitOffset = /(?:Z|[+-]\d{2}:\d{2})$/.test(value)
-  return hasExplicitOffset && Number.isFinite(Date.parse(value))
-}, 'A valid date-time with an explicit UTC offset is required.')
-
-const optionalHttpUrl = z.string().nullish().refine(value => {
-  if (!value) return true
-  try {
-    const url = new URL(value)
-    return url.protocol === 'http:' || url.protocol === 'https:'
-  } catch {
-    return false
-  }
-}, 'Only valid HTTP(S) URLs are allowed.')
-
 const portableTextSpanSchema = z.looseObject({
   _key: stableKey,
   _type: z.literal('span'),
@@ -124,7 +109,6 @@ const blockSchema = z.discriminatedUnion('_type', [
     left: comparisonSideSchema,
     right: comparisonSideSchema,
     footer: optionalText,
-    reviewStatus: z.literal('approved'),
   }),
   z.object({
     _key: stableKey,
@@ -135,7 +119,6 @@ const blockSchema = z.discriminatedUnion('_type', [
       title: requiredText,
       body: optionalText,
     })).min(1),
-    reviewStatus: z.literal('approved'),
   }),
   z.object({
     _key: stableKey,
@@ -149,7 +132,6 @@ const blockSchema = z.discriminatedUnion('_type', [
     cycle: z.boolean().nullish(),
     returnCaption: optionalText,
     conclusion: optionalText,
-    reviewStatus: z.literal('approved'),
   }),
   z.object({
     _key: stableKey,
@@ -162,7 +144,6 @@ const blockSchema = z.discriminatedUnion('_type', [
       prompt: requiredText,
     })).min(2).nullish(),
     closing: optionalText,
-    reviewStatus: z.literal('approved'),
   }),
   z.object({
     _key: stableKey,
@@ -170,7 +151,6 @@ const blockSchema = z.discriminatedUnion('_type', [
     title: requiredText,
     body: portableTextSchema,
     scriptures: z.array(keyedScriptureSchema).nullish(),
-    reviewStatus: z.literal('approved'),
   }),
   z.object({
     _key: stableKey,
@@ -185,16 +165,6 @@ const screenSchema = z.object({
   screenLabel: optionalText,
   heading: optionalText,
   blocks: z.array(blockSchema).min(1),
-})
-
-const companionLinkSchema = z.object({
-  _key: stableKey,
-  _type: z.literal('companionLink'),
-  provider: z.enum(['social', 'patreon', 'podcast', 'walkingReel', 'youtube', 'other']),
-  label: requiredText,
-  description: optionalText,
-  url: optionalHttpUrl,
-  availability: optionalText,
 })
 
 function rejectDuplicateSiblingKeys(
@@ -214,6 +184,67 @@ function rejectDuplicateSiblingKeys(
     seen.add(value._key)
   })
 }
+
+const challengeScreensSchema = z.array(screenSchema).min(1).superRefine((screens, ctx) => {
+  rejectDuplicateSiblingKeys(screens, [], ctx)
+
+  screens.forEach((screen, screenIndex) => {
+    rejectDuplicateSiblingKeys(screen.blocks, [screenIndex, 'blocks'], ctx)
+
+    screen.blocks.forEach((block, blockIndex) => {
+      const blockPath = [screenIndex, 'blocks', blockIndex]
+      switch (block._type) {
+        case 'visualCardsBlock':
+          rejectDuplicateSiblingKeys(block.cards, [...blockPath, 'cards'], ctx)
+          break
+        case 'connectedSequenceBlock':
+          rejectDuplicateSiblingKeys(block.steps, [...blockPath, 'steps'], ctx)
+          if (block.cycle && !block.returnCaption?.trim()) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [...blockPath, 'returnCaption'],
+              message: 'A cyclic sequence requires a return caption.',
+            })
+          }
+          break
+        case 'reflectionBlock':
+          rejectDuplicateSiblingKeys(block.choices, [...blockPath, 'choices'], ctx)
+          break
+        case 'optionalStudyBlock':
+          rejectDuplicateSiblingKeys(block.scriptures, [...blockPath, 'scriptures'], ctx)
+          break
+      }
+    })
+  })
+})
+
+type RawBlock = z.infer<typeof blockSchema>
+type RawScripture = z.infer<typeof scriptureSchema>
+
+const explicitInstant = z.string().refine(value => {
+  const hasExplicitOffset = /(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+  return hasExplicitOffset && Number.isFinite(Date.parse(value))
+}, 'A valid date-time with an explicit UTC offset is required.')
+
+const optionalHttpUrl = z.string().nullish().refine(value => {
+  if (value == null) return true
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:'
+  } catch {
+    return false
+  }
+}, 'Only valid HTTP(S) URLs are allowed.')
+
+const companionLinkSchema = z.object({
+  _key: stableKey,
+  _type: z.literal('companionLink'),
+  provider: z.enum(['social', 'patreon', 'podcast', 'walkingReel', 'youtube', 'other']),
+  label: requiredText,
+  description: optionalText,
+  url: optionalHttpUrl,
+  availability: optionalText,
+})
 
 const isoCalendarDate = z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/, 'A valid ISO calendar date YYYY-MM-DD is required.')
 const yearMonthPattern = /^\d{4}-(?:0[1-9]|1[0-2])$/
@@ -275,23 +306,21 @@ const seriesRefSchema = z.object({
 const sequenceSchema = z.number().int().positive()
 
 const challengeDocumentSchema = z.object({
-  _id: stableKey,
+  _id: stableKey.refine(id => !id.includes('.') && id === id.trim(), 'A published document ID is required.'),
+  withdrawn: z.literal(false).nullish(),
   _type: z.literal('challenge'),
   title: requiredText,
   slug: stableKey,
   challengeType: z.enum(['teaching', 'discipline', 'reflection', 'memorization']),
   series: seriesRefSchema.nullish(),
+  seriesRef: stableKey.nullish(),
   sequence: sequenceSchema.nullish(),
   releaseAt: explicitInstant.nullish(),
   calendarSlot: calendarSlotSchema.nullish(),
   summary: optionalText,
   primaryScripture: scriptureSchema,
-  screens: z.array(screenSchema).min(1),
+  screens: challengeScreensSchema,
   companionLinks: z.array(companionLinkSchema).nullish(),
-  editorialEligibility: z.object({
-    adaptationReviewed: z.literal(true),
-    reviewedAt: explicitInstant,
-  }),
 }).superRefine((document, ctx) => {
   if (!document.releaseAt && !document.calendarSlot) {
     ctx.addIssue({
@@ -301,41 +330,11 @@ const challengeDocumentSchema = z.object({
     })
   }
 
-  rejectDuplicateSiblingKeys(document.screens, ['screens'], ctx)
+  if (document.seriesRef != null && document.seriesRef !== document.series?._id) {
+    ctx.addIssue({ code: 'custom', path: ['series'], message: 'Challenge series reference is unresolved.' })
+  }
   rejectDuplicateSiblingKeys(document.companionLinks, ['companionLinks'], ctx)
-
-  document.screens.forEach((screen, screenIndex) => {
-    rejectDuplicateSiblingKeys(screen.blocks, ['screens', screenIndex, 'blocks'], ctx)
-
-    screen.blocks.forEach((block, blockIndex) => {
-      const blockPath = ['screens', screenIndex, 'blocks', blockIndex]
-      switch (block._type) {
-        case 'visualCardsBlock':
-          rejectDuplicateSiblingKeys(block.cards, [...blockPath, 'cards'], ctx)
-          break
-        case 'connectedSequenceBlock':
-          rejectDuplicateSiblingKeys(block.steps, [...blockPath, 'steps'], ctx)
-          if (block.cycle && !block.returnCaption?.trim()) {
-            ctx.addIssue({
-              code: 'custom',
-              path: [...blockPath, 'returnCaption'],
-              message: 'A cyclic sequence requires a return caption.',
-            })
-          }
-          break
-        case 'reflectionBlock':
-          rejectDuplicateSiblingKeys(block.choices, [...blockPath, 'choices'], ctx)
-          break
-        case 'optionalStudyBlock':
-          rejectDuplicateSiblingKeys(block.scriptures, [...blockPath, 'scriptures'], ctx)
-          break
-      }
-    })
-  })
 })
-
-type RawBlock = z.infer<typeof blockSchema>
-type RawScripture = z.infer<typeof scriptureSchema>
 
 export type ChallengeMappingIssue = {
   path: string
@@ -392,7 +391,6 @@ function mapBlock(block: RawBlock): CmsBlock {
         id,
         type: 'contrast',
         requiredForCompletion: true,
-        reviewStatus: block.reviewStatus,
         left: { title: block.left.title, body: block.left.body as CmsPortableText },
         right: { title: block.right.title, body: block.right.body as CmsPortableText },
         footer: block.footer ?? undefined,
@@ -402,7 +400,6 @@ function mapBlock(block: RawBlock): CmsBlock {
         id,
         type: 'visualCards',
         requiredForCompletion: true,
-        reviewStatus: block.reviewStatus,
         cards: block.cards.map(card => ({ id: card._key, title: card.title, body: card.body ?? undefined })),
       }
     case 'connectedSequenceBlock':
@@ -410,7 +407,6 @@ function mapBlock(block: RawBlock): CmsBlock {
         id,
         type: 'connectedSequence',
         requiredForCompletion: true,
-        reviewStatus: block.reviewStatus,
         steps: block.steps.map(step => ({ id: step._key, title: step.title, body: step.body })),
         cycle: block.cycle ?? false,
         returnCaption: block.returnCaption ?? undefined,
@@ -421,7 +417,6 @@ function mapBlock(block: RawBlock): CmsBlock {
         id,
         type: 'reflectionChoice',
         requiredForCompletion: false,
-        reviewStatus: block.reviewStatus,
         question: block.question,
         choices: (block.choices ?? []).map(choice => ({ id: choice._key, label: choice.label, prompt: choice.prompt })),
         closing: block.closing ?? undefined,
@@ -431,7 +426,6 @@ function mapBlock(block: RawBlock): CmsBlock {
         id,
         type: 'optionalExploration',
         requiredForCompletion: false,
-        reviewStatus: block.reviewStatus,
         title: block.title,
         body: block.body as CmsPortableText,
         scriptures: (block.scriptures ?? []).map(scripture => mapScripture(scripture, scripture._key)),
@@ -504,10 +498,6 @@ export function mapPublishedChallenge(document: unknown): ChallengeMappingResult
         availability: link.availability ?? undefined,
         requiredForCompletion: false,
       })),
-      editorial: {
-        adaptationReviewed: true,
-        reviewedAt: value.editorialEligibility.reviewedAt,
-      },
     },
   }
 }

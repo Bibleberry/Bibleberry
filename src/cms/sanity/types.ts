@@ -136,7 +136,8 @@ export type CmsChallenge = {
   primaryScripture: CmsScripture
   screens: CmsScreen[]
   companionLinks: CmsCompanionLink[]
-  editorial: {
+  /** Historical metadata attached by older callers. */
+  editorial?: {
     adaptationReviewed: true
     reviewedAt: string
   }

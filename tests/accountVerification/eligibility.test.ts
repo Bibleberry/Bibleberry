@@ -127,12 +127,12 @@ test('pre-release: slots not yet released at the UTC-12 universal floor never co
   assert.deepEqual(before, { decision: 'defer', reason: 'monthNotYetReleased' })
 })
 
-test('draft, unreviewed, withdrawn, unlicensed, mis-categorised, wrong-month, wrong-project Cards defer without admitting', () => {
+test('draft, held, withdrawn, unlicensed, mis-categorised, wrong-month, wrong-project Cards defer without admitting', () => {
   const basis = { awardId: `card:monthly:${YM}:shepherd-theme`, completedChallengeIds: [canonical(YM, 1), canonical(YM, 3)] }
   const variants: Record<string, Record<string, unknown> | null> = {
     draft: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { _id: `drafts.card-${YM}-shepherd-theme` }),
     unapproved: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { editorialStatus: 'inReview' }),
-    unreviewed: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { editorialReview: null }),
+    held: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { publicationStatus: 'held' }),
     withdrawn: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { withdrawn: true }),
     unlicensedArt: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { rightsAndAttribution: { attribution: 'x', rightsStatus: 'x', usageRightsConfirmed: false } }),
     unlicensedCitation: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { scriptureCitation: { book: 'John', reference: 'John 1:1', translation: 'ESV', usageRightsConfirmed: false } }),
@@ -176,7 +176,7 @@ test('invalid / missing / unpublishable month data defers safely', () => {
   for (const overrides of [
     { editorialStatus: 'draft' },
     { withdrawn: true },
-    { editorialReview: null },
+    { publicationStatus: 'held' },
     { _id: `drafts.month-${YM}` },
     { yearMonth: '2026-08' },
     { slots: [] },
@@ -226,4 +226,26 @@ test('internal evaluator never exposes qualifying IDs for unearned awards', () =
   for (const e of r.document.entries) {
     if (!e.isEarned) assert.deepEqual(e.basisBaseIds, [], e.awardId)
   }
+})
+
+test('malformed Welcome content prevents trusted award admission without editorial metadata', () => {
+  const month = makeTrustedMonth(YM)
+  const claim = {
+    awardId: 'card:monthly:' + YM + ':shepherd-theme',
+    completedChallengeIds: [canonical(YM, 1), canonical(YM, 3)],
+  }
+  const publication = { ...month, publicationStatus: 'scheduled', editorialStatus: undefined, editorialReview: undefined }
+  assert.equal(decide({ ...claim, month: found(publication) }).decision, 'admit')
+  const rejected = decide({ ...claim, month: found({
+    ...publication,
+    introduction: {
+      ...publication.introduction,
+      welcomeScreen: {
+        ...publication.introduction.welcomeScreen,
+        blocks: [{ _key: 'malformed', _type: 'statementBlock', label: 'INVALID_WELCOME_SENTINEL' }],
+      },
+    },
+  }) })
+  assert.equal(rejected.decision, 'defer')
+  assert.doesNotMatch(JSON.stringify(rejected), /INVALID_WELCOME_SENTINEL|trusted-2026-09/)
 })

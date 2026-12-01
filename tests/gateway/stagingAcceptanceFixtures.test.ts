@@ -208,13 +208,12 @@ test('evaluates exact release boundary deterministically offline for Fixture B',
 // 3. Full Gateway Response Verification for Cases A Through F
 // ---------------------------------------------------------------------------
 
-test('gateway correctly serves catalog and details for synthetic fixtures A through F', async () => {
+test('gateway applies technical eligibility to the original synthetic fixtures', async () => {
   // Reference evaluation instant: 2026-11-08T12:00:00.000Z
   const evaluationTime = new Date('2026-11-08T12:00:00.000Z')
 
   // Build simulated Sanity responses
-  const catalogItemA = toDereferencedCatalogItem(FIXTURE_A_DOCUMENT)
-  const detailDocA = toDereferencedDetailDoc(FIXTURE_A_DOCUMENT)
+  const publishedFixtures = [FIXTURE_A_DOCUMENT, FIXTURE_B_DOCUMENT, FIXTURE_C_DOCUMENT, FIXTURE_F_DOCUMENT]
 
   const mockFetch: GatewayFetch = async (url) => {
     const urlObj = url instanceof URL ? url : new URL(String(url))
@@ -224,17 +223,11 @@ test('gateway correctly serves catalog and details for synthetic fixtures A thro
 
     // Catalog query
     if (query.includes('*[_type == "challenge"') && !query.includes('slug.current == $slug')) {
-      // Only Fixture A satisfies all GROQ predicates at 2026-11-08T12:00:00Z
-      return new Response(JSON.stringify({ result: [catalogItemA] }), { status: 200 })
+      return Response.json({ result: publishedFixtures.map(toDereferencedCatalogItem) })
     }
 
-    // Single challenge query
-    if (reqSlug === FIXTURE_A_SLUG) {
-      return new Response(JSON.stringify({ result: detailDocA }), { status: 200 })
-    }
-
-    // Negative cases (B, C, D, F, Nonexistent) return null from GROQ
-    return new Response(JSON.stringify({ result: null }), { status: 200 })
+    const fixture = publishedFixtures.find(doc => doc.slug.current === reqSlug)
+    return Response.json({ result: fixture ? toDereferencedDetailDoc(fixture) : null })
   }
 
   const options = {
@@ -256,19 +249,19 @@ test('gateway correctly serves catalog and details for synthetic fixtures A thro
     challenges: Array<{ slug: string; _id: string; [key: string]: unknown }>
   }
   assert.equal(catalogJson.ok, true)
-  assert.equal(catalogJson.challenges.length, 1)
+  assert.equal(catalogJson.challenges.length, 3)
   assert.equal(catalogJson.challenges[0].slug, FIXTURE_A_SLUG)
 
   // Verify catalog allowlist: internal fields stripped
   assert.equal(catalogJson.challenges[0].unapprovedBlockCount, undefined)
   assert.equal(catalogJson.challenges[0].reviewNotes, undefined)
 
-  // Verify exclusion of B, C, D, F from catalog
+  // Originally review-only C and F retain their source data and qualify under the new predicate.
   const catalogSlugs = catalogJson.challenges.map(c => c.slug)
   assert.equal(catalogSlugs.includes(FIXTURE_B_SLUG), false)
-  assert.equal(catalogSlugs.includes(FIXTURE_C_SLUG), false)
+  assert.equal(catalogSlugs.includes(FIXTURE_C_SLUG), true)
   assert.equal(catalogSlugs.includes(FIXTURE_D_SLUG), false)
-  assert.equal(catalogSlugs.includes(FIXTURE_F_SLUG), false)
+  assert.equal(catalogSlugs.includes(FIXTURE_F_SLUG), true)
 
   // 2. Verify Detail for Case A (200 OK)
   const detailResA = await handleGatewayRequest(
@@ -282,25 +275,19 @@ test('gateway correctly serves catalog and details for synthetic fixtures A thro
     ok: boolean
     challenge: {
       slug: string
-      editorialEligibility: { adaptationReviewed: boolean; [key: string]: unknown }
       [key: string]: unknown
     }
   }
   assert.equal(detailJsonA.ok, true)
   assert.equal(detailJsonA.challenge.slug, FIXTURE_A_SLUG)
-  assert.equal(detailJsonA.challenge.editorialEligibility.adaptationReviewed, true)
 
   // CRITICAL SECURITY INVARIANT: internal reviewNotes must NEVER leak to reader
   assert.equal(detailJsonA.challenge.reviewNotes, undefined)
-  assert.equal(detailJsonA.challenge.editorialEligibility.reviewNotes, undefined)
-  assert.equal(detailJsonA.challenge.editorialEligibility.reviewedBy, undefined)
 
-  // 3. Verify Details for Cases B, C, D, F, and Nonexistent (All return identical neutral 404)
+  // Future, draft, and nonexistent detail responses are indistinguishable.
   const negativeCases = [
     { slug: FIXTURE_B_SLUG, label: 'Case B (Future)' },
-    { slug: FIXTURE_C_SLUG, label: 'Case C (Unreviewed)' },
     { slug: FIXTURE_D_SLUG, label: 'Case D (Draft)' },
-    { slug: FIXTURE_F_SLUG, label: 'Case F (Unapproved block)' },
     { slug: NONEXISTENT_SLUG, label: 'Case E (Nonexistent slug)' },
   ]
 

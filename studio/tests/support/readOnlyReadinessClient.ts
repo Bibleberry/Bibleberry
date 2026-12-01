@@ -13,14 +13,6 @@ import {
   SANITY_IMAGE_ASSET_REF_PATTERN,
 } from '../../schemaTypes/monthlyHelpers'
 
-export const REVIEWED_BLOCK_TYPES = new Set([
-  'comparisonBlock',
-  'visualCardsBlock',
-  'connectedSequenceBlock',
-  'reflectionBlock',
-  'optionalStudyBlock',
-])
-
 const ALLOWED_CHALLENGE_BLOCK_SET = new Set<string>(ALLOWED_CHALLENGE_BLOCK_TYPES)
 const ALLOWED_INTRO_BLOCK_SET = new Set<string>(ALLOWED_INTRO_BLOCK_TYPES)
 
@@ -106,16 +98,9 @@ export function projectMonthToMetadata(doc: Record<string, unknown>) {
       ((doc.coverImage as {alt: string}).alt).length > 0,
     defaultSeriesRef: (doc.defaultSeries as {_ref?: string} | undefined)?._ref,
     previewNewsRef: (doc.previewNews as {_ref?: string} | undefined)?._ref,
+    publicationStatus: doc.publicationStatus as string | undefined,
     editorialStatus: doc.editorialStatus as string | undefined,
     withdrawn: doc.withdrawn as boolean | undefined,
-    editorialReview: doc.editorialReview
-      ? {
-          reviewedBy: (doc.editorialReview as {reviewedBy?: string}).reviewedBy,
-          reviewerRole: (doc.editorialReview as {reviewerRole?: string}).reviewerRole,
-          reviewedAt: (doc.editorialReview as {reviewedAt?: string}).reviewedAt,
-          hasReviewNotes: Boolean((doc.editorialReview as {reviewNotes?: string}).reviewNotes),
-        }
-      : undefined,
     introduction: {
       previewScreenCount: previewScreens.length,
       previewScreensMissingBlocksCount: previewScreens.filter(
@@ -190,7 +175,6 @@ export function projectMonthToMetadata(doc: Record<string, unknown>) {
 
 export function projectChallengeToMetadata(doc: Record<string, unknown>) {
   const ps = (doc.primaryScripture ?? {}) as Record<string, unknown>
-  const review = (doc.editorialReview ?? {}) as Record<string, unknown>
   const screens = Array.isArray(doc.screens) ? doc.screens : []
   const screensMissingKeyCount = screens.filter(
     (s: {_key?: unknown} | null | undefined) => typeof s?._key !== 'string' || s._key.length === 0,
@@ -201,14 +185,6 @@ export function projectChallengeToMetadata(doc: Record<string, unknown>) {
   const invalidBlockCount = screens.reduce(
     (count: number, screen: {blocks?: unknown[]}) =>
       count + (Array.isArray(screen?.blocks) ? screen.blocks.filter(isInvalidChallengeBlock).length : 0),
-    0,
-  )
-  const unapprovedBlockCount = screens.reduce(
-    (count: number, screen: {blocks?: Array<{_type?: string; reviewStatus?: string}>}) =>
-      count +
-      (screen?.blocks ?? []).filter(
-        b => REVIEWED_BLOCK_TYPES.has(String(b._type ?? '')) && b.reviewStatus !== 'approved',
-      ).length,
     0,
   )
   return {
@@ -230,10 +206,6 @@ export function projectChallengeToMetadata(doc: Record<string, unknown>) {
     screensMissingKeyCount,
     screensMissingBlocksCount,
     invalidBlockCount,
-    adaptationReviewed: review.adaptationReviewed as boolean | undefined,
-    reviewedBy: review.reviewedBy as string | undefined,
-    reviewedAt: review.reviewedAt as string | undefined,
-    unapprovedBlockCount,
   }
 }
 
@@ -247,7 +219,6 @@ export function projectCardToMetadata(
 ) {
   const citation = (doc.scriptureCitation ?? {}) as Record<string, unknown>
   const rights = (doc.rightsAndAttribution ?? {}) as Record<string, unknown>
-  const review = (doc.editorialReview ?? {}) as Record<string, unknown>
   const alt = typeof doc.illustrationAlt === 'string' ? doc.illustrationAlt : ''
   const trans = typeof doc.accessibleTranscription === 'string' ? doc.accessibleTranscription : ''
   const artworkRef = (doc.artwork as {asset?: {_ref?: string}} | undefined)?.asset?._ref
@@ -294,6 +265,7 @@ export function projectCardToMetadata(
     slug: (doc.slug as {current?: string} | undefined)?.current,
     cardCategory: doc.cardCategory as string | undefined,
     plannedYearMonth: doc.plannedYearMonth as string | undefined,
+    publicationStatus: doc.publicationStatus as string | undefined,
     editorialStatus: doc.editorialStatus as string | undefined,
     withdrawn: doc.withdrawn as boolean | undefined,
     hasArtwork,
@@ -310,14 +282,10 @@ export function projectCardToMetadata(
     scriptureReference: citation.reference as string | undefined,
     translation: citation.translation as string | undefined,
     scriptureRightsConfirmed: citation.usageRightsConfirmed as boolean | undefined,
-    reviewedBy: review.reviewedBy as string | undefined,
-    reviewerRole: review.reviewerRole as string | undefined,
-    reviewedAt: review.reviewedAt as string | undefined,
   }
 }
 
 export function projectNewsToMetadata(doc: Record<string, unknown>) {
-  const review = (doc.editorialReview ?? {}) as Record<string, unknown>
   const cover = (doc.coverImage ?? {}) as {asset?: {_ref?: string}; alt?: string}
   return {
     _id: String(doc._id),
@@ -333,9 +301,6 @@ export function projectNewsToMetadata(doc: Record<string, unknown>) {
     hasBody: Array.isArray(doc.body) && doc.body.length > 0,
     hasCoverImage: Boolean(cover.asset?._ref),
     hasCoverImageAlt: typeof cover.alt === 'string' && cover.alt.length > 0,
-    reviewedBy: review.reviewedBy as string | undefined,
-    reviewerRole: review.reviewerRole as string | undefined,
-    reviewedAt: review.reviewedAt as string | undefined,
   }
 }
 
@@ -411,7 +376,7 @@ export function createReadOnlyTestClient({
         if (query.includes('_type == "challenge"')) {
           const ids = Array.isArray(params?.ids) ? (params.ids as string[]) : []
           const matched = filterByPerspective(challenges).filter(c => ids.includes(String(c._id)))
-          if (query.includes('adaptationReviewed')) {
+          if (query.includes('"invalidBlockCount"')) {
             return matched.map(projectChallengeToMetadata)
           }
           return matched

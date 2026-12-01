@@ -235,11 +235,11 @@ test('month 404 paths record stage and reason on preview, detail and progress ro
       expected: { route: 'monthDetail', stage: 'projection', reason: 'unlicensedScripture', level: 'warn' },
     },
     {
-      label: 'detail with unreviewed Challenge',
+      label: 'detail with malformed Challenge screens',
       path: '/api/months/2098-04',
       now: '2098-04-20T12:00:00Z',
-      result: variants.unreviewedChallengeGateway,
-      expected: { route: 'monthDetail', stage: 'projection', reason: 'unreviewed', level: 'warn' },
+      result: variants.invalidScreensChallengeGateway,
+      expected: { route: 'monthDetail', stage: 'projection', reason: 'invalidScreens', level: 'warn' },
     },
     {
       label: 'detail with draft Challenge reference',
@@ -450,13 +450,13 @@ test('single Challenge 404s record whether Sanity returned nothing or projection
   const rejectedRes = await request('/api/challenges/some-slug', {
     getNow: ACTIVE_APRIL,
     logger: rejected.logger,
-    fetchImpl: respondWith(() => jsonResult({ _id: 'x', title: 'SECRET_CHALLENGE_TITLE', editorialEligibility: { adaptationReviewed: false } })),
+    fetchImpl: respondWith(() => jsonResult({ _id: 'x', title: 'SECRET_CHALLENGE_TITLE', releaseAt: undefined })),
   })
   assert.equal(rejectedRes.status, 404)
   assert.equal(rejectedRes.body, missingRes.body, 'reader cannot distinguish the two')
   assert.equal(rejected.events.length, 1)
   assert.equal((rejected.events[0] as { stage?: string }).stage, 'projection')
-  assert.equal((rejected.events[0] as { reason?: string }).reason, 'unreviewed')
+  assert.equal((rejected.events[0] as { reason?: string }).reason, 'invalidTimestamp')
   assert.equal(rejected.events[0].level, 'warn')
   assertNoLeakage([...missing.events, ...rejected.events])
 })

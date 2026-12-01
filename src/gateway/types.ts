@@ -107,10 +107,6 @@ export interface GatewayCatalogSummary {
   readonly calendarSlot?: GatewayCalendarSlot
   readonly summary?: string
   readonly primaryScripture: unknown
-  readonly editorialEligibility: {
-    readonly adaptationReviewed: true
-    readonly reviewedAt: string
-  }
 }
 
 export interface GatewayCatalogResponse {

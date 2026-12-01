@@ -133,7 +133,7 @@ function createMonthValidationClient({
               _id,
               withdrawn: false,
               adaptationReviewed: true,
-              unapprovedBlockCount: 0,
+              screens: [{_key: 'encounter', _type: 'challengeScreen', blocks: [{_key: 'teaching', _type: 'statementBlock', text: 'Synthetic teaching screen.'}]}],
             }))
         }
         if (query.includes('_type == "scriptureCard"')) {
@@ -474,7 +474,7 @@ test('scriptureCard enforces artwork and distinct accessibility pairing (image a
   assert.ok(markerPaths(resDupText).includes('accessibleTranscription'))
 })
 
-test('scriptureCard enforces Scripture/artwork rights confirmation and truthful review gate', async () => {
+test('scriptureCard enforces Scripture/artwork rights confirmation and accepts a released Card without approval metadata', async () => {
   const unconfirmedArtworkRights = makeValidCard('2027-03-vineyard-imagery', {
     rightsAndAttribution: {
       attribution: 'Synthetic QA Fixture',
@@ -506,35 +506,17 @@ test('scriptureCard enforces Scripture/artwork rights confirmation and truthful 
   })
   assert.ok(markerPaths(resScriptureRights).includes('scriptureCitation.usageRightsConfirmed'))
 
-  const approvedWithoutReview = makeValidCard('2027-03-vineyard-imagery', {
-    editorialStatus: 'approved',
+  const releasedWithoutReview = makeValidCard('2027-03-vineyard-imagery', {
+    publicationStatus: 'released',
     editorialReview: undefined,
   })
   const resNoReview = await validateDocument({
-    document: approvedWithoutReview,
+    document: releasedWithoutReview,
     schema,
     client: noNetworkClient,
     getDocumentExists: async () => true,
   })
-  const reviewPaths = markerPaths(resNoReview)
-  assert.ok(reviewPaths.includes('editorialReview.reviewedBy'))
-  assert.ok(reviewPaths.includes('editorialReview.reviewerRole'))
-  assert.ok(reviewPaths.includes('editorialReview.reviewedAt'))
-
-  const badReviewerRole = makeValidCard('2027-03-vineyard-imagery', {
-    editorialStatus: 'inReview',
-    editorialReview: {
-      _type: 'monthlyEditorialReview',
-      reviewerRole: 'auto_approved',
-    },
-  })
-  const resBadRole = await validateDocument({
-    document: badReviewerRole,
-    schema,
-    client: noNetworkClient,
-    getDocumentExists: async () => true,
-  })
-  assert.ok(markerPaths(resBadRole).includes('editorialReview.reviewerRole'))
+  assert.deepEqual(resNoReview.markers, [])
 })
 
 // =========================================================================
@@ -787,7 +769,7 @@ test('Studio Structure provides deterministic card-<slug> creation/inspection an
   const templateValue = cardTemplate.value({slug: '2027-03-vineyard-imagery'})
   assert.equal(templateValue._type, 'scriptureCard')
   assert.equal(templateValue.slug.current, '2027-03-vineyard-imagery')
-  assert.equal(templateValue.editorialStatus, 'draft')
+  assert.equal(templateValue.publicationStatus, 'held')
 
   const testTemplates = initialValueTemplates
   const mockSource = {

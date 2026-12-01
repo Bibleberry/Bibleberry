@@ -309,7 +309,7 @@ export function runOfflineGatewayContractValidation(): OfflineGatewayValidationS
     ['duplicateIntraMonthSlot', variants.duplicateIntraMonthSlotGateway, 'duplicateSlotAssignment'],
     ['foreignMonthSlotRef', variants.foreignMonthSlotRefGateway, 'duplicateSlotAssignment'],
     ['draftChallengeRef', variants.draftChallengeRefGateway, 'draftDocument'],
-    ['unreviewedChallenge', variants.unreviewedChallengeGateway, 'unreviewed'],
+    ['invalidScreensChallenge', variants.invalidScreensChallengeGateway, 'invalidScreens'],
     ['unlicensedScriptureChallenge', variants.unlicensedScriptureChallengeGateway, 'unlicensedScripture'],
     ['invalidSlotDate', variants.invalidSlotDateGateway, 'invalidCalendarAssignment'],
   ]

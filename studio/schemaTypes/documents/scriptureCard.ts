@@ -1,8 +1,7 @@
+import {isReleasedCard} from '../../../src/gateway/publicationIntent'
 import {defineArrayMember, defineField, defineType} from 'sanity'
 import {
   ALLOWED_CARD_CATEGORIES,
-  ALLOWED_CARD_EDITORIAL_STATUSES,
-  ALLOWED_REVIEWER_ROLES,
   ASSET_REVISION_PATTERN,
   CARD_ID_PATTERN,
   deterministicCardIdFromSlug,
@@ -35,12 +34,6 @@ type ScriptureCardValue = {
   }
   cardCategory?: unknown
   plannedYearMonth?: unknown
-  editorialStatus?: unknown
-  editorialReview?: {
-    reviewedBy?: unknown
-    reviewerRole?: unknown
-    reviewedAt?: unknown
-  }
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -75,7 +68,7 @@ export const scriptureCard = defineType({
     {name: 'accessibility', title: 'Accessibility & text'},
     {name: 'metadata', title: 'Scripture, themes & rights'},
     {name: 'placement', title: 'Collection placement'},
-    {name: 'review', title: 'Editorial review & status'},
+    {name: 'publishing', title: 'Publication'},
   ],
   fields: [
     defineField({
@@ -359,43 +352,44 @@ export const scriptureCard = defineType({
         'Optional policy flag indicating whether readers who have earned this Card may share/export the original graphic (with app-applied attribution).',
     }),
     defineField({
-      name: 'editorialStatus',
-      title: 'Editorial status',
+      name: 'publicationStatus',
+      title: 'Release intent',
       type: 'string',
-      group: 'review',
+      group: 'publishing',
       options: {
         list: [
-          {title: 'Draft', value: 'draft'},
-          {title: 'In review', value: 'inReview'},
-          {title: 'Approved (ready to link)', value: 'approved'},
+          {title: 'Hold for release', value: 'held'},
+          {title: 'Release to qualifying readers', value: 'released'},
         ],
         layout: 'radio',
       },
-      initialValue: 'draft',
-      validation: Rule =>
-        Rule.required().custom(value =>
-          typeof value === 'string' &&
-          (ALLOWED_CARD_EDITORIAL_STATUSES as readonly string[]).includes(value)
-            ? true
-            : 'Editorial status must be draft, inReview, or approved.',
-        ),
+      initialValue: 'held',
+      validation: Rule => Rule.custom(value =>
+        value == null || value === 'held' || value === 'released'
+          ? true
+          : 'Choose a valid release intent.',
+      ),
+    }),
+    defineField({
+      name: 'editorialStatus',
+      type: 'string',
+      hidden: true,
+      readOnly: true,
     }),
     defineField({
       name: 'withdrawn',
       title: 'Withdrawn',
       type: 'boolean',
-      group: 'review',
+      group: 'publishing',
       initialValue: false,
       description:
         'Emergency suppression flag. Prevents new monthly linking/delivery without deleting previously earned reader records.',
     }),
     defineField({
       name: 'editorialReview',
-      title: 'Editorial review',
       type: 'monthlyEditorialReview',
-      group: 'review',
-      description:
-        'Truthful review attribution. Technical synthetic fixtures must use technical_synthetic rather than claiming Alexis theological approval.',
+      hidden: true,
+      readOnly: true,
     }),
   ],
   validation: Rule =>
@@ -467,48 +461,6 @@ export const scriptureCard = defineType({
         })
       }
 
-      // 4. Truthful editorial review gate
-      const role = doc.editorialReview?.reviewerRole
-      if (
-        role !== undefined &&
-        role !== null &&
-        (typeof role !== 'string' ||
-          !(ALLOWED_REVIEWER_ROLES as readonly string[]).includes(role))
-      ) {
-        issues.push({
-          message: 'Reviewer role must be theological_editorial or technical_synthetic.',
-          path: ['editorialReview', 'reviewerRole'],
-        })
-      }
-
-      if (doc.editorialStatus === 'approved') {
-        if (!isNonEmptyString(doc.editorialReview?.reviewedBy)) {
-          issues.push({
-            message: 'Record reviewedBy on editorial review before marking this Card approved.',
-            path: ['editorialReview', 'reviewedBy'],
-          })
-        }
-        if (
-          typeof role !== 'string' ||
-          !(ALLOWED_REVIEWER_ROLES as readonly string[]).includes(role)
-        ) {
-          issues.push({
-            message:
-              'Select a valid reviewerRole (theological_editorial or technical_synthetic) before marking this Card approved.',
-            path: ['editorialReview', 'reviewerRole'],
-          })
-        }
-        if (
-          typeof doc.editorialReview?.reviewedAt !== 'string' ||
-          !Number.isFinite(Date.parse(doc.editorialReview.reviewedAt))
-        ) {
-          issues.push({
-            message: 'Record a valid reviewedAt timestamp before marking this Card approved.',
-            path: ['editorialReview', 'reviewedAt'],
-          })
-        }
-      }
-
       return issues.length > 0 ? issues : true
     }),
   orderings: [
@@ -532,11 +484,12 @@ export const scriptureCard = defineType({
       internalTitle: 'internalTitle',
       cardCategory: 'cardCategory',
       plannedYearMonth: 'plannedYearMonth',
+      publicationStatus: 'publicationStatus',
       editorialStatus: 'editorialStatus',
       withdrawn: 'withdrawn',
       media: 'artwork',
     },
-    prepare({title, internalTitle, cardCategory, plannedYearMonth, editorialStatus, withdrawn, media}) {
+    prepare({title, internalTitle, cardCategory, plannedYearMonth, publicationStatus, editorialStatus, withdrawn, media}) {
       const displayTitle =
         (typeof title === 'string' && title.trim()) ||
         (typeof internalTitle === 'string' && internalTitle.trim()) ||
@@ -544,7 +497,7 @@ export const scriptureCard = defineType({
       const subtitleParts = [
         typeof cardCategory === 'string' && cardCategory ? cardCategory : 'uncategorized',
         typeof plannedYearMonth === 'string' && plannedYearMonth ? plannedYearMonth : null,
-        typeof editorialStatus === 'string' && editorialStatus ? editorialStatus : 'draft',
+        isReleasedCard({publicationStatus, editorialStatus}) ? 'Released for earning' : 'Held',
         withdrawn ? 'WITHDRAWN' : null,
       ].filter(Boolean)
       return {

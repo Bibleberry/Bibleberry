@@ -423,15 +423,13 @@ test('createNewsGatewayProvider end-to-end integration with handleGatewayRequest
           _key: 'b1',
           _type: 'block',
           style: 'normal',
-          children: [{ _key: 's1', _type: 'span', text: 'Body text.' }],
+          markDefs: [],
+          children: [{ _key: 's1', _type: 'span', text: 'Body text.', marks: [] }],
         },
       ],
       publishOnDate: '2026-11-10',
       withdrawn: false,
       editorialReview: {
-        reviewedBy: 'Aaron Waid',
-        reviewerRole: 'technical_synthetic',
-        reviewedAt: '2026-11-09T12:00:00Z',
         reviewNotes: 'LEAK_CHECK_SECRET_NOTE',
       },
       sourceSnapshot: {

@@ -1,5 +1,4 @@
 import {defineArrayMember, defineField, defineType} from 'sanity'
-import {reviewStatusField} from '../fields'
 
 export const visualCardsBlock = defineType({
   name: 'visualCardsBlock',
@@ -13,14 +12,14 @@ export const visualCardsBlock = defineType({
       of: [defineArrayMember({type: 'visualCard'})],
       validation: Rule => Rule.required().min(1),
     }),
-    reviewStatusField(),
+    defineField({name: 'reviewStatus', type: 'string', hidden: true, readOnly: true}),
   ],
   preview: {
-    select: {cards: 'cards', reviewStatus: 'reviewStatus'},
-    prepare({cards, reviewStatus}) {
+    select: {cards: 'cards'},
+    prepare({cards}) {
       return {
         title: cards?.map((card: {title?: string}) => card.title).filter(Boolean).join(' · ') || 'Visual cards',
-        subtitle: `${cards?.length || 0} cards · ${reviewStatus === 'approved' ? 'Approved' : 'Review required'}`,
+        subtitle: `${cards?.length || 0} cards`,
       }
     },
   },

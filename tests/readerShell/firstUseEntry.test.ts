@@ -345,12 +345,12 @@ test('createR06ExternalIngressBridge enforces gateway capability checks, strips 
           challenge: makeGatewayChallenge(slug),
         }
       }
-      if (slug === 'unreviewed-teaching') {
+      if (slug === 'malformed-teaching') {
         return {
           status: 'ready',
           source: 'gateway',
           challenge: makeGatewayChallenge(slug, {
-            editorial: { adaptationReviewed: false },
+            screens: [],
           }),
         }
       }
@@ -413,7 +413,7 @@ test('createR06ExternalIngressBridge enforces gateway capability checks, strips 
   // Unreviewed and non-gateway responses fail closed
   nowMs += 5_000
   for (const deniedUrl of [
-    'https://reader.example.test/challenge/unreviewed-teaching',
+    'https://reader.example.test/challenge/malformed-teaching',
     'https://reader.example.test/challenge/catalog-only-teaching',
     'https://reader.example.test/challenge/embargoed-teaching',
     'https://evil.example.test/challenge/released-teaching',
@@ -434,9 +434,9 @@ test('createR06ExternalIngressBridge enforces gateway capability checks, strips 
   assert.equal(warmOutcomes[0]?.status, 'navigated')
 
   const verifiedCheck = createVerifiedChallengeIngressProvider(provider)
-  const unreviewed = await verifiedCheck.challengeProvider.loadChallenge('unreviewed-teaching')
+  const unreviewed = await verifiedCheck.challengeProvider.loadChallenge('malformed-teaching')
   assert.equal(unreviewed.status, 'validationError')
-  assert.equal(verifiedCheck.takeVerifiedProvider('unreviewed-teaching'), undefined)
+  assert.equal(verifiedCheck.takeVerifiedProvider('malformed-teaching'), undefined)
 
   bridge.stop()
 })

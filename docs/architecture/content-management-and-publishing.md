@@ -13,12 +13,12 @@
 
 ## 1. Executive decision
 
-Bibleberry is a continuously publishing, free, mobile-first biblical formation ministry built around Alexis's substantive teaching. Editorial operations should be organized so that Aaron and Alexis can finish a future month, approve it, schedule it, and shift attention to later months. Daily publishing must not require them to return to Sanity.
+Bibleberry is a continuously publishing, free, mobile-first biblical formation ministry built around Alexis's substantive teaching. Editorial operations should be organized so that Aaron and Alexis can finish a future month, authorize and schedule it, and shift attention to later months. Daily publishing must not require them to return to Sanity.
 
 The architecture has five distinct responsibilities:
 
 1. **BerryMark:** The preferred, incrementally extensible preparation system for Alexis's authored material, including structure and descriptive metadata when supported. Its completeness is **not** a launch prerequisite.
-2. **Sanity:** The authoritative editorial CMS after successful import; manages content, metadata, revisions, review, approval, monthly planning, and editorial scheduling.
+2. **Sanity:** The authoritative editorial CMS after successful import; manages content, metadata, revisions, publication intent, and scheduling.
 3. **Bibleberry release gateway/backend:** The actual authority for reader access, preview-safe disclosure, date eligibility, withdrawal, and release-safe delivery. Sanity does not execute the daily release.
 4. **Bibleberry reader/application:** Presents authorized content and the approved Hub, Month Screen, Shelf, Library, Field Notebook, Saved Scripture, and other ministry experiences.
 5. **Bibleberry participation and notification services:** Maintain reader-specific progress, completions, card awards and dates, sync, notification preferences, and reliable scheduled delivery. Reader-specific data does **not** live in Sanity.
@@ -35,7 +35,18 @@ The architecture has five distinct responsibilities:
 - Ordinary content updates must not require app code changes; introducing new unsupported content capabilities can require coordinated engineering.
 - Teaching substance and authorial fidelity take precedence over arbitrary card, word, screen or template limits. Optional deeper study is genuinely optional.
 - No new reader-facing content-error form or theological complaint queue; direct ministry contact remains outside this feature.
-- No complex internal comment threads; Aaron and Alexis communicate directly, with Sanity tracking review and corrections as needed.
+- No complex internal comment threads; Aaron and Alexis communicate directly, with Sanity preserving source notes and revisions.
+
+### Technical publication eligibility for Olive Passage
+
+[Issue #512](https://github.com/Bibleberry/Bibleberry/issues/512) implements the bounded publication change directed in [Golden Harvest #504](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7314974473). For Challenges, monthly publications, Scripture Cards and News, the authorizing boundary is an authorized Sanity publish in the published perspective, an explicit applicable release schedule or intent, and successful technical validation. A withdrawn document, draft or version ID, missing required reference or asset, invalid structure, unconfirmed applicable rights, or unmet release boundary fails closed. A human reviewer name, timestamp, adaptation approval, or per-block approval has no role in that decision. Alexis retains authority over the original teaching and editorial decisions. Existing review records may remain stored as history.
+
+- Challenges use the published month assignment when one exists, or a valid elapsed standalone UTC release when none exists. A monthly assignment never falls back to the standalone timestamp. The private gateway validates content before returning a catalog item or detail and gives the reader only the fields that surface can disclose.
+- Monthly publications require explicit scheduled intent, the current calendar and finalized roster contract, and valid linked Challenge content. The gateway validates the Introduction and Welcome before delivery. Advance previews disclose only preview-safe material. Cards require explicit release intent, valid links, artwork and applicable rights, and remain gated by earning rules.
+- Published News requires its explicit publication date and a valid, nonempty Portable Text body. Monthly preview News also requires an eligible linked month and returns only its preview summary and destination. The separate rehearsal preparation correction is tracked in #333. News remains manually editable.
+- Existing scheduled Months and explicitly enabled Cards retain their previous release intent where new lifecycle fields are absent. New intent takes precedence. Preserve canonical identities, revisions, earned history, rights and formal rehearsal records.
+
+The regression contract covers valid newly published documents with no review metadata, valid legacy documents, and the same technical boundaries from Studio readiness through catalog, direct detail, month, preview, Library, News, earned Cards and trusted account reads. Negative cases include malformed content, missing references or assets, drafts, future release, withdrawal and unearned disclosure. This section supersedes older human-approval requirements for these four document types in this specification. The current calendar, roster, timestamp and Scripture contracts still apply.
 
 ### 2.2 Dataset policy and privacy boundary
 
@@ -63,7 +74,7 @@ flowchart TD
   A --> D[Direct Sanity authoring where appropriate]
   C --> E[Sanity editorial CMS]
   D --> E
-  E --> F[Editorial approvals and release metadata]
+  E --> F[Publication intent and release metadata]
   F --> G[Bibleberry server-side release gateway]
   G --> H[Reader app: Hub, Month, Library, Shelf]
   H <--> I[Reader participation backend]
@@ -152,38 +163,27 @@ When supported, BerryMark should propose and transmit search metadata during man
 
 ### 4.6 News, resources, Hub, and other content
 
-News remains a single general-purpose content type with categories, dates, optional art, stable URLs, default chronological archive and intentional withdrawal. Monthly preview News is a generated **editable draft**; on upstream changes, show differences and selectively refresh generated content without overwriting edits.
+News remains a single general-purpose content type with categories, dates, optional art, stable URLs, default chronological archive and intentional withdrawal. Editors independently author, edit and schedule monthly preview News.
 
 The Hub combines automatic current teaching with editor-managed features, priorities, date windows and fallbacks. Resource library sections have editable names, descriptions and manual ordering. Editors can manage downloadable/external links with supported in-app presentation and broken-link checks. Short-lived notices are distinct from durable News. General ministry/About/FAQ pages belong in Sanity, while application controls and UI strings remain in code.
 
-## 5. Editorial lifecycle and operating procedure
+## 5. Publication lifecycle and operating procedure
 
 ### 5.1 Logical lifecycle
 
-`Draft → In Review → Approved → Sanity Published → Reader Eligible/Released`
+Sanity drafts can be edited and technically validated. An authorized editor publishes a revision with the applicable release intent. The gateway admits it after checking the published perspective, time boundary, technical validity and withdrawal status. An authorized editor can withdraw an item while preserving its identity and prior reader history.
 
-These are distinct logical states even if not all are separate stored enum values. Sanity publication is **not** equivalent to reader release. A future-dated Challenge may be Sanity-published and remain embargoed until that reader's authorized local calendar date. Reader eligibility is computed by Bibleberry's backend.
-
-- Aaron and Alexis receive truthful, appropriate review permissions/attribution; do not falsely attribute Aaron-approved technical test content to Alexis's theological review.
-- Content-specific critical failures block publication; nonessential advisory warnings do not.
-- Any substantive postapproval change triggers fresh review; minor proofreading can use a lighter approved path.
-- Revisions, approvals, actor and timestamps are auditable. There is no internal threaded commenting platform.
-- A withdrawn item remains in editorial history. Restoration uses the existing identity and proper review, not a replacement identity.
-- Shared media/Scripture changes show affected references. Withdrawal can proceed immediately when necessary, even if a normal dependency impact analysis cannot finish first.
+Editorial and theological decisions belong to Aaron and Alexis outside the publication checks. Sanity preserves revisions and source lineage. Publication and technical health checks operate on the applicable document, references, media, and Scripture rights.
 
 ### 5.2 Month production checklist
 
-1. Create month, autogenerated date slots, metadata and readiness report.
-2. Prepare teaching in BerryMark to the extent presently supported; import via the authorized draft pathway or use direct Sanity authoring.
-3. Preserve source manuscript, imported metadata, provenance and authorial fidelity.
-4. Complete substantive editorial review, Scripture/rights and accessibility checks; approve Challenges individually.
-5. Prepare the introduction/Welcome, finished Card graphics, discovery definitions, preview News draft, resources, features and optional notifications.
-6. Verify 100% date coverage, conflicts, release metadata, card dependencies and reader renderer compatibility.
-7. Finalize the month's Challenge roster explicitly; review complete bulk scheduling summary before confirmation.
-8. Sanity-publish the authorized content; Bibleberry's backend enforces preview and daily eligibility. Editors move on to later months.
-9. System monitoring detects exceptional delivery failures; no daily manual publication job.
-
-The Studio should support a task-based publishing calendar, readiness dashboard, reviewer assignments, optional templates, secure in-context reader preview, month review packet export and optional review reminders. These are editorial operations, not compulsory reader interactions.
+1. Create the month, dates, and publication metadata.
+2. Prepare the Challenges in structured form, preserving the original teaching and any source lineage. Use authorized Sanity authoring or a separately authorized import.
+3. Validate guided screens, Scripture and artwork rights, accessibility, and references.
+4. Prepare the introduction, Welcome screen, Cards, discovery rules and independently authored preview News.
+5. Verify the calendar coverage and date conflicts required by the current roster contract. Finalize the roster and set the release schedule.
+6. Publish the authorized revisions. The gateway enforces preview and daily eligibility without a daily manual publication job.
+7. Inspect technical readiness and delivery diagnostics for exceptions.
 
 ## 6. Runtime release contracts and confidentiality
 
@@ -191,7 +191,7 @@ The Studio should support a task-based publishing calendar, readiness dashboard,
 
 The backend/release gateway must make the authorization decision immediately before delivering protected content or by relying on a demonstrably safe, up-to-date server-side policy state. The reader application displays the authorized result. A client-side hidden button or device-clock check is never sufficient confidentiality enforcement.
 
-The gateway's current code has `/api/challenges` and `/api/challenges/:slug`, server-clock UTC `releaseAt` checks, conservative editorial validation, projection allowlists, and no-store responses. Extending it for the approved Month Screen is a **real technical change**, not a configuration toggle. Existing gateway behavior must remain safe while new contracts are introduced.
+The gateway's current code has `/api/challenges` and `/api/challenges/:slug`, server-clock UTC `releaseAt` checks, technical validation, projection allowlists, and no-store responses. Extending it for the approved Month Screen is a **real technical change**, not a configuration toggle. Existing gateway behavior must remain safe while new contracts are introduced.
 
 ### 6.2 Two disclosure classes
 
@@ -383,7 +383,7 @@ This is a dependency-based sequence, **not** a single massive change request. Ea
 
 **Deliver:** private `staging` source and Worker, least-privilege credentials, protected preview path, synthetic data, corrected import/development target, secure Challenge detail and catalog validation, actual reader view. Reuse existing gateway and BerryMark safeguards.
 
-**Acceptance:** anonymous Access denied; authorized tester sees released synthetic Challenge; embargoed/draft/unreviewed/withdrawn content never leaks; content and identity round-trip; repeated importer writes are no-ops; failed reads fail safely. No actual future Alexis teaching in publicly readable test content.
+**Acceptance:** anonymous Access denied; authorized tester sees released synthetic Challenge; embargoed/draft/invalid/withdrawn content never leaks; content and identity round-trip; repeated importer writes are no-ops; failed reads fail safely. No actual future Alexis teaching in publicly readable test content.
 
 ### Phase C: Month/Challenge editorial models and production content route
 
@@ -433,7 +433,7 @@ This is a dependency-based sequence, **not** a single massive change request. Ea
 
 ### Required negative tests
 
-Test future manuscript discovery through page source, API, Search, share metadata, media URLs, HTML caches, copied links and stale offline content; unpublished or unapproved content; unknown CB types; spoofed client time/offset; revoked content; incorrect reviewer attribution; duplicate Challenge slug/date; inconsistent month finalization; concurrent completion; repeated award submission; duplicate push delivery; unavailable database; malformed import metadata; invalid Scripture rights; and accidental production writes by test importer.
+Test future manuscript discovery through page source, API, Search, share metadata, media URLs, HTML caches, copied links and stale offline content; unpublished or technically invalid content; unknown CB types; spoofed client time/offset; revoked content; incorrect reviewer attribution; duplicate Challenge slug/date; inconsistent month finalization; concurrent completion; repeated award submission; duplicate push delivery; unavailable database; malformed import metadata; invalid Scripture rights; and accidental production writes by test importer.
 
 ## 13. Engineering decision register (open implementation work, not reopened product decisions)
 

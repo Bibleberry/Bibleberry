@@ -6,7 +6,7 @@ export const statementBlock = defineType({
   type: 'object',
   fields: [
     defineField({name: 'text', title: 'Statement', type: 'text', rows: 3, validation: Rule => Rule.required()}),
-    defineField({name: 'label', title: 'Small label', type: 'string', initialValue: 'Alexis’s teaching'}),
+    defineField({name: 'label', title: 'Small label', type: 'string'}),
   ],
   preview: {
     select: {title: 'text', subtitle: 'label'},

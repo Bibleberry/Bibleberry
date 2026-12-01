@@ -936,14 +936,14 @@ export async function runMonthlyPublicationAudit(
     )
   }
 
-  // 14. Unpublished / unreviewed / unapproved-block content exclusion
+  // 14. Unpublished / withdrawn / malformed content exclusion
   {
     const issues: string[] = []
     const activeDate = new Date('2098-03-10T15:00:00.000Z')
     const cases: Array<[string, Record<string, unknown>]> = [
       ['draft', bundle.draftChallengeDoc],
-      ['unreviewed', bundle.unreviewedChallengeDoc],
-      ['unapprovedBlock', bundle.unapprovedBlockChallengeDoc],
+      ['withdrawn', bundle.withdrawnChallengeDoc],
+      ['invalidBlock', bundle.invalidBlockChallengeDoc],
     ]
     for (const [label, doc] of cases) {
       const res = await projectors.handleGatewayRequest(
@@ -969,11 +969,11 @@ export async function runMonthlyPublicationAudit(
     findings.push(
       makeFinding(
         'unpublished-content-exclusion',
-        'Draft, unreviewed, and unapproved-block content fails closed',
+        'Draft, withdrawn, and malformed content fails closed',
         'UNPUBLISHED_CONTENT_EXCLUSION',
         issues.length === 0,
         issues.length === 0
-          ? 'Draft, unreviewed, and unapproved-block Challenges return 404 with zero leakage.'
+          ? 'Draft, withdrawn, and malformed Challenges return 404 with zero leakage.'
           : issues.join(' '),
         auditMarkers,
         extraSecrets,
