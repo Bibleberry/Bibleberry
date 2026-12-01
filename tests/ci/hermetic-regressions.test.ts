@@ -46,6 +46,10 @@ const reviewedTests = [
   'tests/r06Library/r06LibraryModel.test.ts',
   'tests/releaseAudit/monthlyPublicationAudit.test.ts',
   'tests/shelfUI/shelfModel.test.ts',
+  'tests/accountAuth/sessionLifecycleCoordinator.test.ts',
+  'tests/accountFeedback/supabaseMergeAcknowledgements.test.ts',
+  'tests/accountRecovery/projection.test.ts',
+  'tests/accountRecovery/reader.test.ts',
 ]
 
 test('reader-core runs exactly the reviewed hermetic tests without a browser', () => {
