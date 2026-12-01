@@ -12,15 +12,21 @@ export function monthlyReleaseContract(month: Publication): MonthlyReleaseContra
   if (Object.hasOwn(month, 'releaseContractVersion')) {
     return month.releaseContractVersion === 2 ? 'v2' : 'invalid'
   }
-  if (Object.hasOwn(month, 'availableAt') || Object.hasOwn(month, 'previewAvailableAt')) {
+  if (month.hasVersionedMonthlyRelease === true || Object.hasOwn(month, 'availableAt') || Object.hasOwn(month, 'previewAvailableAt')) {
     return 'invalid'
   }
   if (Array.isArray(month.slots) && month.slots.some(slot =>
-    isRecord(slot) && (slot.slotStatus === 'break' || Object.hasOwn(slot, 'availableAt')),
+    isRecord(slot) && (slot.slotStatus === 'break' || Object.hasOwn(slot, 'availableAt')
+      || (isRecord(slot.challenge) && hasChallengeReleasePolicy(slot.challenge))),
   )) {
     return 'invalid'
   }
   return 'legacy'
+}
+
+/** Managed Challenges cannot enter the legacy serving or award path. */
+export function hasChallengeReleasePolicy(challenge: object): boolean {
+  return Object.hasOwn(challenge, 'releasePolicy')
 }
 
 /** An exact UTC instant with millisecond precision at most. Reject calendar normalization. */

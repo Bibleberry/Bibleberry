@@ -409,3 +409,16 @@ test('rechecking in the modeled account lock catches observable CMS changes and 
     assert.deepEqual(await evaluate(accountId, request, guestReference, snapshot), { status: 'unresolved', reason })
   }
 })
+
+test('compatibility reader withholds managed and versioned Challenge screens', async () => {
+  const releasedAt = '2026-12-01T12:00:00Z'
+  for (const document of [
+    publishedChallenge({ releasePolicy: 'monthly' }),
+    publishedChallenge({ monthlyAssignments: [monthlyAssignment({}, { releaseContractVersion: 2 })] }),
+  ]) {
+    assert.deepEqual(
+      await readerFor(document, releasedAt).readReleasedScreenOrder(CHALLENGE_ID),
+      { status: 'notFound' },
+    )
+  }
+})

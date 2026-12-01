@@ -1,3 +1,4 @@
+import { hasChallengeReleasePolicy, monthlyReleaseContract } from './monthlyRelease.ts'
 import { isReleasedCard, isScheduledMonth } from './publicationIntent.ts'
 import {
   YEAR_MONTH_PATTERN,
@@ -197,6 +198,9 @@ function validateMonthlyBase(
   }
 
   const doc = rawDoc
+  if (monthlyReleaseContract(doc) !== 'legacy') {
+    return { ok: false, reason: 'invalidCalendarAssignment' }
+  }
   const expectedDocId = `month-${requestedYearMonth}`
 
   if (typeof doc._id !== 'string' || doc._id.startsWith('drafts.') || doc._id !== expectedDocId) {
@@ -335,6 +339,9 @@ function validateMonthlyBase(
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
     const ch = rawSlot.challenge
+    if (hasChallengeReleasePolicy(ch)) {
+      return { ok: false, reason: 'invalidCalendarAssignment' }
+    }
     if (typeof ch._id !== 'string' || ch._id.trim().length === 0 || hasNamespaceDelimiter(ch._id)) {
       return { ok: false, reason: 'draftDocument' }
     }
@@ -1278,6 +1285,9 @@ export function validateAndProjectNewsArticle(
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
     const rm = doc.relatedMonth
+    if (monthlyReleaseContract(rm) !== 'legacy') {
+      return { ok: false, reason: 'invalidCalendarAssignment' }
+    }
     if (
       typeof rm._id !== 'string' ||
       rm._id.startsWith('drafts.') ||

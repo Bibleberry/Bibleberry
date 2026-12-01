@@ -1,3 +1,4 @@
+import {CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ, MONTH_RELEASE_MARKERS_GROQ} from '../../src/gateway/query'
 import {
   ALLOWED_CHALLENGE_BLOCK_TYPES,
   ALLOWED_INTRO_BLOCK_TYPES,
@@ -52,6 +53,7 @@ export const MONTH_PUBLICATION_METADATA_QUERY = `*[_type == "monthlyPublication"
   publicationStatus,
   editorialStatus,
   withdrawn,
+  "hasVersionedMonthlyRelease": ${MONTH_RELEASE_MARKERS_GROQ},
   "introduction": {
     "previewScreenCount": count(introduction.previewScreens),
     "previewScreensMissingBlocksCount": count(introduction.previewScreens[!defined(blocks) || count(blocks) == 0]),
@@ -116,6 +118,7 @@ export const CHALLENGES_METADATA_QUERY = `*[_type == "challenge" && _id in $ids]
   "slug": slug.current,
   challengeType,
   withdrawn,
+  ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ},
   "hasPrimaryScripture": defined(primaryScripture),
   "scriptureReference": primaryScripture.reference,
   "scriptureTranslation": primaryScripture.translation,

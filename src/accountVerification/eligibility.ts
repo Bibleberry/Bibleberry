@@ -1,3 +1,5 @@
+import { monthlyReleaseContract } from '../gateway/monthlyRelease.ts'
+import { isPlainObject } from '../gateway/projection.ts'
 import { evaluateTrustedMonthAwardEligibility } from '../gateway/monthlyProjection.ts'
 import type {
   AwardVerificationDeferralReason,
@@ -17,6 +19,7 @@ export type ClaimEligibilityDecision =
       readonly reason: AwardVerificationDeferralReason
       readonly rosterVersion?: number
     }
+  | { readonly decision: 'deferVersionedMonth' }
   | { readonly decision: 'invalidClaim' }
 
 export interface EvaluateClaimInput {
@@ -52,6 +55,10 @@ export function evaluateClaimEligibility(input: EvaluateClaimInput): ClaimEligib
   }
   if (input.month.status === 'notFound') {
     return { decision: 'defer', reason: 'monthNotFound' }
+  }
+
+  if (isPlainObject(input.month.document) && monthlyReleaseContract(input.month.document) === 'v2') {
+    return { decision: 'deferVersionedMonth' }
   }
 
   const evaluation = evaluateTrustedMonthAwardEligibility(

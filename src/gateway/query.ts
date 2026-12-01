@@ -1,7 +1,20 @@
 export const DEFAULT_SANITY_API_VERSION = '2026-11-01'
 
+export const MONTH_RELEASE_MARKERS_GROQ = `(
+      defined(releaseContractVersion) || defined(availableAt) || defined(previewAvailableAt)
+      || count(coalesce(slots[slotStatus == "break" || defined(availableAt) || defined(challenge->releasePolicy)], [])) > 0
+    )`
+
+const MONTH_RELEASE_EVIDENCE_GROQ = `
+    "hasVersionedMonthlyRelease": ${MONTH_RELEASE_MARKERS_GROQ},
+    ...select(defined(releaseContractVersion) => { releaseContractVersion })`
+
+export const CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ =
+  `...select(defined(releasePolicy) => { releasePolicy })`
+
 const DUAL_PATH_RELEASE_FILTER_GROQ = `
     withdrawn != true
+    && !defined(releasePolicy)
     && (
       (
         count(*[_type == "monthlyPublication" && !(_id in path("drafts.**")) && ^._id in slots[].challenge._ref]) == 1
@@ -10,6 +23,7 @@ const DUAL_PATH_RELEASE_FILTER_GROQ = `
           && !(_id in path("drafts.**"))
           && coalesce(publicationStatus, editorialStatus) == "scheduled"
           && withdrawn != true
+          && !${MONTH_RELEASE_MARKERS_GROQ}
           && ^._id in slots[].challenge._ref
           && count(slots[challenge._ref == ^.^._id && slotStatus == "scheduled" && date <= $authorizedLocalDate]) == 1
           && count(slots[challenge._ref == ^.^._id]) == 1
@@ -30,6 +44,7 @@ const MONTHLY_ASSIGNMENTS_PROJECTION_GROQ = `"monthlyAssignments": *[_type == "m
       title,
       publicationStatus,
       editorialStatus,
+      ${MONTH_RELEASE_EVIDENCE_GROQ},
       withdrawn,
       "slots": slots[challenge._ref == ^.^._id] {
         _key,
@@ -120,6 +135,7 @@ export const CATALOG_GROQ_QUERY = `
     },
     sequence,
     releaseAt,
+    ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ},
     withdrawn,
     summary,
     primaryScripture{
@@ -151,6 +167,7 @@ const CHALLENGE_DETAIL_FIELDS_GROQ = `
     },
     sequence,
     releaseAt,
+    ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ},
     withdrawn,
     summary,
     primaryScripture{
@@ -273,6 +290,7 @@ export const MONTHLY_PREVIEW_BY_ID_GROQ_QUERY = `
     ${MONTHLY_COVER_IMAGE_PROJECTION_GROQ},
     publicationStatus,
     editorialStatus,
+    ${MONTH_RELEASE_EVIDENCE_GROQ},
     withdrawn,
     "introduction": {
       "previewScreens": introduction.previewScreens[]{
@@ -292,6 +310,7 @@ export const MONTHLY_PREVIEW_BY_ID_GROQ_QUERY = `
         _id,
         _type,
         title,
+        ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ},
         withdrawn,
         ${CHALLENGE_SCREENS_PROJECTION_GROQ},
         ${COMPANION_LINKS_PROJECTION_GROQ},
@@ -325,6 +344,7 @@ const MONTHLY_DETAIL_FIELDS_GROQ = `
     ${MONTHLY_COVER_IMAGE_PROJECTION_GROQ},
     publicationStatus,
     editorialStatus,
+    ${MONTH_RELEASE_EVIDENCE_GROQ},
     withdrawn,
     "introduction": {
       "previewScreens": introduction.previewScreens[]{
@@ -346,6 +366,7 @@ const MONTHLY_DETAIL_FIELDS_GROQ = `
         title,
         "slug": slug.current,
         challengeType,
+        ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ},
         withdrawn,
         ${CHALLENGE_SCREENS_PROJECTION_GROQ},
         ${COMPANION_LINKS_PROJECTION_GROQ},
@@ -439,6 +460,7 @@ export const LIBRARY_MONTHS_GROQ_QUERY = `
     && !(_id in path("versions.**"))
     && _id == "month-" + yearMonth
     && yearMonth < $upperBoundYearMonth
+    && !${MONTH_RELEASE_MARKERS_GROQ}
     && coalesce(publicationStatus, editorialStatus) == "scheduled"
     && withdrawn != true
   ] | order(yearMonth desc, _id asc) [0...$fetchLimit] {${MONTHLY_DETAIL_FIELDS_GROQ}
@@ -472,6 +494,7 @@ export const NEWS_ARTICLES_GROQ_QUERY = `
       month,
       publicationStatus,
       editorialStatus,
+      ${MONTH_RELEASE_EVIDENCE_GROQ},
       withdrawn
     }
   }

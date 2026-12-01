@@ -1,3 +1,4 @@
+import {hasChallengeReleasePolicy, monthlyReleaseContract} from '../../src/gateway/monthlyRelease'
 import {isReleasedCard, isScheduledMonth} from '../../src/gateway/publicationIntent'
 import {
   ASSET_REVISION_PATTERN,
@@ -154,6 +155,9 @@ function evaluateChallengeMetadata(
   }
 
   const target = published ?? draft!
+  if (hasChallengeReleasePolicy(target)) {
+    blockingIssues.push(`Challenge "${baseId}" has a release policy that requires a compatible monthly reader.`)
+  }
   let isWithdrawn = false
   let hasScriptureRightsIssue = false
 
@@ -388,14 +392,14 @@ function buildEmptyFailClosedReport(
     dataset: snapshot.dataset,
     datasetAuthorized: isAuthorizedDataset(snapshot.dataset),
     evaluatedAtIso,
-    overallStatus: 'unknown',
+    overallStatus: finding.severity === 'blocking' ? 'blocked' : 'unknown',
     authorityDisclaimer: AUTHORITY_DISCLAIMER,
     schemaValidationDisclaimer: SCHEMA_VALIDATION_DISCLAIMER,
     counts: {
-      blocking: 0,
+      blocking: finding.severity === 'blocking' ? 1 : 0,
       needsReview: 0,
       informational: 0,
-      unknown: 1,
+      unknown: finding.severity === 'unknown' ? 1 : 0,
     },
     monthSummary: {
       exists: false,
@@ -492,6 +496,18 @@ export function evaluateMonthlyReadiness(
       category: 'environment',
       perspective: 'unknown',
       message: snapshot.queryFailure.message,
+    })
+  }
+
+  const monthRecords = [snapshot.monthDraft, snapshot.monthPublished, ...(snapshot.nonConformingMonths ?? [])]
+  if (monthRecords.some(record => record && monthlyReleaseContract({...record}) !== 'legacy')) {
+    return buildEmptyFailClosedReport(snapshot, evaluatedAtIso, {
+      id: 'release-version-withheld',
+      severity: 'blocking',
+      category: 'identity',
+      perspective: 'both',
+      message: 'Versioned monthly delivery is withheld until Studio and the serving and rollback readers support it.',
+      editorTarget: makeMonthEditorTarget(snapshot.yearMonth),
     })
   }
 

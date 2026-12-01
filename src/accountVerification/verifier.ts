@@ -3,6 +3,7 @@ import { universalReleasedThroughDate } from './serverCivilDates.ts'
 import type {
   AwardIssuancePort,
   AwardVerificationDeferralReason,
+  AwardVerificationDiagnosticReason,
   AwardVerificationPassSummary,
   ClaimVerificationOutcome,
   PendingAwardClaim,
@@ -60,6 +61,9 @@ export async function verifyPendingAwardClaim(
   if (decision.decision === 'invalidClaim') {
     return { outcome: 'skipped', reason: 'invalidClaim' }
   }
+  if (decision.decision === 'deferVersionedMonth') {
+    return { outcome: 'deferred', reason: 'v2AwardRuleDeferred' }
+  }
   if (decision.decision === 'defer') {
     await options.port.recordDeferral(
       context.accountId,
@@ -109,7 +113,7 @@ export async function runAwardVerificationPass(
   let alreadyEarned = 0
   let deferred = 0
   let skipped = 0
-  const deferredByReason: Partial<Record<AwardVerificationDeferralReason, number>> = {}
+  const deferredByReason: Partial<Record<AwardVerificationDiagnosticReason, number>> = {}
 
   for (const claim of claims) {
     const result = await verifyPendingAwardClaim(claim, options, monthCache)

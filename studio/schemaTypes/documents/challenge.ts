@@ -1,3 +1,4 @@
+import {hasChallengeReleasePolicy} from '../../../src/gateway/monthlyRelease'
 import {defineArrayMember, defineField, defineType} from 'sanity'
 
 type ChallengeValue = {
@@ -150,6 +151,9 @@ export const challenge = defineType({
   ],
   validation: Rule => Rule.custom((value) => {
     const document = value as ChallengeValue | undefined
+    if (document && hasChallengeReleasePolicy(document)) {
+      return 'Managed monthly Challenges are withheld until the compatible Studio and readers are accepted.'
+    }
     const issues: {message: string; path: (string)[]}[] = []
     if (document?.importProvenance !== undefined) {
       const slug = document.slug?.current

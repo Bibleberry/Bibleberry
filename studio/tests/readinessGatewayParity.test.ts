@@ -1484,3 +1484,74 @@ test('D-1 regression: isolated artwork URL-only defects (with valid image asset 
     }
   }
 })
+
+test('compatibility queries and Studio readiness agree on v2 exclusion from legacy serving', async () => {
+  const queries = await import('../../src/gateway/query.ts')
+  const docs = baseDocs()
+  const month = aprilMonth(docs)
+  const challenge = aprilChallenge(docs, 1)
+  const nowUtc = '2098-04-10T12:00:00Z'
+  const authorizedLocalDate = '2098-04-10'
+  const context = {authorizedLocalDate, effectiveTimeZone: 'UTC'}
+  const params = {
+    yearMonth: YEAR_MONTH,
+    monthDocId: MONTH_ID,
+    challengeDocumentId: challenge._id,
+    slug: challenge.slug.current,
+    authorizedLocalDate,
+    nowUtc,
+    upperBoundYearMonth: '2098-05',
+    fetchLimit: 24,
+    category: 'monthlyPreview',
+  }
+  const run = async (query: string) => createGroqReadOnlyTestClient(docs).client
+    .withConfig({perspective: 'published'}).fetch(query, params)
+
+  const before = await run(queries.CHALLENGE_BY_SLUG_GROQ_QUERY)
+  assert.ok(validateAndProjectChallenge(before, Date.parse(nowUtc), authorizedLocalDate).ok)
+  assert.ok(validateAndProjectMonthDetail(await run(queries.MONTHLY_DETAIL_BY_ID_GROQ_QUERY), YEAR_MONTH, context).ok)
+
+  Object.assign(month, {
+    releaseContractVersion: 2,
+    availableAt: '2098-05-23T13:00:00Z',
+    previewAvailableAt: '2098-05-22T13:00:00Z',
+  })
+  challenge.releasePolicy = 'monthly'
+  assert.equal(await run(queries.CHALLENGE_BY_SLUG_GROQ_QUERY), null)
+  assert.equal(await run(queries.TRUSTED_SCREEN_ORDER_CHALLENGE_GROQ_QUERY), null)
+  assert.equal((await run(queries.CATALOG_GROQ_QUERY)).some(row => row._id === challenge._id), false)
+  assert.equal((await run(queries.LIBRARY_MONTHS_GROQ_QUERY)).some(row => row._id === MONTH_ID), false)
+  for (const [query, validate] of [
+    [queries.MONTHLY_PREVIEW_BY_ID_GROQ_QUERY, validateAndProjectMonthPreview],
+    [queries.MONTHLY_DETAIL_BY_ID_GROQ_QUERY, validateAndProjectMonthDetail],
+  ]) {
+    const raw = await run(query)
+    assert.equal(raw.releaseContractVersion, 2)
+    assert.equal(validate(raw, YEAR_MONTH, context).ok, false)
+  }
+  const awardSource = await run(queries.TRUSTED_AWARD_VERIFICATION_MONTH_GROQ_QUERY)
+  assert.equal(awardSource.releaseContractVersion, 2)
+
+  const report = await inspectMonthlyReadiness({
+    client: createGroqReadOnlyTestClient(docs).client,
+    dataset: 'staging',
+    projectId: PROJECTION_OPTIONS.sanityProjectId,
+    yearMonth: YEAR_MONTH,
+    evaluatedAtIso: nowUtc,
+  })
+  assert.equal(report.overallStatus, 'blocked')
+  assert.ok(report.findings.some(finding => finding.id === 'release-version-withheld'))
+
+  // Remove the monthly version while retaining the managed Challenge. An unrelated slot
+  // on the same legacy-looking month must also stay out of the old serving path.
+  delete month.releaseContractVersion
+  delete month.availableAt
+  delete month.previewAvailableAt
+  const legacySibling = aprilChallenge(docs, 2)
+  assert.equal((await run(queries.CATALOG_GROQ_QUERY)).some(row => row._id === legacySibling._id), false)
+
+  // A newly managed document awaiting assignment cannot use a lingering legacy timestamp.
+  month.slots = month.slots.filter(slot => slot.challenge._ref !== challenge._id)
+  challenge.releaseAt = '2098-04-01T00:00:00Z'
+  assert.equal(await run(queries.CHALLENGE_BY_SLUG_GROQ_QUERY), null)
+})

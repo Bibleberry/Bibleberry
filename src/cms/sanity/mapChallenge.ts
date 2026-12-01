@@ -436,6 +436,12 @@ function mapBlock(block: RawBlock): CmsBlock {
 }
 
 export function mapPublishedChallenge(document: unknown): ChallengeMappingResult {
+  if (typeof document === 'object' && document !== null && Object.hasOwn(document, 'releasePolicy')) {
+    return {
+      ok: false,
+      failure: { issues: [{ path: 'releasePolicy', message: 'Private release policy is not reader authority.' }] },
+    }
+  }
   const parsed = challengeDocumentSchema.safeParse(document)
   if (!parsed.success) {
     const source = typeof document === 'object' && document !== null && '_id' in document ? document._id : undefined

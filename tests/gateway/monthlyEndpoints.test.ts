@@ -1313,3 +1313,64 @@ test('malformed Introduction or Welcome blocks withhold the month across public 
     }
   }
 })
+
+test('compatibility stage withholds versioned months and mixed rosters on every monthly reader route', async () => {
+  const ym = '2098-04'
+  const legacy = makeMonthlyPublicationDoc(ym)
+  const versioned = { ...legacy, releaseContractVersion: 2, availableAt: '2098-06-01T00:00:00Z' }
+  const mixed = {
+    ...legacy,
+    slots: legacy.slots.map((slot, index) => index === 0
+      ? { ...slot, challenge: { ...slot.challenge, releasePolicy: 'monthly' } }
+      : slot),
+  }
+  for (const rawMonth of [versioned, { ...versioned, releaseContractVersion: null }, mixed]) {
+    const options = {
+      getNow: () => new Date('2098-05-01T18:00:00Z'),
+      fetchImpl: createMockFetch(url => new Response(JSON.stringify({
+        result: url.searchParams.has('$upperBoundYearMonth') ? [rawMonth] : rawMonth,
+      }))),
+    }
+    for (const path of [`/api/months/${ym}`, `/api/months/${ym}/preview`, `/api/months/${ym}/progress`]) {
+      const init = path.endsWith('/progress')
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"completedChallengeIds":[]}' }
+        : undefined
+      const res = await handleGatewayRequest(new Request(`https://gateway.test${path}`, init), TEST_ENV, options)
+      assert.equal(res.status, 404, path)
+      const body = await res.text()
+      assert.equal(body.includes(legacy.title), false)
+      assert.equal(body.includes(legacy.slots[0].challenge._id), false)
+      assert.equal(body.includes(legacy.coverImage.url), false)
+    }
+    const res = await handleGatewayRequest(new Request('https://gateway.test/api/library/months'), TEST_ENV, options)
+    assert.equal(res.status, 200)
+    assert.equal((await res.text()).includes(legacy.title), false)
+  }
+
+  const news = {
+    _id: `news-preview-${ym}`,
+    _type: 'newsArticle',
+    title: 'Private preview title',
+    slug: 'private-preview',
+    category: 'monthlyPreview',
+    summary: 'Private preview summary',
+    publishOnDate: '2098-03-28',
+    body: [{
+      _key: 'news-p1', _type: 'block', style: 'normal', markDefs: [],
+      children: [{ _key: 'news-s1', _type: 'span', text: 'Preview article', marks: [] }],
+    }],
+    relatedMonth: versioned,
+  }
+  assert.equal(validateAndProjectNewsArticle({ ...news, relatedMonth: legacy }, '2098-05-01').ok, true)
+  assert.deepEqual(validateAndProjectNewsArticle(news, '2098-05-01'), {
+    ok: false, reason: 'invalidCalendarAssignment',
+  })
+  for (const filter of ['', '?category=monthlyPreview']) {
+    const res = await handleGatewayRequest(new Request(`https://gateway.test/api/news${filter}`), TEST_ENV, {
+      getNow: () => new Date('2098-05-01T18:00:00Z'),
+      fetchImpl: createMockFetch(() => new Response(JSON.stringify({ result: [news] }))),
+    })
+    assert.equal(res.status, 200)
+    assert.equal((await res.text()).includes(news.summary), false)
+  }
+})

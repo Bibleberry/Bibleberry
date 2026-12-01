@@ -1,5 +1,6 @@
+import {hasChallengeReleasePolicy, monthlyReleaseContract} from '../../../src/gateway/monthlyRelease'
 import {hasValidChallengeScreens} from '../../../src/gateway/projection'
-import {CHALLENGE_SCREENS_PROJECTION_GROQ} from '../../../src/gateway/query'
+import {CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ, CHALLENGE_SCREENS_PROJECTION_GROQ} from '../../../src/gateway/query'
 import {isReleasedCard, isScheduledMonth} from '../../../src/gateway/publicationIntent'
 import {defineArrayMember, defineField, defineType} from 'sanity'
 import {
@@ -392,6 +393,9 @@ export const monthlyPublication = defineType({
     Rule.custom(async (value, context) => {
       const doc = value as MonthlyPublicationValue | undefined
       if (!doc) return true
+      if (monthlyReleaseContract(doc as Record<string, unknown>) !== 'legacy') {
+        return 'Versioned monthly release is withheld until the compatible Studio and readers are accepted.'
+      }
 
       const issues: ValidationIssue[] = []
       const parsedYM = typeof doc.yearMonth === 'string' ? parseYearMonth(doc.yearMonth) : null
@@ -872,6 +876,7 @@ export const monthlyPublication = defineType({
                       `*[_type == "challenge" && _id in $ids && !(_id in path("drafts.**"))]{
                         _id,
                         withdrawn,
+                        ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ},
                         ${CHALLENGE_SCREENS_PROJECTION_GROQ}
                       }`,
                       {ids: activeIdsToVerify},
@@ -939,6 +944,12 @@ export const monthlyPublication = defineType({
                       path: ['slots', entry.index, 'challenge'],
                     })
                   } else {
+                    if (hasChallengeReleasePolicy(remote)) {
+                      issues.push({
+                        message: 'A managed monthly Challenge requires a compatible monthly release contract.',
+                        path: ['slots', entry.index, 'challenge'],
+                      })
+                    }
                     if (!hasValidChallengeScreens(remote.screens)) {
                       issues.push({
                         message: `Referenced Challenge "${entry.baseRef}" has invalid screens in its published document.`,

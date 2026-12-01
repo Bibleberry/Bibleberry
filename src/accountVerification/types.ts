@@ -68,6 +68,8 @@ export type AwardVerificationDeferralReason =
   | 'basisNotInAccountCompletions'
   | 'admissionRejected'
 
+export type AwardVerificationDiagnosticReason = AwardVerificationDeferralReason | 'v2AwardRuleDeferred'
+
 /**
  * Strict allowlisted internal attestation sent to `account_issuance.admit_verified_award`.
  * Contains the qualifying BASIS of this account (its own completions), never the hidden full
@@ -117,7 +119,7 @@ export interface AwardIssuancePort {
 
 export type ClaimVerificationOutcome =
   | { readonly outcome: 'admitted' | 'alreadyEarned' }
-  | { readonly outcome: 'deferred'; readonly reason: AwardVerificationDeferralReason }
+  | { readonly outcome: 'deferred'; readonly reason: AwardVerificationDiagnosticReason }
   | { readonly outcome: 'skipped'; readonly reason: 'noPendingClaim' | 'retryLater' | 'invalidClaim' }
 
 /** Aggregate pass summary. Contains COUNTS ONLY: no account IDs, award IDs or Card data. */
@@ -127,5 +129,5 @@ export interface AwardVerificationPassSummary {
   readonly alreadyEarned: number
   readonly deferred: number
   readonly skipped: number
-  readonly deferredByReason: Readonly<Partial<Record<AwardVerificationDeferralReason, number>>>
+  readonly deferredByReason: Readonly<Partial<Record<AwardVerificationDiagnosticReason, number>>>
 }
