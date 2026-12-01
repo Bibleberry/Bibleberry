@@ -58,12 +58,18 @@ test('defers unvisited routes and recovers a failed Library load without losing 
     }
   })
   const libraryChunk = '**/assets/AppLibraryShelfHost-*.js'
-  let releaseChunk!: () => void
-  const holdChunk = new Promise<void>(resolve => { releaseChunk = resolve })
+  const failedLibraryRequests: string[] = []
+  page.on('requestfailed', request => {
+    const path = new URL(request.url()).pathname
+    if (/^\/assets\/AppLibraryShelfHost-.*\.js$/.test(path)) failedLibraryRequests.push(path)
+  })
+  const { promise: holdChunk, resolve: releaseChunk } = Promise.withResolvers<void>()
+  // The module preload and the dynamic import can request the same chunk separately.
+  // Fail every attempt in this document, including one that starts after the preload fails.
   await page.route(libraryChunk, async route => {
     await holdChunk
     await route.abort()
-  }, { times: 1 })
+  })
 
   const guestState = () => page.evaluate(keys => keys.map(key => localStorage.getItem(key)), [
     R06_PROFILE_KEY, R06_PARTICIPATION_KEY,
@@ -81,15 +87,23 @@ test('defers unvisited routes and recovers a failed Library load without losing 
   await expect(page.getByRole('status').filter({ hasText: 'Opening page…' })).toBeVisible()
   releaseChunk()
   await expect(page.getByRole('alert')).toHaveText('The page could not load. Reload Bibleberry to try again.')
+  expect(failedLibraryRequests.length).toBeGreaterThan(0)
+  expect(routeAssets).toEqual(failedLibraryRequests)
+  const failedChunk = failedLibraryRequests[0]
+  const requestsBeforeReload = routeAssets.length
   await expect(tab('Today')).toBeVisible()
   const reload = page.getByRole('button', { name: 'Reload Bibleberry', exact: true })
   await page.keyboard.press('Tab')
   await expect(reload).toBeFocused()
-  await page.keyboard.press('Enter')
+  await page.unroute(libraryChunk)
+  const [libraryResponse] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === failedChunk),
+    page.keyboard.press('Enter'),
+  ])
+  expect(libraryResponse.ok()).toBe(true)
   await expect(page.getByRole('main', { name: 'Shelf', exact: true })).toBeVisible()
   await expect(page).toHaveURL(/#\/shelf$/)
   expect(await guestState()).toEqual(before)
-  expect(routeAssets).toHaveLength(2)
-  expect(routeAssets[0]).toBe(routeAssets[1])
+  expect(routeAssets.slice(requestsBeforeReload)).toEqual([failedChunk])
   expect(pageErrors).toEqual([])
 })
