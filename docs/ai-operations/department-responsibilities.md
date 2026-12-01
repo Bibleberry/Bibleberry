@@ -11,6 +11,7 @@ This map defines standing responsibilities; departmental charters provide operat
 | [Independent Review (Review)](departments/independent-review.md) | Independent technical disposition and Checks & Merge, including classification, verification and authorized protected merge coordination. |
 | [General Administration (Admin)](departments/general-administration.md) | Organizational support, cross-department coordination, operational troubleshooting and authorized special assignments; not a routine approval or handoff gate. |
 | [Librarian](departments/librarian.md) | Durable knowledge preservation, maintenance and retrieval; outside normal engineering assignment flow. Admin retains governance and charter maintenance; Research generates evidence. |
+| [Publisher](departments/publisher.md) | Content production and publication operations, including editorial assistance, realistic test content, authoring and publication readiness; Alexis retains editorial authority, Aaron retains reserved publication decisions, and Dev/Review retain engineering responsibilities. |
 
 [Engineering Issue Planning](departments/engineering-issue-planning.md) is retired; its engineering intake and board stewardship responsibilities transfer to Dev. Research scouts ahead and supports investigations proactively or when commissioned, not as a mandatory intermediate department.
 
