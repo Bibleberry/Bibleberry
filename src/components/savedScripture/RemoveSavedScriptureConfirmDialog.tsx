@@ -6,6 +6,7 @@ import { useModalDialogFocus } from './useModalDialogFocus.ts'
 export interface RemoveSavedScriptureConfirmDialogProps {
   readonly item: SavedScriptureCollectionItem | null
   readonly isRemoving?: boolean
+  readonly removalFailed?: boolean
   readonly restoreFocusOnClose?: boolean
   readonly returnFocusEl?: HTMLElement | null
   readonly onCancel: () => void
@@ -19,6 +20,7 @@ export interface RemoveSavedScriptureConfirmDialogProps {
 export function RemoveSavedScriptureConfirmDialog({
   item,
   isRemoving = false,
+  removalFailed = false,
   restoreFocusOnClose = true,
   returnFocusEl = null,
   onCancel,
@@ -82,6 +84,8 @@ export function RemoveSavedScriptureConfirmDialog({
           your Saved Scripture collection on this device. Your other saved Scripture citations,
           Saved Challenges, and Field Notebook cards will remain untouched.
         </p>
+
+        {removalFailed && <p role="alert">The removal could not be completed. Try again.</p>}
 
         <div className="saved-scripture-dialog__actions">
           <button

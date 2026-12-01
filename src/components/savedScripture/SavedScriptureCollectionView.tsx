@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, BookOpen, Calendar, ChevronRight, Clock, Info, Library, RotateCcw, Search, Trash2, X } from 'lucide-react'
 import { RemoveSavedScriptureConfirmDialog } from './RemoveSavedScriptureConfirmDialog.tsx'
 import { SavedScriptureDetailsDialog } from './SavedScriptureDetailsDialog.tsx'
@@ -76,6 +76,7 @@ export function SavedScriptureCollectionView({
   } | null>(null)
   const [pendingRemoval, setPendingRemoval] = useState<PendingRemovalState | null>(null)
   const [isRemoving, setIsRemoving] = useState(false)
+  const [removalFailed, setRemovalFailed] = useState(false)
   const [liveAnnouncement, setLiveAnnouncement] = useState('')
   const [focusRecoveryRequest, setFocusRecoveryRequest] = useState<FocusRecoveryRequest | null>(null)
 
@@ -86,7 +87,9 @@ export function SavedScriptureCollectionView({
   const clearSearchButtonRef = useRef<HTMLButtonElement>(null)
   const detailsButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
   const bookButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const removalAttemptRef = useRef<symbol | null>(null)
 
+  const canRemove = onRemoveItem !== undefined
   const normalizedQuery = normalizeScriptureSearchQuery(query)
   const hasActiveQuery = normalizedQuery.length > 0
 
@@ -117,9 +120,27 @@ export function SavedScriptureCollectionView({
   }, [detailsState, items])
 
   const activeRemovalItem = useMemo(() => {
-    if (!pendingRemoval) return null
+    if (!canRemove || !pendingRemoval) return null
     return items.find(entry => entry.key === pendingRemoval.item.key) ?? null
-  }, [pendingRemoval, items])
+  }, [canRemove, pendingRemoval, items])
+
+  useLayoutEffect(() => () => {
+    removalAttemptRef.current = null
+  }, [canRemove])
+
+  useLayoutEffect(() => {
+    if (canRemove || !pendingRemoval) return
+    const { item, origin, detailsTriggerEl } = pendingRemoval
+    setPendingRemoval(null)
+    setIsRemoving(false)
+    setRemovalFailed(false)
+    if (origin === 'details' && items.some(entry => entry.key === item.key)) {
+      setDetailsState({ item, triggerEl: detailsTriggerEl })
+      return
+    }
+    const target = detailsButtonRefs.current.get(item.key) ?? emptyHeadingRef.current ?? mainHeadingRef.current
+    target?.focus({ preventScroll: true })
+  }, [canRemove, items, pendingRemoval])
 
   useEffect(() => {
     if (selectedBookKey && !activeBookGroup) {
@@ -206,6 +227,8 @@ export function SavedScriptureCollectionView({
     item: SavedScriptureCollectionItem,
     triggerEl: HTMLElement | null,
   ) => {
+    if (!canRemove) return
+    setRemovalFailed(false)
     setPendingRemoval({
       item,
       origin: 'list',
@@ -215,6 +238,8 @@ export function SavedScriptureCollectionView({
   }
 
   const handleRequestRemoveFromDetails = (item: SavedScriptureCollectionItem) => {
+    if (!canRemove) return
+    setRemovalFailed(false)
     const detailsTriggerEl = detailsState?.triggerEl ?? null
     setDetailsState(null)
     setPendingRemoval({
@@ -241,7 +266,7 @@ export function SavedScriptureCollectionView({
   }
 
   const handleConfirmRemoval = async (item: SavedScriptureCollectionItem) => {
-    if (isRemoving) return
+    if (!onRemoveItem || activeRemovalItem?.key !== item.key || removalAttemptRef.current) return
     const visibleKeys = visibleItems.map(entry => entry.key)
     const removedIndex = visibleKeys.indexOf(item.key)
     const nextKey = removedIndex >= 0 && removedIndex + 1 < visibleKeys.length
@@ -249,9 +274,13 @@ export function SavedScriptureCollectionView({
       : null
     const prevKey = removedIndex > 0 ? visibleKeys[removedIndex - 1] : null
 
+    const attempt = Symbol()
+    removalAttemptRef.current = attempt
     setIsRemoving(true)
+    setRemovalFailed(false)
     try {
-      await onRemoveItem?.(item)
+      await onRemoveItem(item)
+      if (removalAttemptRef.current !== attempt) return
       setPendingRemoval(null)
       setDetailsState(null)
       setLiveAnnouncement(`Removed ${item.reference} from Saved Scripture.`)
@@ -260,8 +289,13 @@ export function SavedScriptureCollectionView({
         nextKey,
         prevKey,
       })
+    } catch {
+      if (removalAttemptRef.current === attempt) setRemovalFailed(true)
     } finally {
-      setIsRemoving(false)
+      if (removalAttemptRef.current === attempt) {
+        removalAttemptRef.current = null
+        setIsRemoving(false)
+      }
     }
   }
 
@@ -361,7 +395,7 @@ export function SavedScriptureCollectionView({
             >
               <BookOpen size={15} aria-hidden="true" /> Details
             </button>
-            {onRemoveItem && (
+            {canRemove && (
               <button
                 type="button"
                 className="button button--text danger-link saved-scripture-card__remove"
@@ -638,12 +672,13 @@ export function SavedScriptureCollectionView({
         onClose={() => {
           setDetailsState(null)
         }}
-        onRequestRemove={handleRequestRemoveFromDetails}
+        onRequestRemove={canRemove ? handleRequestRemoveFromDetails : undefined}
       />
 
       <RemoveSavedScriptureConfirmDialog
         item={activeRemovalItem}
         isRemoving={isRemoving}
+        removalFailed={removalFailed}
         returnFocusEl={pendingRemoval?.listTriggerEl ?? null}
         onCancel={handleCancelRemoval}
         onConfirm={item => {

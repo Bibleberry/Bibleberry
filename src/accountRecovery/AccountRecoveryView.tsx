@@ -46,9 +46,7 @@ function RecoveredRecords({ projection }: { readonly projection: AccountRecovery
         )}
       </section>
 
-      <div className="account-recovery__citations">
-        <SavedScriptureCollectionView items={citations} />
-      </div>
+      <SavedScriptureCollectionView items={citations} />
 
       <section aria-labelledby="recovery-awards">
         <h2 id="recovery-awards">Earned Scripture Cards</h2>
