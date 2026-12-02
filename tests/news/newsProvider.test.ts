@@ -559,3 +559,28 @@ test('security regression: validateBaseUrl rejects backslash same-origin bypass 
 })
 
 
+
+test('the configured gateway origin may be cross-origin, matching the Month provider', async () => {
+  const globalAny = globalThis as { window?: unknown }
+  const previousWindow = globalAny.window
+  globalAny.window = { location: { origin: 'http://localhost:3000' } }
+  const requested: string[] = []
+  try {
+    const provider = createNewsGatewayProvider({
+      gatewayOrigin: 'http://localhost:8787',
+      fetchImpl: (async (url: string | URL | Request) => {
+        requested.push(String(url))
+        return new Response('not json', { status: 200 })
+      }) as typeof fetch,
+    })
+    await provider.loadNews()
+    assert.equal(requested.length, 1)
+    assert.ok(requested[0].startsWith('http://localhost:8787/api/news'))
+    const perCall = await provider.loadNews({ baseUrl: 'http://localhost:8787' })
+    assert.equal(perCall.status, 'validationError')
+    assert.equal(requested.length, 1)
+  } finally {
+    if (previousWindow === undefined) delete globalAny.window
+    else globalAny.window = previousWindow
+  }
+})

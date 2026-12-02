@@ -20,6 +20,8 @@ const reviewedTests = [
   'tests/deepLinkIngress/authorizer.test.ts',
   'tests/deepLinkIngress/controller.test.ts',
   'tests/deepLinkIngress/parser.test.ts',
+  'tests/nativeBack/backAdapter.test.ts',
+  'tests/nativeBack/capacitorBackSource.test.ts',
   'tests/onboardingReplay/onboardingReplayModel.test.ts',
   'tests/scriptureCapture/scriptureCapture.test.ts',
   'tests/cardSharing/cardSharingService.test.ts',

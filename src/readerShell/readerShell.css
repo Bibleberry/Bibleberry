@@ -294,6 +294,10 @@
   outline-offset: 2px;
 }
 
+.r06-appearance__option input:focus-visible {
+  outline: none;
+}
+
 .r06-appearance__alert {
   margin: 0.5rem 0 0;
   color: var(--danger);

@@ -87,8 +87,7 @@ async function selectTab(page: Page, name: string) {
 
 async function openHistoricalMonth(page: Page) {
   await selectTab(page, 'Library')
-  await button(page, 'Browse All Months').click()
-  await button(page, /Open October 2026/).click()
+  await button(page, /October 2026/).click()
   await expect(heading(page, 'Test month overview')).toBeVisible()
 }
 
@@ -152,9 +151,9 @@ test('native Back uses trusted Challenge Exit and restores Month focus, scroll, 
 test('same-turn and later duplicate Back do not traverse twice while the first POP is pending', async ({ page }) => {
   await open(page)
   await selectTab(page, 'Library')
-  const browse = button(page, 'Browse All Months')
+  const browse = button(page, 'Foundations')
   await browse.click()
-  await expect(heading(page, 'Historical Library')).toBeVisible()
+  await expect(heading(page, 'Foundations')).toBeVisible()
 
   // Hold the real traversal at the history port. The second delivery occurs in
   // a separate task after the bridge's same-turn guard has already cleared.
@@ -162,7 +161,7 @@ test('same-turn and later duplicate Back do not traverse twice while the first P
   await press(page, 2)
   await press(page)
   expect(await traversals(page)).toBe(1)
-  await expect(heading(page, 'Historical Library')).toBeVisible()
+  await expect(heading(page, 'Foundations')).toBeVisible()
   await page.evaluate(() => window.amberBack!.releaseBack!())
   await expect(browse).toBeFocused()
   expect(await traversals(page)).toBe(1)
@@ -175,7 +174,7 @@ test('Month Introduction and replay use their existing dismissal without saving 
   await openHistoricalMonth(page)
   await expect(button(page, 'Return to previous screen')).toBeVisible()
   await press(page)
-  await expect(heading(page, 'Historical Library')).toBeVisible()
+  await expect(heading(page, 'Library')).toBeVisible()
   expect(await page.evaluate(key => localStorage.getItem(key), monthIntroKey)).toBeNull()
   expect(await traversals(page)).toBe(1)
 
@@ -226,13 +225,13 @@ test('pending warm ingress blocks Back and rejected or external Challenges never
   })
   await open(page)
   await selectTab(page, 'Library')
-  await button(page, 'Browse All Months').click()
-  await expect(heading(page, 'Historical Library')).toBeVisible()
+  await button(page, 'Foundations').click()
+  await expect(heading(page, 'Foundations')).toBeVisible()
   try {
     await page.evaluate(raw => window.amberBack!.emitUrl!(raw), `${link(unauthorizedSlug)}?origin=month&yearMonth=${monthId}`)
     await requestStarted.promise
     await press(page, 2)
-    await expect(heading(page, 'Historical Library')).toBeVisible()
+    await expect(heading(page, 'Foundations')).toBeVisible()
     expect(await traversals(page)).toBe(0)
   } finally {
     releaseRequest.resolve()
@@ -265,7 +264,6 @@ test('an earned Scripture Card closes in place and restores the opener before ne
 
   await selectTab(page, 'Collections')
   await button(page, 'Field Notebook').click()
-  await button(page, 'All Earned Cards').click()
   const opener = button(page, new RegExp(`^Open Scripture Card: ${currentThematicEarnedCard.title},`))
   await opener.click()
   const dialog = page.getByRole('dialog')
@@ -285,8 +283,8 @@ test('an earned Scripture Card closes in place and restores the opener before ne
 test('same-turn ingress recovery wins before a queued Back can traverse', async ({ page }) => {
   await open(page)
   await selectTab(page, 'Library')
-  await button(page, 'Browse All Months').click()
-  await expect(heading(page, 'Historical Library')).toBeVisible()
+  await button(page, 'Foundations').click()
+  await expect(heading(page, 'Foundations')).toBeVisible()
   await page.evaluate(() => {
     window.amberBack!.emitBack!({ canGoBack: true })
     window.amberBack!.emitUrl!('invalid warm URL')
@@ -299,8 +297,8 @@ test('newer invalid ingress survives the actual POP from an already-issued Back'
   await open(page)
   await selectTab(page, 'Library')
   const libraryUrl = page.url()
-  await button(page, 'Browse All Months').click()
-  await expect(heading(page, 'Historical Library')).toBeVisible()
+  await button(page, 'Foundations').click()
+  await expect(heading(page, 'Foundations')).toBeVisible()
 
   await page.evaluate(() => { window.amberBack!.deferBack = true })
   await press(page)
@@ -319,7 +317,7 @@ test('newer invalid ingress survives the actual POP from an already-issued Back'
 
   await page.goBack()
   await expect(page).toHaveURL(libraryUrl)
-  await expect(button(page, 'Browse All Months')).toBeFocused()
+  await expect(button(page, 'Foundations')).toBeFocused()
   await page.goForward()
   await expect(page).toHaveURL(recoveryUrl)
   await expect(heading(page, 'Challenge unavailable')).toBeVisible()
@@ -332,11 +330,11 @@ for (const returnAction of ['Exit', 'Finish'] as const) {
     await open(page)
     await selectTab(page, 'Library')
     const libraryUrl = page.url()
-    const browse = button(page, 'Browse All Months')
+    const browse = button(page, 'Foundations')
     await browse.click()
-    await expect(heading(page, 'Historical Library')).toBeVisible()
+    await expect(heading(page, 'Foundations')).toBeVisible()
     const browseUrl = page.url()
-    const opener = button(page, /Open October 2026/)
+    const opener = button(page, 'Back to Library')
     await opener.focus()
 
     await page.evaluate(() => {
@@ -440,8 +438,8 @@ for (const newerIngress of ['pending Challenge', 'verified Challenge', 'invalid 
 
     await open(page)
     await selectTab(page, 'Library')
-    await button(page, 'Browse All Months').click()
-    await expect(heading(page, 'Historical Library')).toBeVisible()
+    await button(page, 'Foundations').click()
+    await expect(heading(page, 'Foundations')).toBeVisible()
     const browseUrl = page.url()
     await page.evaluate(() => {
       window.amberBack!.deferBack = true

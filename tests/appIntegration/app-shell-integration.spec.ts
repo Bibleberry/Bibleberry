@@ -211,8 +211,7 @@ test.describe('Issue #132: Controlled App-Shell Integration', () => {
     await expect(notebookBtn.getByText('New')).not.toBeVisible()
     await notebookBtn.click()
 
-    // Switch to All Earned Cards
-    await page.getByRole('button', { name: 'All Earned Cards' }).click()
+    // Earned Cards are listed directly under their publication month
     await expect(page.getByText('A Light for the Path')).toBeVisible()
 
     // Card should still show its individual "New" badge inside the notebook
