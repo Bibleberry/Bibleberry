@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { computeAdvancePreviewStartDate, parseYearMonth } from '../../src/gateway/localRelease.ts'
-import { hasChallengeReleasePolicy, monthlyReleaseContract } from '../../src/gateway/monthlyRelease.ts'
+import {
+  hasChallengeReleasePolicy,
+  hasChallengeStandaloneReleaseAt,
+  monthlyReleaseContract,
+  readChallengeReleasePolicy,
+  validateMonthlySchedule,
+} from '../../src/gateway/monthlyRelease.ts'
 import {
   hasValidChallengeScreens,
   hasValidCompanionLinks,
@@ -10,8 +16,22 @@ import {
   sanitizeBlock,
   sanitizeScripture,
 } from '../../src/gateway/projection.ts'
-import { assetId, date, documentType, id, month, schemaErrors, slug, stripDraftPrefix, text, token, untrustedField } from './contract.ts'
-import type { ReportError } from './contract.ts'
+import {
+  assetId,
+  date,
+  documentType,
+  id,
+  month,
+  schemaErrors,
+  slug,
+  stripDraftPrefix,
+  text,
+  token,
+  untrustedField,
+  utcInstant,
+} from './contract.ts'
+import type { ContractVersion, ReportError } from './contract.ts'
+import type { ScriptureSourceProofRequestItem } from './sourceProof.ts'
 
 const typedReference = z.strictObject({
   _type: z.literal('reference'),
@@ -77,28 +97,53 @@ const referenceOnly = z.strictObject({
   practiceStatus: z.literal('notConfigured'),
   usageRightsConfirmed: z.literal(false).optional(),
 })
+const providedWebp = z.strictObject({
+  _type: z.literal('scriptureReference').optional(),
+  reference: text,
+  translation: z.literal('WEBP'),
+  textStatus: z.literal('provided'),
+  passage: text,
+  usageRightsConfirmed: z.literal(true),
+  practiceStatus: z.enum(['notConfigured', 'configured']),
+})
+const scriptureV2 = z.discriminatedUnion('textStatus', [referenceOnly, providedWebp])
 const comparisonSide = z.strictObject({ _type: z.literal('comparisonSide').optional(), title: text, body })
-const blockShapes = {
-  statementBlock: z.strictObject({ ...keyed, text, label: text.optional() }),
-  richTextBlock: z.strictObject({ ...keyed, body }),
-  scriptureBlock: z.strictObject({ ...keyed, scripture: referenceOnly }),
-  comparisonBlock: z.strictObject({ ...keyed, left: comparisonSide, right: comparisonSide, footer: text.optional() }),
-  visualCardsBlock: z.strictObject({ ...keyed, cards: z.array(z.strictObject({
-    ...keyed, _type: z.literal('visualCard'), title: text, body: text.optional(),
-  })).min(1) }),
-  connectedSequenceBlock: z.strictObject({
-    ...keyed, steps: z.array(z.strictObject({ ...keyed, _type: z.literal('sequenceStep'), title: text, body: text })).min(2),
-    cycle: z.boolean().optional(), returnCaption: text.optional(), conclusion: text.optional(),
-  }).refine(value => !value.cycle || Boolean(value.returnCaption), { path: ['returnCaption'] }),
-  reflectionBlock: z.strictObject({
-    ...keyed, question: text, closing: text.optional(),
-    choices: z.array(z.strictObject({ ...keyed, _type: z.literal('reflectionChoice'), label: text, prompt: text })).min(2).optional(),
-  }),
-  optionalStudyBlock: z.strictObject({
-    ...keyed, title: text, body, scriptures: z.array(referenceOnly.extend({ _key: token })).optional(),
-  }),
-  prayerBlock: z.strictObject({ ...keyed, paragraphs: z.array(text).min(1) }),
+
+function makeBlockShapes(version: ContractVersion) {
+  const scriptureSchema = version === 2 ? scriptureV2 : referenceOnly
+  const keyedScriptureSchema = version === 2
+    ? z.discriminatedUnion('textStatus', [
+        referenceOnly.extend({ _key: token }),
+        providedWebp.extend({ _key: token }),
+      ])
+    : referenceOnly.extend({ _key: token })
+  return {
+    statementBlock: z.strictObject({ ...keyed, text, label: text.optional() }),
+    richTextBlock: z.strictObject({ ...keyed, body }),
+    scriptureBlock: z.strictObject({ ...keyed, scripture: scriptureSchema }),
+    comparisonBlock: z.strictObject({ ...keyed, left: comparisonSide, right: comparisonSide, footer: text.optional() }),
+    visualCardsBlock: z.strictObject({ ...keyed, cards: z.array(z.strictObject({
+      ...keyed, _type: z.literal('visualCard'), title: text, body: text.optional(),
+    })).min(1) }),
+    connectedSequenceBlock: z.strictObject({
+      ...keyed, steps: z.array(z.strictObject({ ...keyed, _type: z.literal('sequenceStep'), title: text, body: text })).min(2),
+      cycle: z.boolean().optional(), returnCaption: text.optional(), conclusion: text.optional(),
+    }).refine(value => !value.cycle || Boolean(value.returnCaption), { path: ['returnCaption'] }),
+    reflectionBlock: z.strictObject({
+      ...keyed, question: text, closing: text.optional(),
+      choices: z.array(z.strictObject({ ...keyed, _type: z.literal('reflectionChoice'), label: text, prompt: text })).min(2).optional(),
+    }),
+    optionalStudyBlock: z.strictObject({
+      ...keyed, title: text, body, scriptures: z.array(keyedScriptureSchema).optional(),
+    }),
+    prayerBlock: z.strictObject({ ...keyed, paragraphs: z.array(text).min(1) }),
+  }
 }
+
+const blockShapesByVersion = {
+  1: makeBlockShapes(1),
+  2: makeBlockShapes(2),
+} as const
 const introBlockTypes = new Set(['statementBlock', 'richTextBlock', 'scriptureBlock'])
 const companionLink = z.strictObject({
   ...keyed, _type: z.literal('companionLink'),
@@ -109,72 +154,138 @@ const companionLink = z.strictObject({
 const header = z.object({ _id: id, _type: documentType })
 const common = { ...header.shape, title: text }
 const withdrawable = { withdrawn: z.boolean().optional() }
-const schemas = {
-  challengeSeries: z.strictObject({
-    ...common, slug: slugField, description: text.optional(),
-    startDate: date.optional(), endDate: date.optional(), coverImage,
-  }),
-  challenge: z.strictObject({
-    ...common, ...withdrawable, slug: slugField,
-    challengeType: z.enum(['teaching', 'discipline', 'reflection', 'memorization']),
-    series: typedReference.optional(), sequence: positiveInteger.optional(),
-    releaseAt: z.iso.datetime({ offset: true }).optional(),
-    keywords: z.array(z.string()).optional(), supersedesChallengeIds: z.array(id).optional(),
-    primaryScripture: referenceOnly, screens: z.array(screen).min(1),
-    summary: text.optional(), companionLinks: z.array(companionLink).optional(),
-  }),
-  monthlyPublication: z.strictObject({
-    ...common, ...withdrawable, yearMonth: month,
-    year: positiveInteger.optional(), month: z.number().int().min(1).max(12).optional(),
-    subtitle: text.optional(), coverImage, defaultSeries: typedReference.optional(),
-    previewNews: typedReference.optional(),
-    publicationStatus: z.enum(['held', 'scheduled']).optional(),
-    rosterFinalization: z.strictObject({
-      _type: z.literal('object').optional(),
-      isFinalized: z.boolean(),
-      rosterVersion: positiveInteger,
-      finalizedChallengeIds: z.array(id),
-    }).optional(),
-    introduction: z.strictObject({
-      _type: z.literal('monthlyIntroduction').optional(),
-      previewScreens: z.array(introScreen).optional(),
-      welcomeScreen: introScreen.omit({ _key: true }).extend({ _key: token.optional() }).optional(),
-    }).optional(),
-    slots: z.array(z.strictObject({
-      ...keyed, _type: z.literal('monthlyCalendarSlot'), date, dayOfMonth: positiveInteger.max(31),
-      slotStatus: z.enum(['scheduled', 'withdrawn']), challenge: typedReference.optional(),
-      withdrawalReason: text.optional(),
-    })),
-    discoveries: z.array(z.strictObject({
-      ...keyed, _type: z.literal('monthlyDiscovery'), discoverySlug: slug, title: text,
-      qualifyingChallenges: z.array(typedReference).min(1), card: typedReference.optional(),
-      reservedCardId: id.optional(),
-    })).optional(),
-    fullMonthCard: z.strictObject({
-      _type: z.literal('object').optional(), title: text, card: typedReference.optional(),
-      reservedCardId: id.optional(),
-    }).optional(),
-  }),
-  scriptureCard: z.strictObject({
-    ...common, ...withdrawable, internalTitle: text.optional(), slug: slugField, artwork: image,
-    assetRevision: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/), illustrationAlt: text, accessibleTranscription: text,
-    scriptureCitation: z.strictObject({
-      _type: z.literal('object').optional(), book: text, reference: text, translation: text,
-      usageRightsConfirmed: z.literal(false).optional(),
-    }), theologicalThemes: z.array(z.string()).optional(),
-    keywords: z.array(z.string()).optional(), rightsAndAttribution: z.strictObject({
-      _type: z.literal('object').optional(), attribution: text, rightsStatus: text, usageRightsConfirmed: z.boolean().optional(),
-    }),
-    cardCategory: z.enum(['monthlyThematic', 'monthlyFull', 'foundation', 'tutorial', 'specialExperience']), plannedYearMonth: month.optional(),
-    plannedCollection: text.optional(), sortOrder: positiveInteger.optional(), shareEligible: z.literal(false).optional(),
-    publicationStatus: z.enum(['held', 'released']).optional(),
-  }),
-  newsArticle: z.strictObject({
-    ...common, ...withdrawable, slug: slugField,
-    category: z.enum(['monthlyPreview', 'ministryUpdate', 'announcement']),
-    summary: text, body, coverImage, publishOnDate: date, relatedMonth: typedReference.optional(),
-  }),
+
+const challengeSeriesSchema = z.strictObject({
+  ...common, slug: slugField, description: text.optional(),
+  startDate: date.optional(), endDate: date.optional(), coverImage,
+})
+
+const newsArticleSchema = z.strictObject({
+  ...common, ...withdrawable, slug: slugField,
+  category: z.enum(['monthlyPreview', 'ministryUpdate', 'announcement']),
+  summary: text, body, coverImage, publishOnDate: date, relatedMonth: typedReference.optional(),
+})
+
+const monthlyBaseShape = {
+  ...common, ...withdrawable, yearMonth: month,
+  year: positiveInteger.optional(), month: z.number().int().min(1).max(12).optional(),
+  subtitle: text.optional(), coverImage, defaultSeries: typedReference.optional(),
+  previewNews: typedReference.optional(),
+  publicationStatus: z.enum(['held', 'scheduled']).optional(),
+  rosterFinalization: z.strictObject({
+    _type: z.literal('object').optional(),
+    isFinalized: z.boolean(),
+    rosterVersion: positiveInteger,
+    finalizedChallengeIds: z.array(id),
+  }).optional(),
+  introduction: z.strictObject({
+    _type: z.literal('monthlyIntroduction').optional(),
+    previewScreens: z.array(introScreen).optional(),
+    welcomeScreen: introScreen.omit({ _key: true }).extend({ _key: token.optional() }).optional(),
+  }).optional(),
+  discoveries: z.array(z.strictObject({
+    ...keyed, _type: z.literal('monthlyDiscovery'), discoverySlug: slug, title: text,
+    qualifyingChallenges: z.array(typedReference).min(1), card: typedReference.optional(),
+    reservedCardId: id.optional(),
+  })).optional(),
+  fullMonthCard: z.strictObject({
+    _type: z.literal('object').optional(), title: text, card: typedReference.optional(),
+    reservedCardId: id.optional(),
+  }).optional(),
 }
+
+const scriptureCardBaseShape = {
+  ...common, ...withdrawable, internalTitle: text.optional(), slug: slugField, artwork: image,
+  assetRevision: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/), illustrationAlt: text, accessibleTranscription: text,
+  theologicalThemes: z.array(z.string()).optional(),
+  keywords: z.array(z.string()).optional(), rightsAndAttribution: z.strictObject({
+    _type: z.literal('object').optional(), attribution: text, rightsStatus: text, usageRightsConfirmed: z.boolean().optional(),
+  }),
+  cardCategory: z.enum(['monthlyThematic', 'monthlyFull', 'foundation', 'tutorial', 'specialExperience']), plannedYearMonth: month.optional(),
+  plannedCollection: text.optional(), sortOrder: positiveInteger.optional(), shareEligible: z.literal(false).optional(),
+  publicationStatus: z.enum(['held', 'released']).optional(),
+}
+
+const schemasByVersion = {
+  1: {
+    challengeSeries: challengeSeriesSchema,
+    challenge: z.strictObject({
+      ...common, ...withdrawable, slug: slugField,
+      challengeType: z.enum(['teaching', 'discipline', 'reflection', 'memorization']),
+      series: typedReference.optional(), sequence: positiveInteger.optional(),
+      releaseAt: z.iso.datetime({ offset: true }).optional(),
+      keywords: z.array(z.string()).optional(), supersedesChallengeIds: z.array(id).optional(),
+      primaryScripture: referenceOnly, screens: z.array(screen).min(1),
+      summary: text.optional(), companionLinks: z.array(companionLink).optional(),
+    }),
+    monthlyPublication: z.strictObject({
+      ...monthlyBaseShape,
+      slots: z.array(z.strictObject({
+        ...keyed, _type: z.literal('monthlyCalendarSlot'), date, dayOfMonth: positiveInteger.max(31),
+        slotStatus: z.enum(['scheduled', 'withdrawn']), challenge: typedReference.optional(),
+        withdrawalReason: text.optional(),
+      })),
+    }),
+    scriptureCard: z.strictObject({
+      ...scriptureCardBaseShape,
+      scriptureCitation: z.strictObject({
+        _type: z.literal('object').optional(), book: text, reference: text, translation: text,
+        usageRightsConfirmed: z.literal(false).optional(),
+      }),
+    }),
+    newsArticle: newsArticleSchema,
+  },
+  2: {
+    challengeSeries: challengeSeriesSchema,
+    challenge: z.strictObject({
+      ...common, ...withdrawable, slug: slugField,
+      challengeType: z.enum(['teaching', 'discipline', 'reflection', 'memorization']),
+      series: typedReference.optional(), sequence: positiveInteger.optional(),
+      releasePolicy: z.literal('monthly').optional(),
+      releaseAt: z.iso.datetime({ offset: true }).optional(),
+      keywords: z.array(z.string()).optional(), supersedesChallengeIds: z.array(id).optional(),
+      primaryScripture: scriptureV2, screens: z.array(screen).min(1),
+      summary: text.optional(), companionLinks: z.array(companionLink).optional(),
+    }),
+    monthlyPublication: z.strictObject({
+      ...monthlyBaseShape,
+      releaseContractVersion: z.literal(2).optional(),
+      availableAt: utcInstant.optional(),
+      previewAvailableAt: utcInstant.optional(),
+      slots: z.array(z.strictObject({
+        ...keyed, _type: z.literal('monthlyCalendarSlot'), date, dayOfMonth: positiveInteger.max(31),
+        slotStatus: z.enum(['scheduled', 'break', 'withdrawn']), challenge: typedReference.optional(),
+        availableAt: utcInstant.optional(),
+        withdrawalReason: text.optional(),
+      })),
+    }),
+    scriptureCard: z.strictObject({
+      ...scriptureCardBaseShape,
+      scriptureCitation: z.strictObject({
+        _type: z.literal('object').optional(), book: text, reference: text, translation: text,
+        usageRightsConfirmed: z.boolean().optional(),
+      }).superRefine((citation, context) => {
+        const translation = citation.translation.trim()
+        if (translation === 'WEBP') {
+          if (citation.usageRightsConfirmed !== true) {
+            context.addIssue({
+              code: 'custom',
+              message: 'WEBP Scripture Card requires truthful usageRightsConfirmed: true',
+              path: ['usageRightsConfirmed'],
+            })
+          }
+        } else if (citation.usageRightsConfirmed === true) {
+          context.addIssue({
+            code: 'custom',
+            message: 'only pinned WEBP citations may set usageRightsConfirmed: true',
+            path: ['usageRightsConfirmed'],
+          })
+        }
+      }),
+    }),
+    newsArticle: newsArticleSchema,
+  },
+} as const
 
 export type InspectedDocument = {
   id: string
@@ -182,6 +293,7 @@ export type InspectedDocument = {
   raw: Record<string, unknown>
   slug: string | null
   references: { id: string; path: string; asset: boolean; weak?: boolean; expectedType?: string }[]
+  embeddedWebpItems: ScriptureSourceProofRequestItem[]
 }
 
 const identityField = new Set(['_id', '_ref', 'current', 'reservedCardId'])
@@ -199,14 +311,33 @@ export function inspectDocument(
   report: ReportError,
   reserved: (value: string) => boolean,
   reservedDate: (value: string) => boolean,
+  version: ContractVersion = 1,
 ): InspectedDocument | undefined {
   const base = header.safeParse(raw)
   if (!base.success || !isPlainObject(raw)) {
-    if (!base.success) schemaErrors(path, base.error, report)
+    if (!base.success) schemaErrors(path, base.error, report, version)
     return
   }
   const { _id, _type } = base.data
-  const document: InspectedDocument = { id: _id, type: _type, raw, slug: null, references: [] }
+  const document: InspectedDocument = { id: _id, type: _type, raw, slug: null, references: [], embeddedWebpItems: [] }
+  const schemas = schemasByVersion[version]
+  const blockShapes = blockShapesByVersion[version]
+
+  function collectProvidedWebp(value: unknown, at: string) {
+    if (version !== 2 || !isPlainObject(value)) return
+    if (value.textStatus === 'provided' && value.translation === 'WEBP'
+      && typeof value.reference === 'string' && typeof value.passage === 'string') {
+      document.embeddedWebpItems.push({
+        documentId: _id,
+        path: at,
+        kind: 'challenge-passage',
+        reference: value.reference.trim(),
+        translation: 'WEBP',
+        passage: value.passage.trim(),
+        usageRightsConfirmed: value.usageRightsConfirmed === true,
+      })
+    }
+  }
 
   function visit(value: unknown, at: string, field: string, parent?: Record<string, unknown>) {
     if (typeof value === 'string') {
@@ -255,7 +386,7 @@ export function inspectDocument(
     if (value._type === 'image' && !isPlainObject(value.asset)) {
       report(`${at}.asset`, 'expected a reference to an inventoried image asset')
     }
-    if (value._type === 'file') report(at, 'version 1 supports PNG image assets only')
+    if (value._type === 'file') report(at, `version ${version} supports PNG image assets only`)
     for (const [key, child] of Object.entries(value)) {
       const childPath = `${at}.${untrustedField(key)}`
       if (deferredApprovalField.has(key)) report(childPath, 'approval metadata is outside the offline contract')
@@ -267,7 +398,7 @@ export function inspectDocument(
   }
 
   const parsed = schemas[_type].safeParse(raw)
-  if (!parsed.success) schemaErrors(path, parsed.error, report)
+  if (!parsed.success) schemaErrors(path, parsed.error, report, version)
   visit(raw, path, '')
   const parsedSlug = slugField.safeParse(raw.slug)
   if (parsedSlug.success) document.slug = parsedSlug.data.current
@@ -276,8 +407,27 @@ export function inspectDocument(
     if (baseId !== `month-${raw.yearMonth}`) {
       report(`${path}._id`, 'expected month-YYYY-MM matching yearMonth')
     }
-    if (monthlyReleaseContract(raw) !== 'legacy') {
-      report(path, 'version 1 offline package supports legacy monthly release contract only; version 2 fields are not active')
+    const contract = monthlyReleaseContract(raw)
+    if (version === 1) {
+      if (contract !== 'legacy') {
+        report(path, 'version 1 offline package supports legacy monthly release contract only; version 2 fields are not active')
+      }
+    } else {
+      if (contract === 'invalid') {
+        report(path, 'invalid, null, unknown, or mixed monthly release contract markers')
+      } else if (contract === 'v2') {
+        const schedule = validateMonthlySchedule({ ...raw, _id: baseId })
+        if (!schedule.ok) {
+          const schedulePath = schedule.slotIndex !== undefined ? `${path}.slots[${schedule.slotIndex}]` : `${path}.availableAt`
+          report(schedulePath, `invalid version 2 monthly schedule (${schedule.reason})`)
+        }
+        if (Array.isArray(raw.discoveries) && raw.discoveries.length > 0) {
+          report(`${path}.discoveries`, 'version 2 months do not support monthly discovery awards')
+        }
+        if (Object.hasOwn(raw, 'fullMonthCard') && raw.fullMonthCard !== undefined) {
+          report(`${path}.fullMonthCard`, 'version 2 months do not support fullMonthCard awards')
+        }
+      }
     }
     if (isPlainObject(raw.rosterFinalization) && Array.isArray(raw.rosterFinalization.finalizedChallengeIds)) {
       raw.rosterFinalization.finalizedChallengeIds.forEach((entry, index) => {
@@ -290,10 +440,22 @@ export function inspectDocument(
   }
   if (_type === 'challenge') {
     if (hasChallengeReleasePolicy(raw)) {
-      report(`${path}.releasePolicy`, 'version 2 releasePolicy is not active in the version 1 offline contract')
+      if (version === 1) {
+        report(`${path}.releasePolicy`, 'version 2 releasePolicy is not active in the version 1 offline contract')
+      } else {
+        if (readChallengeReleasePolicy(raw) !== 'monthly') {
+          report(`${path}.releasePolicy`, 'releasePolicy must be "monthly" when present')
+        }
+        if (hasChallengeStandaloneReleaseAt(raw)) {
+          report(`${path}.releaseAt`, 'monthly-managed Challenge cannot define standalone releaseAt')
+        }
+      }
     }
     if (parsed.success && !sanitizeScripture(raw.primaryScripture)) {
       report(`${path}.primaryScripture`, 'primaryScripture did not pass accepted gateway validation')
+    }
+    if (parsed.success) {
+      collectProvidedWebp(raw.primaryScripture, `${path}.primaryScripture`)
     }
     if (parsed.success && !hasValidCompanionLinks(raw.companionLinks)) {
       report(`${path}.companionLinks`, 'companionLinks did not pass accepted gateway validation')
@@ -307,13 +469,27 @@ export function inspectDocument(
       && raw.illustrationAlt.trim().toLowerCase() === raw.accessibleTranscription.trim().toLowerCase()) {
       report(`${path}.accessibleTranscription`, 'accessibleTranscription must be distinct from illustrationAlt')
     }
+    if (version === 2 && parsed.success && isPlainObject(raw.scriptureCitation)
+      && typeof raw.scriptureCitation.translation === 'string'
+      && raw.scriptureCitation.translation.trim() === 'WEBP') {
+      document.embeddedWebpItems.push({
+        documentId: _id,
+        path: `${path}.scriptureCitation`,
+        kind: 'scripture-card-citation',
+        book: typeof raw.scriptureCitation.book === 'string' ? raw.scriptureCitation.book.trim() : undefined,
+        reference: typeof raw.scriptureCitation.reference === 'string' ? raw.scriptureCitation.reference.trim() : '',
+        translation: 'WEBP',
+        accessibleTranscription: typeof raw.accessibleTranscription === 'string' ? raw.accessibleTranscription.trim() : undefined,
+        usageRightsConfirmed: raw.scriptureCitation.usageRightsConfirmed === true,
+      })
+    }
   }
   if (_type === 'newsArticle') {
     if (raw.category === 'monthlyPreview') {
       const relatedMonth = ref(raw.relatedMonth)
       if (typeof relatedMonth !== 'string' || baseId !== `news-preview-${relatedMonth.slice(6)}` || !relatedMonth.startsWith('month-')) {
         report(`${path}.relatedMonth`, 'monthly preview requires the matching month reference and news-preview-YYYY-MM ID')
-      } else {
+      } else if (version === 1) {
         const parsedYM = parseYearMonth(relatedMonth.slice(6))
         if (parsedYM && typeof raw.publishOnDate === 'string') {
           const minPreviewDate = computeAdvancePreviewStartDate(parsedYM.year, parsedYM.month)
@@ -340,8 +516,17 @@ export function inspectDocument(
           return
         }
         const shape = blockShapes[block._type as keyof typeof blockShapes].safeParse(block)
-        if (!shape.success) schemaErrors(blockPath, shape.error, report)
-        else if (!sanitizeBlock(block)) report(blockPath, 'block did not pass the current projection')
+        if (!shape.success) schemaErrors(blockPath, shape.error, report, version)
+        else {
+          if (!sanitizeBlock(block)) report(blockPath, 'block did not pass the current projection')
+          if (block._type === 'scriptureBlock') {
+            collectProvidedWebp(block.scripture, `${blockPath}.scripture`)
+          } else if (block._type === 'optionalStudyBlock' && Array.isArray(block.scriptures)) {
+            block.scriptures.forEach((entry, sIndex) => {
+              collectProvidedWebp(entry, `${blockPath}.scriptures[${sIndex}]`)
+            })
+          }
+        }
         if (block._type === 'statementBlock' && /alexis/i.test(String(block.label ?? ''))) {
           report(`${blockPath}.label`, 'test-only statement cannot use Alexis attribution')
         }

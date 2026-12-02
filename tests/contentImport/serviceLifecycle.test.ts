@@ -9,6 +9,7 @@ import { SYNTHETIC_SERIES_ID } from '../../src/gateway/fixtures/stagingAcceptanc
 import { sha256 } from '../../scripts/contentImport/packageFiles.ts'
 import { planImport } from '../../scripts/contentImport/plan.ts'
 import type { PassedPlanImportResult } from '../../scripts/contentImport/plan.ts'
+import { PINNED_WEBP_SOURCE_METADATA } from '../../scripts/contentImport/sourceProof.ts'
 import {
   computePlanDigest,
   computeSafeCleanupOrder,
@@ -813,4 +814,181 @@ test('rejects malformed expected-ID pre/post preservation records, wrong asset/f
   const cl5 = await planAndVerifyOfflineCleanup(planResult, cr5.ownedReceipt, truthyGuardTransport, makeCleanupAuth(cr5.ownedReceipt.transactionId))
   assert.equal(cl5.status, 'held')
   assert.ok(cl5.holdReasons.includes('revision-guard-unsupported'))
+})
+
+test('v2 reference-only tranche completes offline lifecycle while embedded WEBP tranche holds at preflight and create without invoking transport', async t => {
+  async function buildV2LifecycleTranche(embeddedWebp: boolean) {
+    const dir = await mkdtemp(join(tmpdir(), 'quartz-v2-lifecycle-'))
+    t.after(() => rm(dir, { recursive: true, force: true }))
+    const challengeId = 'qa-v2-lc-challenge'
+    const monthId = 'month-2026-12'
+    const rawDocuments: Record<string, unknown>[] = [
+      {
+        _id: challengeId,
+        _type: 'challenge',
+        title: 'Synthetic v2 Lifecycle Challenge',
+        slug: slug('qa-v2-lc-challenge'),
+        challengeType: 'teaching',
+        releasePolicy: 'monthly',
+        primaryScripture: embeddedWebp
+          ? {
+              _type: 'scriptureReference',
+              reference: 'Psalm 19:1',
+              translation: 'WEBP',
+              textStatus: 'provided',
+              passage: 'Synthetic placeholder awaiting #514 verifier.',
+              usageRightsConfirmed: true,
+              practiceStatus: 'notConfigured',
+            }
+          : {
+              _type: 'scriptureReference',
+              reference: 'Psalm 19:1',
+              translation: 'Not configured',
+              textStatus: 'referenceOnly',
+              practiceStatus: 'notConfigured',
+            },
+        screens: [{
+          _key: 'screen-1',
+          _type: 'challengeScreen',
+          blocks: [{ _key: 'stmt-1', _type: 'statementBlock', text: 'Synthetic v2 teaching.' }],
+        }],
+      },
+      {
+        _id: monthId,
+        _type: 'monthlyPublication',
+        yearMonth: '2026-12',
+        year: 2026,
+        month: 12,
+        title: 'Synthetic v2 Lifecycle Month',
+        releaseContractVersion: 2,
+        availableAt: '2026-12-01T05:00:00Z',
+        publicationStatus: 'scheduled',
+        coverImage: { _type: 'image', asset: ref(assetId), alt: 'Synthetic pixel' },
+        introduction: {
+          _type: 'monthlyIntroduction',
+          previewScreens: [{
+            _key: 'preview-1',
+            _type: 'introductionScreen',
+            blocks: [{ _key: 'p-stmt', _type: 'statementBlock', text: 'Synthetic preview.' }],
+          }],
+          welcomeScreen: {
+            _key: 'welcome-1',
+            _type: 'introductionScreen',
+            blocks: [{ _key: 'w-stmt', _type: 'statementBlock', text: 'Synthetic welcome.' }],
+          },
+        },
+        slots: [
+          {
+            _key: 'day-01',
+            _type: 'monthlyCalendarSlot',
+            date: '2026-12-01',
+            dayOfMonth: 1,
+            slotStatus: 'scheduled',
+            challenge: ref(challengeId),
+          },
+          {
+            _key: 'day-02',
+            _type: 'monthlyCalendarSlot',
+            date: '2026-12-02',
+            dayOfMonth: 2,
+            slotStatus: 'break',
+          },
+        ],
+      },
+    ]
+    const payloadBytes = Buffer.from(JSON.stringify(rawDocuments))
+    const manifest: Record<string, unknown> = {
+      version: 2,
+      target: { projectId: '80016lrq', dataset: 'staging' },
+      packageId: embeddedWebp ? 'quartz-v2-lc-webp' : 'quartz-v2-lc-refonly',
+      provenance: { testOnly: true, source: 'Generated offline v2 lifecycle fixture' },
+      payload: { path: 'payload.json', format: 'json', sha256: sha256(payloadBytes) },
+      documents: [
+        { id: challengeId, type: 'challenge', intendedMonth: '2026-12', slotDates: ['2026-12-01'], references: [] },
+        { id: monthId, type: 'monthlyPublication', intendedMonth: '2026-12', slotDates: ['2026-12-01', '2026-12-02'], references: [challengeId] },
+      ],
+      assets: [{
+        id: assetId,
+        path: 'pixel.png',
+        sha256: sha256(png),
+        rights: { attribution: 'Test fixture', basis: 'Synthetic pixel', scope: 'private-staging-test' },
+      }],
+      conflictPolicy: 'create-only',
+      cleanup: { owner: 'v2-operator', documentIds: [challengeId, monthId], assets: 'retain' },
+    }
+    if (embeddedWebp) {
+      manifest.scriptureSource = {
+        translation: 'WEBP',
+        editionId: 'engwebp',
+        artifactFormat: 'usfm-zip',
+        artifactSha256: PINNED_WEBP_SOURCE_METADATA.artifacts['usfm-zip'].sha256,
+      }
+    }
+    await writeFile(join(dir, 'pixel.png'), png)
+    await writeFile(join(dir, 'payload.json'), payloadBytes)
+    await writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest))
+    const planResult = await planImport(dir)
+    assert.equal(planResult.packageValidation, 'passed', JSON.stringify(planResult.issues))
+    return { planResult: planResult as PassedPlanImportResult, rawDocuments }
+  }
+
+  // 1. Reference-only v2 tranche completes full offline lifecycle
+  const refOnly = await buildV2LifecycleTranche(false)
+  const mem = makeInMemoryTransport()
+  const pf = await runOfflineServicePreflight(refOnly.planResult, mem.transport)
+  assert.equal(pf.status, 'passed', JSON.stringify(pf.holdReasons))
+  const createAuth: CreateAuthorization = {
+    action: 'strict-create',
+    owner: 'v2-operator',
+    planDigest: computePlanDigest(refOnly.planResult),
+    target: { projectId: '80016lrq', dataset: 'staging' },
+    documentIds: refOnly.planResult.plan.documents.map(doc => doc.id),
+  }
+  const cr = await runOfflineStrictCreateAndReadback(refOnly.planResult, pf, refOnly.rawDocuments, mem.transport, createAuth)
+  assert.equal(cr.status, 'verified')
+  assert.ok(cr.ownedReceipt)
+  const cleanupAuth: CleanupAuthorization = {
+    action: 'cleanup',
+    owner: 'v2-operator',
+    planDigest: computePlanDigest(refOnly.planResult),
+    transactionId: cr.ownedReceipt.transactionId,
+    target: { projectId: '80016lrq', dataset: 'staging' },
+    documentIds: refOnly.planResult.plan.documents.map(doc => doc.id),
+    retainAssets: true,
+  }
+  const cl = await planAndVerifyOfflineCleanup(refOnly.planResult, cr.ownedReceipt, mem.transport, cleanupAuth)
+  assert.equal(cl.status, 'verified')
+  assert.deepEqual(cl.verifiedRetainedAssetIds, [assetId])
+
+  // 2. Embedded WEBP v2 tranche holds fail-closed at preflight and create without invoking transport
+  const webp = await buildV2LifecycleTranche(true)
+  let transportInvoked = false
+  const guardTransport: StagingTransport = {
+    ...makeInMemoryTransport().transport,
+    async queryRawPreflight() {
+      transportInvoked = true
+      throw new Error('should not invoke queryRawPreflight while sourceProof is held')
+    },
+    async strictCreateDocuments() {
+      transportInvoked = true
+      throw new Error('should not invoke strictCreateDocuments while sourceProof is held')
+    },
+  }
+  const webpPf = await runOfflineServicePreflight(webp.planResult, guardTransport)
+  assert.equal(webpPf.status, 'held')
+  assert.ok(webpPf.holdReasons.includes('source-proof-pending-or-held'))
+  assert.equal(transportInvoked, false)
+
+  const webpCreateAuth: CreateAuthorization = {
+    action: 'strict-create',
+    owner: 'v2-operator',
+    planDigest: computePlanDigest(webp.planResult),
+    target: { projectId: '80016lrq', dataset: 'staging' },
+    documentIds: webp.planResult.plan.documents.map(doc => doc.id),
+  }
+  const webpCr = await runOfflineStrictCreateAndReadback(webp.planResult, webpPf, webp.rawDocuments, guardTransport, webpCreateAuth)
+  assert.equal(webpCr.status, 'held')
+  assert.equal(webpCr.outcome, 'authorization-or-target-rejected')
+  assert.ok(webpCr.holdReasons.includes('source-proof-pending-or-held'))
+  assert.equal(transportInvoked, false)
 })

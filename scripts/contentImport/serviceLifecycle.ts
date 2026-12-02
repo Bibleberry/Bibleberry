@@ -318,6 +318,9 @@ export async function runOfflineServicePreflight(
   const requiredReservedControlIds = resolvedControls.ids
   const assetIds = planResult.plan.assets.map(asset => asset.id).sort()
   const holdReasons = verifyTransportSafety(transport)
+  if (planResult.plan.sourceProof.held) {
+    holdReasons.push('source-proof-pending-or-held')
+  }
   if (!resolvedControls.ok) {
     holdReasons.push('invalid-additional-reserved-control-ids')
   }
@@ -583,6 +586,9 @@ export async function runOfflineStrictCreateAndReadback(
   }
 
   const rejectReasons = verifyTransportSafety(transport)
+  if (planResult.plan.sourceProof.held) {
+    rejectReasons.push('source-proof-pending-or-held')
+  }
   if (preflight.status !== 'passed' || preflight.planDigest !== planDigest) {
     rejectReasons.push('preflight-not-passed-for-plan')
   }

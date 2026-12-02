@@ -4,6 +4,7 @@ import {
   validateAndProjectMonthPreview,
   validateAndProjectNewsArticle,
 } from '../../src/gateway/monthlyProjection.ts'
+import { parseMonthlyReleaseInstant } from '../../src/gateway/monthlyRelease.ts'
 import { isReleasedCard, isScheduledMonth } from '../../src/gateway/publicationIntent.ts'
 import { isPlainObject, validateAndProjectChallenge } from '../../src/gateway/projection.ts'
 import type { GatewayServerContext } from '../../src/gateway/types.ts'
@@ -31,19 +32,23 @@ export interface DocumentDeliveryAssessment {
   readonly currentlyReleased: boolean | 'not-evaluated'
   readonly releasePhase?: 'advancePreview' | 'active' | 'historical' | 'released' | 'unreleased'
   readonly releaseReason?: string
+  readonly releaseContractVersion?: 1 | 2
+  readonly releasedSlotCount?: number
+  readonly awardSurfaceCount?: number
 }
 
 export interface TrancheDeliveryAssessment {
   readonly contractId: string
   readonly supportsVersion2Monthly: boolean
   readonly evaluationDate: string | null
+  readonly evaluationNowIso?: string | null
   readonly documents: readonly DocumentDeliveryAssessment[]
   readonly importReady: false
 }
 
 /**
- * Explicit target-adapter boundary so a future accepted #515 version 2 monthly
- * delivery adapter can be plugged in without rewriting package validation or planning.
+ * Explicit target-adapter boundary supporting both legacy-v1 and accepted #525
+ * version 2 monthly delivery adapters without rewriting package validation or planning.
  */
 export interface DeliveryContractAdapter {
   readonly contractId: string
@@ -52,6 +57,7 @@ export interface DeliveryContractAdapter {
     documents: ReadonlyMap<string, InspectedDocument>,
     target: { readonly projectId: string; readonly dataset: string },
     clock?: DeliveryEvaluationClock,
+    sourceProofHeldDocumentIds?: ReadonlySet<string>,
   ): TrancheDeliveryAssessment
 }
 
@@ -120,30 +126,39 @@ function projectChallengeForGateway(
   for (const candidate of documents.values()) {
     if (candidate.type !== 'monthlyPublication' || candidate.id.startsWith('drafts.')) continue
     const rawSlots = Array.isArray(candidate.raw.slots) ? candidate.raw.slots : []
-    const matchingSlots = rawSlots
-      .filter(slot => isPlainObject(slot) && refString(slot.challenge) === baseId)
-      .map(slot => {
-        const record = slot as Record<string, unknown>
-        return {
-          _key: record._key,
-          dayOfMonth: record.dayOfMonth,
-          date: record.date,
-          slotStatus: record.slotStatus,
-          challengeRef: baseId,
-        }
-      })
-    if (matchingSlots.length > 0) {
-      monthlyAssignments.push({
-        _id: candidate.id,
-        yearMonth: candidate.raw.yearMonth,
-        year: candidate.raw.year,
-        month: candidate.raw.month,
-        title: candidate.raw.title,
-        publicationStatus: candidate.raw.publicationStatus,
-        withdrawn: candidate.raw.withdrawn,
-        slots: matchingSlots,
-      })
-    }
+    const referencesChallenge = rawSlots.some(slot => isPlainObject(slot) && refString(slot.challenge) === baseId)
+    if (!referencesChallenge) continue
+
+    const projectedSlots = rawSlots.map(slot => {
+      if (!isPlainObject(slot)) return slot
+      const slotRef = refString(slot.challenge)
+      return {
+        _key: slot._key,
+        dayOfMonth: slot.dayOfMonth,
+        date: slot.date,
+        slotStatus: slot.slotStatus,
+        ...(slotRef ? { challengeRef: slotRef } : {}),
+        ...(Object.hasOwn(slot, 'availableAt') ? { availableAt: slot.availableAt } : {}),
+        ...(Object.hasOwn(slot, 'withdrawalReason') ? { withdrawalReason: slot.withdrawalReason } : {}),
+      }
+    })
+    monthlyAssignments.push({
+      _id: candidate.id,
+      yearMonth: candidate.raw.yearMonth,
+      year: candidate.raw.year,
+      month: candidate.raw.month,
+      title: candidate.raw.title,
+      publicationStatus: candidate.raw.publicationStatus,
+      withdrawn: candidate.raw.withdrawn,
+      ...(Object.hasOwn(candidate.raw, 'releaseContractVersion')
+        ? { releaseContractVersion: candidate.raw.releaseContractVersion }
+        : {}),
+      ...(Object.hasOwn(candidate.raw, 'availableAt') ? { availableAt: candidate.raw.availableAt } : {}),
+      ...(Object.hasOwn(candidate.raw, 'previewAvailableAt')
+        ? { previewAvailableAt: candidate.raw.previewAvailableAt }
+        : {}),
+      slots: projectedSlots,
+    })
   }
 
   return {
@@ -203,8 +218,7 @@ function projectMonthForGateway(
       : undefined
     return {
       ...slot,
-      ...(challengeRef ? { rawChallengeRef: challengeRef } : {}),
-      challenge: publishedChallenge,
+      ...(challengeRef ? { rawChallengeRef: challengeRef, challenge: publishedChallenge } : {}),
     }
   })
 
@@ -248,14 +262,7 @@ function projectNewsForGateway(
   const relatedMonthRef = refString(raw.relatedMonth)
   const monthDoc = relatedMonthRef ? documents.get(relatedMonthRef) : undefined
   const publishedMonth = monthDoc && !monthDoc.id.startsWith('drafts.') && monthDoc.type === 'monthlyPublication'
-    ? {
-        _id: monthDoc.id,
-        yearMonth: monthDoc.raw.yearMonth,
-        year: monthDoc.raw.year,
-        month: monthDoc.raw.month,
-        publicationStatus: monthDoc.raw.publicationStatus,
-        withdrawn: monthDoc.raw.withdrawn,
-      }
+    ? projectMonthForGateway(monthDoc, documents, target)
     : undefined
   const coverImage = projectCoverImage(raw.coverImage, target)
   return {
@@ -418,6 +425,185 @@ export const legacyDeliveryAdapter: DeliveryContractAdapter = {
       contractId: this.contractId,
       supportsVersion2Monthly: this.supportsVersion2Monthly,
       evaluationDate,
+      documents: assessed,
+      importReady: false,
+    }
+  },
+}
+
+/**
+ * Isolated read-only adapter that delegates delivery eligibility checks to the
+ * accepted #525 versioned monthly delivery gateway validators while preserving
+ * full legacy-v1 parity and enforcing source-proof holds (#514 pending).
+ */
+export const v2DeliveryAdapter: DeliveryContractAdapter = {
+  contractId: 'v2-monthly-delivery',
+  supportsVersion2Monthly: true,
+
+  evaluateTranche(documents, target, clock, sourceProofHeldDocumentIds): TrancheDeliveryAssessment {
+    const validClock = clock && isValidCivilDate(clock.authorizedLocalDate) ? clock : undefined
+    const evaluationDate = validClock?.authorizedLocalDate ?? null
+    const evaluationNowIso = validClock
+      ? (validClock.nowIso ?? `${validClock.authorizedLocalDate}T12:00:00Z`)
+      : null
+    const nowTime = evaluationNowIso
+      ? (parseMonthlyReleaseInstant(evaluationNowIso) ?? Number.NaN)
+      : Number.NaN
+    const serverContext: GatewayServerContext | undefined = evaluationDate
+      ? {
+          authorizedLocalDate: evaluationDate,
+          effectiveTimeZone: 'UTC',
+        }
+      : undefined
+
+    const heldIds = sourceProofHeldDocumentIds ?? new Set<string>()
+    const eligibleDocuments = heldIds.size === 0
+      ? documents
+      : new Map(
+          [...documents.entries()].filter(([, doc]) => !(doc.type === 'challenge' && heldIds.has(doc.id))),
+        )
+
+    const assessed: DocumentDeliveryAssessment[] = [...documents.keys()].sort().map(baseId => {
+      const document = documents.get(baseId)!
+      const publicationIntent = derivePublicationIntent(document)
+      if (!evaluationDate || !serverContext) {
+        return {
+          id: document.id,
+          type: document.type,
+          publicationIntent,
+          preparedValid: true,
+          currentlyReleased: 'not-evaluated',
+        }
+      }
+
+      if (document.type === 'challengeSeries') {
+        return {
+          id: document.id,
+          type: document.type,
+          publicationIntent,
+          preparedValid: true,
+          currentlyReleased: false,
+          releasePhase: 'unreleased',
+          releaseReason: 'not-standalone-deliverable',
+        }
+      }
+
+      if (heldIds.has(document.id)) {
+        return {
+          id: document.id,
+          type: document.type,
+          publicationIntent,
+          preparedValid: true,
+          currentlyReleased: false,
+          releasePhase: 'unreleased',
+          releaseReason: 'pendingSourceProof',
+        }
+      }
+
+      if (document.type === 'challenge') {
+        const projected = projectChallengeForGateway(document, documents)
+        const result = validateAndProjectChallenge(projected, nowTime, evaluationDate)
+        return {
+          id: document.id,
+          type: document.type,
+          publicationIntent,
+          preparedValid: true,
+          currentlyReleased: result.ok,
+          releasePhase: result.ok ? 'released' : 'unreleased',
+          ...(result.ok ? {} : { releaseReason: result.reason }),
+        }
+      }
+
+      if (document.type === 'newsArticle') {
+        const projected = projectNewsForGateway(document, eligibleDocuments, target)
+        const result = validateAndProjectNewsArticle(projected, evaluationDate, undefined, nowTime)
+        return {
+          id: document.id,
+          type: document.type,
+          publicationIntent,
+          preparedValid: true,
+          currentlyReleased: result.ok,
+          releasePhase: result.ok ? 'released' : 'unreleased',
+          ...(result.ok ? {} : { releaseReason: result.reason }),
+        }
+      }
+
+      if (document.type === 'scriptureCard') {
+        const result = evaluateScriptureCardLegacy(document)
+        return {
+          id: document.id,
+          type: document.type,
+          publicationIntent,
+          preparedValid: true,
+          ...result,
+        }
+      }
+
+      const yearMonth = typeof document.raw.yearMonth === 'string' ? document.raw.yearMonth : ''
+      const projected = projectMonthForGateway(document, eligibleDocuments, target)
+      const detail = validateAndProjectMonthDetail(
+        projected,
+        yearMonth,
+        serverContext,
+        { sanityProjectId: target.projectId, sanityDataset: target.dataset },
+        nowTime,
+      )
+      if (detail.ok) {
+        const contractVer: 1 | 2 = detail.document.releaseContractVersion === 2 ? 2 : 1
+        const releasedSlotCount = detail.document.month.slots.filter(slot => slot.availability === 'available').length
+        const awardSurfaceCount = detail.document.month.discoveries.length
+        return {
+          id: document.id,
+          type: document.type,
+          publicationIntent,
+          preparedValid: true,
+          currentlyReleased: true,
+          releasePhase: detail.document.month.phase,
+          releaseContractVersion: contractVer,
+          releasedSlotCount,
+          awardSurfaceCount,
+        }
+      }
+
+      const preview = validateAndProjectMonthPreview(projected, yearMonth, serverContext, nowTime)
+      if (preview.ok) {
+        const contractVer: 1 | 2 = preview.document.releaseContractVersion === 2 ? 2 : 1
+        return {
+          id: document.id,
+          type: document.type,
+          publicationIntent,
+          preparedValid: true,
+          currentlyReleased: true,
+          releasePhase: 'advancePreview',
+          releaseContractVersion: contractVer,
+          releasedSlotCount: 0,
+          awardSurfaceCount: 0,
+        }
+      }
+
+      const hasHeldScheduledChallenge = Array.isArray(document.raw.slots) && document.raw.slots.some(slot => {
+        if (!isPlainObject(slot) || slot.slotStatus !== 'scheduled') return false
+        const cRef = refString(slot.challenge)
+        const cDoc = cRef ? documents.get(cRef) : undefined
+        return Boolean(cDoc && heldIds.has(cDoc.id))
+      })
+
+      return {
+        id: document.id,
+        type: document.type,
+        publicationIntent,
+        preparedValid: true,
+        currentlyReleased: false,
+        releasePhase: 'unreleased',
+        releaseReason: detail.reason === 'embargoed' && hasHeldScheduledChallenge ? 'pendingSourceProof' : detail.reason,
+      }
+    })
+
+    return {
+      contractId: this.contractId,
+      supportsVersion2Monthly: this.supportsVersion2Monthly,
+      evaluationDate,
+      evaluationNowIso,
       documents: assessed,
       importReady: false,
     }

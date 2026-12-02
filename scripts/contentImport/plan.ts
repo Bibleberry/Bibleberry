@@ -2,21 +2,34 @@ import { createHash } from 'node:crypto'
 import { validateStagingTarget } from '../staging-fixtures.ts'
 import { realpath } from 'node:fs/promises'
 import { crc32 } from 'node:zlib'
+import { computeAdvancePreviewStartDate, parseYearMonth } from '../../src/gateway/localRelease.ts'
+import {
+  hasChallengeReleasePolicy,
+  isValidMonthlyManagedChallengeMarkers,
+  monthlyReleaseContract,
+} from '../../src/gateway/monthlyRelease.ts'
 import { isPlainObject } from '../../src/gateway/projection.ts'
 import { contractVersion, isReservedDate, isReservedIdentity, manifestSchema, schemaErrors, stagingTarget, stripDraftPrefix } from './contract.ts'
-import type { Manifest, ReportIssue } from './contract.ts'
-import { derivePublicationIntent, legacyDeliveryAdapter } from './deliveryAdapter.ts'
+import type { ContractVersion, Manifest, ReportIssue } from './contract.ts'
+import { derivePublicationIntent, legacyDeliveryAdapter, v2DeliveryAdapter } from './deliveryAdapter.ts'
 import type { DeliveryContractAdapter, DeliveryEvaluationClock } from './deliveryAdapter.ts'
 import { inspectDocument } from './documents.ts'
 import type { InspectedDocument } from './documents.ts'
 import { decodeUtf8, InputError, parseDocuments, parseJson, readPackageFile, sha256 } from './packageFiles.ts'
+import {
+  evaluateScriptureSourceProof,
+  isPinnedWebpArtifactDigest,
+  toPlanSourceProofBinding,
+} from './sourceProof.ts'
+import type { ScriptureSourceProofVerifier } from './sourceProof.ts'
 
 export const PENDING_LIVE_INTERFACE =
-  'SanityRawStagingTransport (separately authorized live adapter pending #504/#514/#515)'
+  'SanityRawStagingTransport (separately authorized live adapter pending #504/#514)'
 
 export interface PlanImportOptions {
   readonly deliveryAdapter?: DeliveryContractAdapter
   readonly evaluationClock?: DeliveryEvaluationClock
+  readonly sourceProofVerifier?: ScriptureSourceProofVerifier
 }
 
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
@@ -85,20 +98,21 @@ export async function planImport(directory: string, env: {
   SANITY_PROJECT_ID?: string
   SANITY_DATASET?: string
 } = {}, options: PlanImportOptions = {}) {
-  const adapter = options.deliveryAdapter ?? legacyDeliveryAdapter
+  let resolvedVersion: ContractVersion = contractVersion
+  let adapter: DeliveryContractAdapter = options.deliveryAdapter ?? legacyDeliveryAdapter
   const issues: ReportIssue[] = []
   const report = (path: string, message: string) => issues.push({ path, message })
-  const base = {
-    contractVersion,
-    mode: 'offline-dry-run',
+  const makeBase = () => ({
+    contractVersion: resolvedVersion,
+    mode: 'offline-dry-run' as const,
     target: stagingTarget,
     deliveryContract: adapter.contractId,
-    importReady: false,
-    servicePreflight: 'not-run',
-    delivery: 'not-run',
+    importReady: false as const,
+    servicePreflight: 'not-run' as const,
+    delivery: 'not-run' as const,
     pendingLiveInterface: PENDING_LIVE_INTERFACE,
-  } as const
-  const invalid = () => ({ ...base, packageValidation: 'failed' as const, issues })
+  })
+  const invalid = () => ({ ...makeBase(), packageValidation: 'failed' as const, issues })
   if (!validateStagingTarget(env).valid) {
     report('target', 'environment target must match the pinned staging target')
     return invalid()
@@ -117,12 +131,25 @@ export async function planImport(directory: string, env: {
   let rows: unknown[]
   try {
     manifestBytes = await readPackageFile(root, 'manifest.json', 'manifest')
-    const result = manifestSchema.safeParse(parseJson(decodeUtf8(manifestBytes, 'manifest'), 'manifest'))
+    const rawManifest = parseJson(decodeUtf8(manifestBytes, 'manifest'), 'manifest')
+    const detectedVersion: ContractVersion = isPlainObject(rawManifest) && rawManifest.version === 2 ? 2 : 1
+    const result = manifestSchema.safeParse(rawManifest)
     if (!result.success) {
-      schemaErrors('manifest', result.error, report)
+      resolvedVersion = detectedVersion
+      schemaErrors('manifest', result.error, report, detectedVersion)
       return invalid()
     }
     manifest = result.data
+    resolvedVersion = manifest.version
+    adapter = options.deliveryAdapter ?? (resolvedVersion === 2 ? v2DeliveryAdapter : legacyDeliveryAdapter)
+    if (resolvedVersion === 2 && !adapter.supportsVersion2Monthly) {
+      report('deliveryAdapter', 'version 2 package requires a version 2 capable delivery adapter')
+      return invalid()
+    }
+    if (manifest.version === 2 && manifest.scriptureSource
+      && !isPinnedWebpArtifactDigest(manifest.scriptureSource.artifactFormat, manifest.scriptureSource.artifactSha256)) {
+      report('manifest.scriptureSource.artifactSha256', 'artifactSha256 does not match the pinned official engwebp digest')
+    }
     const bytes = await readPackageFile(root, manifest.payload.path, 'manifest.payload.path')
     if (sha256(bytes) !== manifest.payload.sha256) {
       report('manifest.payload.sha256', 'does not match the package payload')
@@ -179,7 +206,7 @@ export async function planImport(directory: string, env: {
   const slugs = new Set<string>()
   rows.forEach((row, index) => {
     const path = `documents[${index}]`
-    const document = inspectDocument(row, path, report, isReservedIdentity, isReservedDate)
+    const document = inspectDocument(row, path, report, isReservedIdentity, isReservedDate, resolvedVersion)
     if (!document) return
     const baseId = stripDraftPrefix(document.id)
     if (documents.has(baseId)) report(`${path}._id`, 'duplicate document identity or draft/published pair')
@@ -221,6 +248,7 @@ export async function planImport(directory: string, env: {
       report(`${match.path}.references`, 'must list exactly the referenced base document IDs once each')
     }
     if (document.type === 'monthlyPublication' && Array.isArray(raw.slots)) {
+      const monthContract = monthlyReleaseContract(raw)
       const dates = new Set<string>()
       const challenges = new Set<unknown>()
       raw.slots.forEach((slot, index) => {
@@ -242,6 +270,15 @@ export async function planImport(directory: string, env: {
           if (challenges.has(challenge)) report(`${slotPath}.challenge`, 'Challenge is assigned to more than one slot')
           challenges.add(challenge)
           linkedSlots.set(challenge, [...(linkedSlots.get(challenge) ?? []), slot.date])
+          const challengeDoc = documents.get(challenge)?.document
+          if (challengeDoc && challengeDoc.type === 'challenge') {
+            if (monthContract === 'v2' && slot.slotStatus === 'scheduled' && !isValidMonthlyManagedChallengeMarkers(challengeDoc.raw)) {
+              report(`${slotPath}.challenge`, 'v2 scheduled slot requires a monthly-managed Challenge without standalone releaseAt')
+            }
+            if (monthContract === 'legacy' && hasChallengeReleasePolicy(challengeDoc.raw)) {
+              report(`${slotPath}.challenge`, 'legacy month slot cannot reference a Challenge with version 2 releasePolicy')
+            }
+          }
         }
       })
       if (declared && (declared.intendedMonth !== raw.yearMonth || !equalSet(dates, declared.slotDates))) {
@@ -259,9 +296,22 @@ export async function planImport(directory: string, env: {
       report(`${match.path}.intendedMonth`, 'must match plannedYearMonth when supplied')
     }
     const relatedMonth = referenceValue(raw.relatedMonth)
-    if (declared && document.type === 'newsArticle' && typeof relatedMonth === 'string'
-      && declared.intendedMonth !== relatedMonth.slice(6)) {
-      report(`${match.path}.intendedMonth`, 'must match the related month')
+    if (declared && document.type === 'newsArticle' && typeof relatedMonth === 'string') {
+      if (declared.intendedMonth !== relatedMonth.slice(6)) {
+        report(`${match.path}.intendedMonth`, 'must match the related month')
+      }
+      if (resolvedVersion === 2 && raw.category === 'monthlyPreview' && relatedMonth.startsWith('month-')) {
+        const monthDoc = documents.get(relatedMonth)?.document
+        if (monthDoc && monthDoc.type === 'monthlyPublication' && monthlyReleaseContract(monthDoc.raw) === 'legacy') {
+          const parsedYM = parseYearMonth(relatedMonth.slice(6))
+          if (parsedYM && typeof raw.publishOnDate === 'string') {
+            const minPreviewDate = computeAdvancePreviewStartDate(parsedYM.year, parsedYM.month)
+            if (raw.publishOnDate < minPreviewDate) {
+              report(`${path}.publishOnDate`, 'monthly preview publishOnDate precedes the advance preview start date')
+            }
+          }
+        }
+      }
     }
   }
   for (const [baseId, { document }] of documents) {
@@ -276,25 +326,65 @@ export async function planImport(directory: string, env: {
     if (!usedAssets.has(asset.id)) report(`manifest.assets[${index}].id`, 'inventoried asset has no document reference')
   })
 
+  const embeddedWebpItems = [...documents.values()]
+    .flatMap(entry => entry.document.embeddedWebpItems)
+    .sort((left, right) =>
+      left.documentId < right.documentId ? -1
+        : left.documentId > right.documentId ? 1
+          : left.path < right.path ? -1
+            : left.path > right.path ? 1 : 0)
+
+  if (embeddedWebpItems.length > 0 && (manifest.version !== 2 || !manifest.scriptureSource)) {
+    report('manifest.scriptureSource', 'embedded WEBP Scripture requires pinned engwebp scriptureSource metadata in manifest')
+  }
+
   if (issues.length) return invalid()
+
+  const sourceProof = await evaluateScriptureSourceProof(
+    embeddedWebpItems,
+    manifest.version === 2 ? manifest.scriptureSource : undefined,
+    options.sourceProofVerifier,
+  )
+  if (sourceProof.status === 'verification-failed' || sourceProof.status === 'invalid-source-pin') {
+    const failedItems = sourceProof.itemResults.filter(item =>
+      item.status === 'mismatch' || item.status === 'unsupported-reference')
+    if (failedItems.length > 0) {
+      for (const item of failedItems) {
+        report(item.path, item.reason ?? `scripture source proof failed (${item.status})`)
+      }
+    } else {
+      report('sourceProof', sourceProof.holdReasons.join('; ') || 'scripture source proof failed')
+    }
+    return invalid()
+  }
+
   const inspectedByBaseId = new Map<string, InspectedDocument>(
     [...documents.entries()].map(([baseId, entry]) => [baseId, entry.document]),
   )
-  const deliveryAssessment = adapter.evaluateTranche(inspectedByBaseId, stagingTarget, options.evaluationClock)
+  const deliveryAssessment = adapter.evaluateTranche(
+    inspectedByBaseId,
+    stagingTarget,
+    options.evaluationClock,
+    new Set(sourceProof.heldDocumentIds),
+  )
   return {
-    ...base,
+    ...makeBase(),
     packageValidation: 'passed' as const,
     pendingValidation: [
       'pinned-WEBP (#514)',
-      'v2-month-and-delivery-contract (#515)',
       'asset-legal-rights-and-pixel-decoding',
       'live-staging-authorization-and-service-adapter',
     ],
+    sourceProof,
     deliveryAssessment,
     issues,
     plan: {
       packageId: manifest.packageId,
       testOnly: true,
+      contractVersion: resolvedVersion,
+      deliveryContract: adapter.contractId,
+      supportsVersion2Monthly: adapter.supportsVersion2Monthly,
+      sourceProof: toPlanSourceProofBinding(sourceProof),
       manifestSha256: sha256(manifestBytes),
       payloadSha256: manifest.payload.sha256,
       conflictPolicy: manifest.conflictPolicy,

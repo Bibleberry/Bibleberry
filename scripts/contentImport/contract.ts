@@ -1,8 +1,12 @@
 import { z } from 'zod'
 import { EXPECTED_DATASET, EXPECTED_PROJECT_ID } from '../staging-fixtures.ts'
 import { isValidCivilDate, YEAR_MONTH_PATTERN } from '../../src/gateway/localRelease.ts'
+import { parseMonthlyReleaseInstant } from '../../src/gateway/monthlyRelease.ts'
 
 export const contractVersion = 1
+export const v2ContractVersion = 2
+export const supportedContractVersions = [1, 2] as const
+export type ContractVersion = (typeof supportedContractVersions)[number]
 export const stagingTarget = { projectId: EXPECTED_PROJECT_ID, dataset: EXPECTED_DATASET }
 const documentId = /^(?:drafts\.)?[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/
 const safeToken = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/
@@ -15,11 +19,11 @@ export const digest = z.string().regex(/^[0-9a-f]{64}$/)
 export const slug = z.string().max(96).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
 export const month = z.string().regex(YEAR_MONTH_PATTERN)
 export const date = z.string().refine(isValidCivilDate)
+export const utcInstant = z.string().refine(value => parseMonthlyReleaseInstant(value) !== undefined)
 export const text = z.string().trim().min(1)
 export const assetId = z.string().regex(imageId)
 
-export const manifestSchema = z.strictObject({
-  version: z.literal(contractVersion),
+const manifestBaseShape = {
   target: z.strictObject({
     projectId: z.literal(stagingTarget.projectId),
     dataset: z.literal(stagingTarget.dataset),
@@ -42,7 +46,28 @@ export const manifestSchema = z.strictObject({
   })),
   conflictPolicy: z.literal('create-only'),
   cleanup: z.strictObject({ owner: token, documentIds: z.array(id), assets: z.literal('retain') }),
+}
+
+export const scriptureSourceSchema = z.strictObject({
+  translation: z.literal('WEBP'),
+  editionId: z.literal('engwebp'),
+  artifactFormat: z.enum(['usfm-zip', 'vpl-zip']),
+  artifactSha256: digest,
+  sourceDate: date.optional(),
 })
+
+export const manifestV1Schema = z.strictObject({
+  version: z.literal(1),
+  ...manifestBaseShape,
+})
+
+export const manifestV2Schema = z.strictObject({
+  version: z.literal(2),
+  ...manifestBaseShape,
+  scriptureSource: scriptureSourceSchema.optional(),
+})
+
+export const manifestSchema = z.discriminatedUnion('version', [manifestV1Schema, manifestV2Schema])
 
 export type Manifest = z.infer<typeof manifestSchema>
 export type ReportIssue = { path: string; message: string }
@@ -52,13 +77,13 @@ export function untrustedField(field: string): string {
   return /^[a-zA-Z_][a-zA-Z0-9_]{0,30}$/.test(field) ? field : '<field>'
 }
 
-export function schemaErrors(path: string, error: z.ZodError, report: ReportError): void {
+export function schemaErrors(path: string, error: z.ZodError, report: ReportError, version: ContractVersion = 1): void {
   for (const issue of error.issues) {
     const field = issue.path.reduce<string>((prefix, part) =>
       typeof part === 'number' ? `${prefix}[${part}]` : `${prefix}.${untrustedField(String(part))}`, path)
     report(field, issue.code === 'unrecognized_keys'
-      ? 'contains fields outside the version 1 contract'
-      : 'missing or invalid value for the version 1 contract')
+      ? `contains fields outside the version ${version} contract`
+      : `missing or invalid value for the version ${version} contract`)
   }
 }
 
