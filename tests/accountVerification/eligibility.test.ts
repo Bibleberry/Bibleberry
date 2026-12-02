@@ -249,3 +249,19 @@ test('malformed Welcome content prevents trusted award admission without editori
   assert.equal(rejected.decision, 'defer')
   assert.doesNotMatch(JSON.stringify(rejected), /INVALID_WELCOME_SENTINEL|trusted-2026-09/)
 })
+
+test('v2 versioned month defers with deferVersionedMonth even when legacy rosterFinalization and Cards exist', () => {
+  const legacyMonth = makeTrustedMonth(YM)
+  const v2Month = {
+    ...legacyMonth,
+    releaseContractVersion: 2,
+    availableAt: `${YM}-01T14:00:00Z`,
+    releaseEvidence: { releaseContractVersion: 2, availableAt: `${YM}-01T14:00:00Z` },
+  }
+  const decision = decide({
+    awardId: 'card:monthly:' + YM + ':full-month',
+    completedChallengeIds: [canonical(YM, 1), canonical(YM, 2), canonical(YM, 3)],
+    month: found(v2Month),
+  })
+  assert.deepEqual(decision, { decision: 'deferVersionedMonth' })
+})

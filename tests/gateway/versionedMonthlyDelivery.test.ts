@@ -176,21 +176,78 @@ test('v2 exact UTC boundaries, extreme timezones, batch withholding, and linked 
     relatedMonth: v2Month,
   }
 
-  // Far-future request (e.g. 2099-01 in 2026) answers neutral 404 without contacting Sanity
-  let farFutureFetches = 0
-  const farFutureRes = await handleGatewayRequest(
-    new Request('https://gateway.test/api/months/2099-01'),
-    ENV,
-    {
-      getNow: () => new Date('2026-12-01T12:00:00Z'),
-      fetchImpl: async () => {
-        farFutureFetches += 1
-        throw new Error('Must not contact Sanity for far-future month')
+  // Valid April program scheduled 3 months early (Jan 15 preview, Feb 15 program): no arbitrary lead cap,
+  // and identical UTC availability across extreme timezones spanning different local calendar months.
+  {
+    const earlyApril = makeSparseV2Month(ym, [makeScheduledSlot(ym, 1, ch1)], {
+      previewAvailableAt: '2098-01-15T14:00:00Z',
+      availableAt: '2098-02-15T14:00:00Z',
+      releaseEvidence: {
+        releaseContractVersion: 2,
+        previewAvailableAt: '2098-01-15T14:00:00Z',
+        availableAt: '2098-02-15T14:00:00Z',
       },
-    },
-  )
-  assert.equal(farFutureRes.status, 404)
-  assert.equal(farFutureFetches, 0)
+    })
+    const earlyNews = { ...previewNews, publishOnDate: '2098-01-15', relatedMonth: earlyApril }
+
+    // Jan 15 preview (3 months ahead of April) succeeds; detail/progress/direct remain 404
+    const jan15 = new Date('2098-01-15T14:00:00Z')
+    const pRes = await handleGatewayRequest(
+      new Request(`https://gateway.test/api/months/${ym}/preview`, { headers: { 'X-Bibleberry-Timezone': 'Pacific/Niue' } }),
+      ENV,
+      { getNow: () => jan15, fetchImpl: async () => new Response(JSON.stringify({ result: earlyApril }), { status: 200 }) },
+    )
+    assert.equal(pRes.status, 200)
+    assert.equal(validateAndProjectNewsArticle(earlyNews, '2098-01-15', 'monthlyPreview', jan15.getTime()).ok, true)
+    const dJan15 = await handleGatewayRequest(
+      new Request(`https://gateway.test/api/months/${ym}`),
+      ENV,
+      { getNow: () => jan15, fetchImpl: async () => new Response(JSON.stringify({ result: earlyApril }), { status: 200 }) },
+    )
+    assert.equal(dJan15.status, 404)
+
+    // Feb 15 program (2 months ahead of April) succeeds consistently on Month detail, progress, and direct Challenge
+    const feb15 = new Date('2098-02-15T14:00:00Z')
+    const dFeb15 = await handleGatewayRequest(
+      new Request(`https://gateway.test/api/months/${ym}`),
+      ENV,
+      { getNow: () => feb15, fetchImpl: async () => new Response(JSON.stringify({ result: earlyApril }), { status: 200 }) },
+    )
+    assert.equal(dFeb15.status, 200)
+    const progFeb15 = await handleGatewayRequest(
+      new Request(`https://gateway.test/api/months/${ym}/progress`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ completedChallengeIds: [`cms:${ch1._id}`] }),
+      }),
+      ENV,
+      { getNow: () => feb15, fetchImpl: async () => new Response(JSON.stringify({ result: earlyApril }), { status: 200 }) },
+    )
+    assert.equal(progFeb15.status, 200)
+    assert.equal(
+      validateAndProjectChallenge({ ...ch1, monthlyAssignments: [earlyApril] }, feb15.getTime(), '2098-02-15').ok,
+      true,
+    )
+
+    // Same UTC instant spanning different local calendar months (Feb 28 in Pacific/Niue vs Mar 1 in Pacific/Kiritimati)
+    const monthBoundaryUtc = new Date('2098-02-28T23:30:00Z')
+    for (const tz of ['Pacific/Niue', 'Pacific/Kiritimati']) {
+      const tzRes = await handleGatewayRequest(
+        new Request(`https://gateway.test/api/months/${ym}`, { headers: { 'X-Bibleberry-Timezone': tz } }),
+        ENV,
+        { getNow: () => monthBoundaryUtc, fetchImpl: async () => new Response(JSON.stringify({ result: earlyApril }), { status: 200 }) },
+      )
+      assert.equal(tzRes.status, 200, `Expected identical v2 UTC admission in ${tz}`)
+    }
+
+    // Genuine absent far-future month answers neutral 404
+    const absentRes = await handleGatewayRequest(
+      new Request('https://gateway.test/api/months/2099-01'),
+      ENV,
+      { getNow: () => new Date('2026-12-01T12:00:00Z'), fetchImpl: async () => new Response(JSON.stringify({ result: null }), { status: 200 }) },
+    )
+    assert.equal(absentRes.status, 404)
+  }
 
   // 1ms before previewAvailableAt — even in UTC+14 (Pacific/Kiritimati where local date is already 2098-03-21)
   const beforePreview = new Date('2098-03-20T13:59:59.999Z')

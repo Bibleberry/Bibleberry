@@ -627,14 +627,6 @@ async function fetchMonthDocument(
   return { ok: true, rawDoc: upstream.result }
 }
 
-function addCalendarMonths(yearMonth: string, delta: number): string {
-  const ordinal = Number(yearMonth.slice(0, 4)) * 12 + Number(yearMonth.slice(5, 7)) - 1 + delta
-  const clamped = Math.max(0, ordinal)
-  const year = String(Math.floor(clamped / 12)).padStart(4, '0')
-  const month = String((clamped % 12) + 1).padStart(2, '0')
-  return `${year}-${month}`
-}
-
 async function handleMonthPreviewRequest(
   request: Request,
   rawYearMonth: string,
@@ -649,10 +641,6 @@ async function handleMonthPreviewRequest(
 
   const diagnostics = createRouteDiagnostics('monthPreview', options.logger)
   const { nowTime, serverContext } = buildRequestReleaseContext(request, options)
-  const currentYearMonth = serverContext.authorizedLocalDate.slice(0, 7)
-  if (rawYearMonth > addCalendarMonths(currentYearMonth, 2)) {
-    return monthUnavailableResponse(diagnostics, corsHeaders, rawYearMonth, 'releaseGate', 'notYetReleased')
-  }
 
   const fetched = await fetchMonthDocument(
     rawYearMonth,
@@ -688,10 +676,6 @@ async function handleMonthDetailRequest(
 
   const diagnostics = createRouteDiagnostics('monthDetail', options.logger)
   const { nowTime, serverContext } = buildRequestReleaseContext(request, options)
-  const currentYearMonth = serverContext.authorizedLocalDate.slice(0, 7)
-  if (rawYearMonth > addCalendarMonths(currentYearMonth, 1)) {
-    return monthUnavailableResponse(diagnostics, corsHeaders, rawYearMonth, 'releaseGate', 'notYetReleased')
-  }
 
   const fetched = await fetchMonthDocument(
     rawYearMonth,
@@ -906,10 +890,6 @@ async function handleMonthProgressRequest(
 
   const diagnostics = createRouteDiagnostics('monthProgress', options.logger)
   const { nowTime, serverContext } = buildRequestReleaseContext(request, options)
-  const currentYearMonth = serverContext.authorizedLocalDate.slice(0, 7)
-  if (rawYearMonth > addCalendarMonths(currentYearMonth, 1)) {
-    return monthUnavailableResponse(diagnostics, corsHeaders, rawYearMonth, 'releaseGate', 'notYetReleased')
-  }
 
   const fetched = await fetchMonthDocument(
     rawYearMonth,
