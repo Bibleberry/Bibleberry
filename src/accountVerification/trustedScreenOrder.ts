@@ -63,11 +63,16 @@ export function createTrustedScreenOrderReader(
       || !Array.isArray(raw.monthlyAssignments)) {
       return { status: 'unavailable' }
     }
-    // The trusted query projects only slots linked to this document. A missing or different
-    // reference is malformed; it cannot establish release or permit a legacy fallback.
+    // The trusted query projects the whole declared roster for each assigned month so
+    // date collisions, duplicates, and release markers are validated consistently with Gateway.
     for (const assignment of raw.monthlyAssignments) {
-      if (!isPlainObject(assignment) || !Array.isArray(assignment.slots) || assignment.slots.length !== 1
-        || !isPlainObject(assignment.slots[0]) || assignment.slots[0].challengeRef !== documentId) {
+      if (!isPlainObject(assignment) || !Array.isArray(assignment.slots)) {
+        return { status: 'unavailable' }
+      }
+      const matchingSlots = assignment.slots.filter(
+        slot => isPlainObject(slot) && (slot.challengeRef === documentId || slot.rawChallengeRef === documentId),
+      )
+      if (matchingSlots.length !== 1) {
         return { status: 'unavailable' }
       }
     }

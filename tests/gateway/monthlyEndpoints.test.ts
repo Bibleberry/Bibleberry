@@ -1362,8 +1362,8 @@ test('compatibility stage withholds versioned months and mixed rosters on every 
     relatedMonth: versioned,
   }
   assert.equal(validateAndProjectNewsArticle({ ...news, relatedMonth: legacy }, '2098-05-01').ok, true)
-  assert.deepEqual(validateAndProjectNewsArticle(news, '2098-05-01'), {
-    ok: false, reason: 'invalidCalendarAssignment',
+  assert.deepEqual(validateAndProjectNewsArticle(news, '2098-05-01', undefined, Date.parse('2098-05-01T18:00:00Z')), {
+    ok: false, reason: 'embargoed',
   })
   for (const filter of ['', '?category=monthlyPreview']) {
     const res = await handleGatewayRequest(new Request(`https://gateway.test/api/news${filter}`), TEST_ENV, {

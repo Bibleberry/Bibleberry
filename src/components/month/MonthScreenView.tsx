@@ -61,6 +61,8 @@ function SlotStatusIcon({ status }: { status: MonthSlotPresentation['status'] })
       return <Clock3 size={14} aria-hidden="true" />
     case 'available':
       return <BookOpen size={14} aria-hidden="true" />
+    case 'noChallenge':
+      return null
     case 'comingSoon':
     case 'unavailable':
       return <Lock size={13} aria-hidden="true" />
@@ -228,9 +230,11 @@ export function MonthScreenView({
                   <ol className="month-week__agenda">
                     {week.slots.map(slot => {
                       const displayTitle =
-                        slot.status === 'unavailable'
-                          ? 'Challenge unavailable'
-                          : (slot.title ?? 'Daily Challenge')
+                        slot.status === 'noChallenge'
+                          ? 'No Challenge scheduled'
+                          : slot.status === 'unavailable'
+                            ? 'Challenge unavailable'
+                            : (slot.title ?? 'Daily Challenge')
                       const fullDateLabel = `${slot.weekdayLabel}, ${shortMonth} ${slot.dayOfMonth}, ${month.year}`
 
                       const rowContent = (

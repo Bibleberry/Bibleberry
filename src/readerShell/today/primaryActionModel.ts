@@ -259,6 +259,7 @@ function selectTodaySlot(month: AuthorizedMonth): SlotSelection {
     return { kind: 'none', reason: 'invalidSlot' }
   }
   if (slot.availability === 'comingSoon') return { kind: 'none', reason: 'notYetReleased' }
+  if (slot.availability === 'noChallenge') return { kind: 'none', reason: 'noChallengeScheduled' }
   if (slot.availability === 'unavailable') return { kind: 'none', reason: 'withdrawn' }
   if (slot.availability !== 'available') return { kind: 'none', reason: 'invalidSlot' }
 

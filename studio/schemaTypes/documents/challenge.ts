@@ -1,9 +1,11 @@
-import {hasChallengeReleasePolicy} from '../../../src/gateway/monthlyRelease'
+import {hasChallengeReleasePolicy, readChallengeReleasePolicy} from '../../../src/gateway/monthlyRelease'
 import {defineArrayMember, defineField, defineType} from 'sanity'
 
 type ChallengeValue = {
   _id?: unknown
   importProvenance?: unknown
+  releasePolicy?: unknown
+  releaseAt?: unknown
   slug?: {current?: unknown}
 }
 
@@ -57,6 +59,18 @@ export const challenge = defineType({
       group: 'publishing',
       description: 'Optional deliberate editorial order within an assigned series; do not infer adjacency from consecutive dates.',
       validation: Rule => Rule.integer().min(1),
+    }),
+    defineField({
+      name: 'releasePolicy',
+      title: 'Release policy',
+      type: 'string',
+      group: 'publishing',
+      options: {
+        list: [{title: 'Monthly publication (v2)', value: 'monthly'}],
+        layout: 'radio',
+      },
+      description:
+        'Set to "monthly" for version 2 monthly-managed Challenges. Omit for legacy standalone or legacy monthly Challenges. Managed monthly Challenges cannot fall back to standalone releaseAt.',
     }),
     defineField({
       name: 'releaseAt',
@@ -151,10 +165,21 @@ export const challenge = defineType({
   ],
   validation: Rule => Rule.custom((value) => {
     const document = value as ChallengeValue | undefined
-    if (document && hasChallengeReleasePolicy(document)) {
-      return 'Managed monthly Challenges are withheld until the compatible Studio and readers are accepted.'
-    }
     const issues: {message: string; path: (string)[]}[] = []
+    if (document && hasChallengeReleasePolicy(document)) {
+      const policy = readChallengeReleasePolicy(document)
+      if (policy !== 'monthly') {
+        issues.push({
+          message: 'Challenge releasePolicy must be "monthly" when present (explicit null or unknown values are rejected).',
+          path: ['releasePolicy'],
+        })
+      } else if (Object.hasOwn(document, 'releaseAt') && document.releaseAt !== undefined && document.releaseAt !== '') {
+        issues.push({
+          message: 'Monthly-managed Challenges (releasePolicy: "monthly") cannot set a standalone releaseAt timestamp.',
+          path: ['releaseAt'],
+        })
+      }
+    }
     if (document?.importProvenance !== undefined) {
       const slug = document.slug?.current
       if (typeof slug !== 'string' || slug.length === 0) {

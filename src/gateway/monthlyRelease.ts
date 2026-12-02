@@ -7,26 +7,59 @@ function isRecord(value: unknown): value is Publication {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-/** Raw records must preserve field presence, including an explicitly null discriminator. */
+function hasMarkerField(record: Publication, evidenceKey: string, field: string): boolean {
+  if (Object.hasOwn(record, field)) return true
+  const evidence = record[evidenceKey]
+  return isRecord(evidence) && Object.hasOwn(evidence, field)
+}
+
+function readMarkerField(record: Publication, evidenceKey: string, field: string): unknown {
+  if (Object.hasOwn(record, field)) return record[field]
+  const evidence = record[evidenceKey]
+  if (isRecord(evidence) && Object.hasOwn(evidence, field)) return evidence[field]
+  return undefined
+}
+
+/**
+ * Classifies a month document as `legacy`, `v2`, or `invalid`.
+ * Raw records and field-presence-preserving private GROQ projections (`releaseEvidence`,
+ * `slotReleaseEvidence`, `challengeReleaseEvidence`) preserve explicit `null` markers so
+ * null-only or mixed documents are never silently classified as legacy.
+ */
 export function monthlyReleaseContract(month: Publication): MonthlyReleaseContract {
-  if (Object.hasOwn(month, 'releaseContractVersion')) {
-    return month.releaseContractVersion === 2 ? 'v2' : 'invalid'
+  if (hasMarkerField(month, 'releaseEvidence', 'releaseContractVersion')) {
+    return readMarkerField(month, 'releaseEvidence', 'releaseContractVersion') === 2 ? 'v2' : 'invalid'
   }
-  if (month.hasVersionedMonthlyRelease === true || Object.hasOwn(month, 'availableAt') || Object.hasOwn(month, 'previewAvailableAt')) {
+  if (
+    month.hasVersionedMonthlyRelease === true
+    || hasMarkerField(month, 'releaseEvidence', 'availableAt')
+    || hasMarkerField(month, 'releaseEvidence', 'previewAvailableAt')
+  ) {
     return 'invalid'
   }
   if (Array.isArray(month.slots) && month.slots.some(slot =>
-    isRecord(slot) && (slot.slotStatus === 'break' || Object.hasOwn(slot, 'availableAt')
-      || (isRecord(slot.challenge) && hasChallengeReleasePolicy(slot.challenge))),
+    isRecord(slot) && (
+      slot.slotStatus === 'break'
+      || hasMarkerField(slot, 'slotReleaseEvidence', 'availableAt')
+      || (isRecord(slot.challenge) && hasChallengeReleasePolicy(slot.challenge))
+    ),
   )) {
     return 'invalid'
   }
   return 'legacy'
 }
 
-/** Managed Challenges cannot enter the legacy serving or award path. */
+/** Managed Challenges (including explicit null or unknown policy markers) cannot enter legacy paths. */
 export function hasChallengeReleasePolicy(challenge: object): boolean {
-  return Object.hasOwn(challenge, 'releasePolicy')
+  return hasMarkerField(challenge as Publication, 'challengeReleaseEvidence', 'releasePolicy')
+}
+
+export function readChallengeReleasePolicy(challenge: object): unknown {
+  return readMarkerField(challenge as Publication, 'challengeReleaseEvidence', 'releasePolicy')
+}
+
+export function isMonthlyManagedChallenge(challenge: object): boolean {
+  return readChallengeReleasePolicy(challenge) === 'monthly'
 }
 
 /** An exact UTC instant with millisecond precision at most. Reject calendar normalization. */
@@ -82,9 +115,11 @@ export function validateMonthlySchedule(month: Publication): MonthlySchedule | I
     return { ok: false, reason: 'invalidMonth' }
   }
 
-  const availableAt = parseMonthlyReleaseInstant(month.availableAt)
-  const hasPreview = Object.hasOwn(month, 'previewAvailableAt')
-  const previewAvailableAt = hasPreview ? parseMonthlyReleaseInstant(month.previewAvailableAt) : undefined
+  const availableAt = parseMonthlyReleaseInstant(readMarkerField(month, 'releaseEvidence', 'availableAt'))
+  const hasPreview = hasMarkerField(month, 'releaseEvidence', 'previewAvailableAt')
+  const previewAvailableAt = hasPreview
+    ? parseMonthlyReleaseInstant(readMarkerField(month, 'releaseEvidence', 'previewAvailableAt'))
+    : undefined
   if (availableAt === undefined || (hasPreview && (previewAvailableAt === undefined || previewAvailableAt > availableAt))) {
     return { ok: false, reason: 'invalidSchedule' }
   }
@@ -92,7 +127,8 @@ export function validateMonthlySchedule(month: Publication): MonthlySchedule | I
   const slots: MonthlyReleaseSlot[] = []
   const dates = new Set<string>()
   const challengeIds = new Set<string>()
-  const rawSlots = Object.hasOwn(month, 'slots') ? month.slots : []
+  const hasExplicitSlots = Object.hasOwn(month, 'slots')
+  const rawSlots = hasExplicitSlots ? month.slots : []
   if (!Array.isArray(rawSlots)) return { ok: false, reason: 'invalidSlot' }
 
   for (const [slotIndex, slot] of rawSlots.entries()) {
@@ -100,11 +136,24 @@ export function validateMonthlySchedule(month: Publication): MonthlySchedule | I
       || slot._key !== `day-${slot.date.slice(8)}` || slot.dayOfMonth !== Number(slot.date.slice(8))) {
       return { ok: false, reason: 'invalidSlot', slotIndex }
     }
-    const hasReference = Object.hasOwn(slot, 'rawChallengeRef') || Object.hasOwn(slot, 'challenge')
-    const reference = Object.hasOwn(slot, 'rawChallengeRef')
+    const slotEvidence = isRecord(slot.slotReleaseEvidence) ? slot.slotReleaseEvidence : undefined
+    const hasReference = slotEvidence
+      ? Object.hasOwn(slotEvidence, 'challenge')
+      : Object.hasOwn(slot, 'rawChallengeRef')
+        || Object.hasOwn(slot, 'challengeRef')
+        || Object.hasOwn(slot, 'challenge')
+    const reference = Object.hasOwn(slot, 'rawChallengeRef') && slot.rawChallengeRef !== null
       ? slot.rawChallengeRef
-      : isRecord(slot.challenge) ? slot.challenge._ref : undefined
-    const hasOverride = Object.hasOwn(slot, 'availableAt')
+      : Object.hasOwn(slot, 'challengeRef') && slot.challengeRef !== null
+        ? slot.challengeRef
+        : isRecord(slot.challenge) && typeof slot.challenge._ref === 'string'
+          ? slot.challenge._ref
+          : slotEvidence && isRecord(slotEvidence.challenge)
+            ? slotEvidence.challenge._ref
+            : Object.hasOwn(slot, 'rawChallengeRef')
+              ? slot.rawChallengeRef
+              : undefined
+    const hasOverride = hasMarkerField(slot, 'slotReleaseEvidence', 'availableAt')
 
     if (hasReference && (typeof reference !== 'string' || !/^[A-Za-z0-9_-]+$/.test(reference))) {
       return { ok: false, reason: 'invalidSlot', slotIndex }
@@ -123,14 +172,20 @@ export function validateMonthlySchedule(month: Publication): MonthlySchedule | I
         if (hasReference || hasOverride) return { ok: false, reason: 'invalidSlot', slotIndex }
         slots.push({ date, dayOfMonth, status: 'break' })
         break
-      case 'withdrawn':
-        if (hasOverride || typeof slot.withdrawalReason !== 'string' || !slot.withdrawalReason.trim()) {
+      case 'withdrawn': {
+        const hasReason = Object.hasOwn(slot, 'withdrawalReason')
+          ? typeof slot.withdrawalReason === 'string' && slot.withdrawalReason.trim().length > 0
+          : slot.hasWithdrawalReason === true
+        if (hasOverride || !hasReason) {
           return { ok: false, reason: 'invalidSlot', slotIndex }
         }
         slots.push({ date, dayOfMonth, status: 'withdrawn', ...(challengeId && { challengeId }) })
         break
+      }
       case 'scheduled': {
-        const slotAvailableAt = hasOverride ? parseMonthlyReleaseInstant(slot.availableAt) : availableAt
+        const slotAvailableAt = hasOverride
+          ? parseMonthlyReleaseInstant(readMarkerField(slot, 'slotReleaseEvidence', 'availableAt'))
+          : availableAt
         if (!challengeId || slotAvailableAt === undefined || slotAvailableAt < availableAt) {
           return { ok: false, reason: 'invalidSlot', slotIndex }
         }
