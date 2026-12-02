@@ -117,10 +117,10 @@ jobs:
           tests/accountFeedback/supabaseMergeAcknowledgements.test.ts
           tests/accountRecovery/projection.test.ts
           tests/accountRecovery/reader.test.ts
-          tests/contentImport/deliveryAdapter.test.ts
+          tests/contentImport/delivery.test.ts
+          tests/contentImport/package.test.ts
           tests/contentImport/packageFiles.test.ts
-          tests/contentImport/plan.test.ts
-          tests/contentImport/serviceLifecycle.test.ts
+          tests/contentImport/staging.test.ts
 
       - name: Lint application
         if: steps.scope.outputs.should_run == 'true'

@@ -50,10 +50,10 @@ const reviewedTests = [
   'tests/accountFeedback/supabaseMergeAcknowledgements.test.ts',
   'tests/accountRecovery/projection.test.ts',
   'tests/accountRecovery/reader.test.ts',
-  'tests/contentImport/deliveryAdapter.test.ts',
+  'tests/contentImport/delivery.test.ts',
+  'tests/contentImport/package.test.ts',
   'tests/contentImport/packageFiles.test.ts',
-  'tests/contentImport/plan.test.ts',
-  'tests/contentImport/serviceLifecycle.test.ts',
+  'tests/contentImport/staging.test.ts',
 ]
 
 test('reader-core runs exactly the reviewed hermetic tests without a browser', () => {
