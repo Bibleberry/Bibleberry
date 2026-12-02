@@ -238,16 +238,23 @@ function computePlan(pkg: LoadedPackage, state: StagingState, preflightBlocked: 
     }
     if (!existing) return { kind: 'create', id: document.id, type: document.type }
     if (existing._type !== document.type) return block(`exists in staging as a ${existing._type}`)
-    if (contentDigest(existing) === contentDigest(desired)) return { kind: 'unchanged', id: document.id, type: document.type }
+    // Ownership first: identical content is not proof that this package created the document.
+    if (!owned.has(document.id)) return block('already exists in staging and was not created by this package')
     if (owned.get(document.id) !== contentDigest(existing)) {
-      return block(owned.has(document.id)
-        ? 'was edited in staging after this package imported it; re-export it or remove the edit first'
-        : 'already exists in staging and was not created by this package')
+      return block('was edited in staging after this package imported it; re-export it or remove the edit first')
     }
+    if (contentDigest(existing) === contentDigest(desired)) return { kind: 'unchanged', id: document.id, type: document.type }
     const keys = new Set([...Object.keys(existing), ...Object.keys(desired)].filter(key => !SYSTEM_FIELDS.has(key) && key !== '_id' && key !== '_type'))
     const changedFields = [...keys].filter(key => canonicalJson(existing[key]) !== canonicalJson(desired[key])).sort()
     return { kind: 'update', id: document.id, type: document.type, rev: existing._rev, changedFields }
   })
+  // The receipt is the cleanup record; a package may not silently drop documents it imported.
+  const packageIds = new Set(pkg.documents.map(document => document.id))
+  for (const id of owned.keys()) {
+    if (!packageIds.has(id)) {
+      blocked.push(`${id} was imported by this package but is missing from it; keep it in the package, or run remove first`)
+    }
+  }
   const assets = [...pkg.assets.values()].map(asset => ({
     path: asset.path, sha1: asset.sha1,
     ...(state.assetIds.has(asset.sha1) ? { existingAssetId: state.assetIds.get(asset.sha1)! } : {}),

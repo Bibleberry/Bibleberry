@@ -17,8 +17,8 @@ import { challengeId, makeChallenge, makeDocuments, MONTH_ID, writePackage } fro
 
 const env = { SANITY_WRITE_TOKEN: 'test-token' }
 
-async function packageFrom(documents: unknown[] = makeDocuments()): Promise<LoadedPackage> {
-  const dir = await writePackage(documents)
+async function packageFrom(documents: unknown[] = makeDocuments(), packageId = 'gh-test-2098-05'): Promise<LoadedPackage> {
+  const dir = await writePackage(documents, { packageId })
   try {
     const loaded = await loadPackage(dir)
     if (!loaded.ok) assert.fail(JSON.stringify(loaded.issues))
@@ -155,4 +155,50 @@ test('removal deletes only unedited documents this package owns, keeps images, a
 
   const nothing = await planRemoval(pkg, options)
   assert.match(nothing.blocked.join(''), /no import receipt/)
+})
+
+test('identical content that the package did not create is never claimed, so removal cannot delete it', async () => {
+  const sanity = new FakeSanity()
+  const pkg = await packageFrom()
+  const options = { env, fetchImpl: sanity.fetch }
+
+  // A Studio-authored Challenge that is byte-for-byte what the package would write.
+  const series = pkg.documents.find(document => document.type === 'challengeSeries')!
+  const studioAuthored = sanity.put(series.raw)
+  const plan = await planImport(pkg, options)
+  assert.match(plan.blocked.join('\n'), /gh-test-series-2098-05: already exists in staging and was not created by this package/)
+  await assert.rejects(applyImport(pkg, plan.digest.slice(0, 12), options), /Plan is blocked/)
+  assert.equal(sanity.docs.has(receiptId(pkg.packageId)), false)
+  assert.match((await planRemoval(pkg, options)).blocked.join(''), /no import receipt/)
+  assert.equal(sanity.docs.get(studioAuthored._id)!._rev, studioAuthored._rev)
+})
+
+test('a second package with the same documents cannot take ownership from the first', async () => {
+  const sanity = new FakeSanity()
+  const first = await packageFrom()
+  await importInto(sanity, first)
+  const options = { env, fetchImpl: sanity.fetch }
+
+  const second = await packageFrom(makeDocuments(), 'gh-test-2098-05-copy')
+  const plan = await planImport(second, options)
+  assert.equal(plan.actions.every(action => action.kind === 'blocked'), true)
+  await assert.rejects(applyImport(second, plan.digest.slice(0, 12), options), /Plan is blocked/)
+  assert.equal(sanity.docs.has(receiptId(second.packageId)), false)
+  assert.match((await planRemoval(second, options)).blocked.join(''), /no import receipt/)
+  assert.equal((await planRemoval(first, options)).remove.length, 28)
+})
+
+test('a corrected package cannot silently drop documents it imported', async () => {
+  const sanity = new FakeSanity()
+  const pkg = await packageFrom()
+  await importInto(sanity, pkg)
+  const receiptRev = sanity.docs.get(receiptId(pkg.packageId))!._rev
+  const options = { env, fetchImpl: sanity.fetch }
+
+  const trimmed = await packageFrom(makeDocuments().filter(document => (document as { _type: string })._type !== 'newsArticle'))
+  const plan = await planImport(trimmed, options)
+  assert.match(plan.blocked.join('\n'), /news-preview-2098-05 was imported by this package but is missing from it/)
+  await assert.rejects(applyImport(trimmed, plan.digest.slice(0, 12), options), /Plan is blocked/)
+  assert.equal(sanity.docs.get(receiptId(pkg.packageId))!._rev, receiptRev)
+  assert.equal((await planRemoval(pkg, options)).remove.length, 28)
 })
