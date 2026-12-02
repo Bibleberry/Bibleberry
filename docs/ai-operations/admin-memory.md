@@ -9,7 +9,7 @@ Labels used below:
 - **Observation**: what the records show.
 - **Lesson**: Admin's judgment, open to revision.
 
-*Last consolidated: December 2, 2026 (Mnemonic North #508).*
+*Last consolidated: December 2, 2026 (Mnemonic North #508; subsequent Golden Harvest work).*
 
 ## How Bibleberry came to work this way
 
@@ -63,6 +63,10 @@ Quartz River 3 ([#526](https://github.com/Bibleberry/Bibleberry/pull/526)) and S
 - **Procedure grows by accretion.** Each rule above was added for a real reason, and together they cost more than they saved. Before adding a rule, ask what it removes. When a rule gets in the way, propose deleting it rather than writing an exception on top of it.
 - **Don't build governance to prove independence the tools can't show.** Every agent and Aaron post from one shared GitHub account (`ContraPhilosophy`). A GitHub approval cannot show independence; Aaron's merge is the acceptance act.
 
+- **AI reduces the cost of creating code, not the cost of owning it.** The first populated reader walkthrough exposed ordinary usability problems that substantial synthetic verification had not made obvious: repeated Scripture, redundant controls, and navigation and settings that anticipated needs the launch audience did not have. [#530](https://github.com/Bibleberry/Bibleberry/pull/530) delivered a focused player cleanup; [#531](https://github.com/Bibleberry/Bibleberry/issues/531) commissions the broader simplification. Delete supporting machinery when its purpose is removed; preserve durable reader data, security, accessibility and meaningful ordinary interactions. Trust readers to navigate; protecting reading progress is not the same as anticipating every intention.
+- **An open Issue represents an unfinished outcome, not evidence that we remembered something.** The old departments each generated legitimate assignments and findings, but no one was reducing the total work carried. Completed PRs using `Refs` remained open for broader integration, producing 64 open Issues in the December 2 inventory. Aaron authorized reconciliation: 43 closure operations succeeded, after material residual obligations were transferred to surviving records (especially [accounts #452](https://github.com/Bibleberry/Bibleberry/issues/452#issuecomment-7354398524), [native #480](https://github.com/Bibleberry/Bibleberry/issues/480#issuecomment-7354399628), [staging #334](https://github.com/Bibleberry/Bibleberry/issues/334#issuecomment-7354400988)). Close bounded completed work after acceptance; keep specific unfinished obligations in the relevant existing integration record. A research suggestion or incidental observation need not become an Issue merely because it is plausible. Preserve material findings and historical evidence; don't create another lifecycle to administer them. The aggregate listing was stale after writes, so the arithmetic reduction is not a verified live count.
+- **Use real content to discover what matters, then qualify the actual integrated candidate.** Golden Harvest's real 32-document import and local reader walkthrough ([#504](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7354378657)) made the application tangible. Aaron describes this stage as the rough-in of a house: verify the utilities and wiring before painting. Synthetic suites remain useful, but do not replace representative content, ordinary owner use, or live and native qualification. Avoid speculative polish while actual behavior remains uncertain.
+
 ## Product decisions worth remembering
 
 Each decision below is recorded on its Issue. The specifications are not yet fully reconciled with all of them; PR #527 updates the content-delivery parts.
@@ -74,9 +78,10 @@ Each decision below is recorded on its Issue. The specifications are not yet ful
   - A month's program is released whole when it becomes available; readers may read ahead.
   - Cards may be added after the teaching. Advance preparation is a work habit, not a software rule.
   - BerryMark is useful but not a dependency.
-  - Shelf is deferred until after launch.
+  - Shelf is outside launch scope; the December 2 commission retires its reader-facing subsystem rather than retaining a dormant feature. Any later return requires a new reason and decision.
   - The legacy shell is retired before launch.
   - Previews, featured content, lightweight notices, push reminders (no manipulative engagement) and a light technical publishing overview are needed at launch. Automated News generation is dropped.
+- **December 2 reader simplification (Decision; implementation under review):** [#531](https://github.com/Bibleberry/Bibleberry/issues/531), [PR #532](https://github.com/Bibleberry/Bibleberry/pull/532). Today centers on current teaching; no account promotion or special historical continuation (Aaron explicitly retired independent G02 in [this decision](https://github.com/Bibleberry/Bibleberry/pull/532#issuecomment-7358154144)); ordinary resume survives through Library. Library has direct past months, Foundations and Resources (including podcast); Foundations is essential formation teaching and Resources will contain existing ministry materials, not an empty launch aspiration. Collections shows earned Cards and Saved Scripture without calendar placeholders or search. More retains News, account/progress, About, Introduction and Tutorial, with Light/Dark/System rather than separate palette settings. Tutorial refinement can wait, but it is not dropped. Preserve valid existing announcement opt-outs without a visible setting (review correction, not a new preference policy). Do not revive retired behavior via old specifications or mistake this for a redesign. Refer to the accepted implementation when merged.
 - **Launch is not bare-bones (Decision).** The ministry has an established audience that will arrive at launch. Simplify the machinery, not the reader experience.
 - **Hands-on testing needs real content (Decision).** Exploratory sessions without representative content were unproductive. Populating content came first, which led to Golden Harvest.
 
