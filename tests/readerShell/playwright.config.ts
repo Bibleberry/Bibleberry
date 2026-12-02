@@ -5,9 +5,7 @@ export default defineConfig({
   testMatch: [
     'shell.spec.ts',
     'native-url/native-url.spec.ts',
-    'month-shelf.spec.ts',
     'responsiveAccessibility.spec.ts',
-    'foundations-overview.spec.ts',
     'saved-scripture-capture.spec.ts',
     'guided-tutorial/shell.spec.ts',
     // Saffron Pavilion (#328): connected G09 J1–J7 on production bundles.

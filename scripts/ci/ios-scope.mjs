@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 const sha = /^[0-9a-f]{40}$/
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
-const nativeSource = /^src\/(?:native\/|participation\/drivers\/capacitorPreferencesDriver\.ts$|participation\/defaultGuestStore\.ts$|shelfPersistence\/defaultGuestShelfStore\.ts$|readerProfile\/platformStore\.ts$)/
+const nativeSource = /^src\/(?:native\/|participation\/drivers\/capacitorPreferencesDriver\.ts$|participation\/defaultGuestStore\.ts$|readerProfile\/platformStore\.ts$)/
 const nativeStorage = new Set([
   'src/components/announcements/announcementPreferencesStorage.ts',
   'src/components/month/monthIntroStorage.ts',
@@ -14,7 +14,7 @@ const webSource = /^src\/.*\.(?:[cm]?[jt]sx?|css)$/
 const sourceConfig = /\/(?:config\/|[^/]+\.config\.)/
 const staticAsset = /\.(?:avif|gif|ico|jpe?g|png|svg|webp|woff2?|ttf|otf|pdf|mp3|mp4|webm|vtt)$/i
 const unrelatedFolder = /^(?:android|docs|studio|supabase)\//
-const runtimeTest = /^tests\/(?:ci\/|.*(?:ios|native|simulator|capacitor|lifecycle|deepLink|preferences|participation|shelfPersistence|readerProfile))/i
+const runtimeTest = /^tests\/(?:ci\/|.*(?:ios|native|simulator|capacitor|lifecycle|deepLink|preferences|participation|readerProfile))/i
 // Non-iOS tooling: no iOS job reads it. The iOS build runs only `npm ci`, `tsc -b` over
 // `src` and `vite.config.ts`, `vite build`, `cap sync` and scripts/ci/build-ios-simulator.sh.
 const unrelatedTooling = /^scripts\/(?:accountDatabase|accountSupabase|accountVerification|performance|release|releaseAudit|testing)\//

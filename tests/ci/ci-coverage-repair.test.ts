@@ -74,7 +74,7 @@ test('every checked-in Playwright suite config is executed by a hosted workflow'
   const checkedIn = walk(join(repositoryRoot, 'tests'))
     .filter(path => path.endsWith('/playwright.config.ts'))
     .sort()
-  assert.ok(checkedIn.length >= 17, 'Expected the suite configs under tests/')
+  assert.ok(checkedIn.length >= 14, 'Expected the suite configs under tests/')
   assert.deepEqual(checkedIn.filter(config => !invoked.has(config)), [])
 })
 
@@ -95,14 +95,11 @@ test('reader browser suites run every newly wired suite after Chromium provision
     'npx playwright test --config tests/appIntegration/playwright.config.ts',
     'npx playwright test --config tests/cardSharing/playwright.config.ts',
     'npx playwright test --config tests/challenge/playwright.config.ts',
-    'npx playwright test --config tests/hubContinue/playwright.config.ts',
     'npx playwright test --config tests/library/playwright.config.ts',
     'npm run test:month-accessibility',
     'npx playwright test --config tests/news/playwright.config.ts',
     'npx playwright test --config tests/onboardingReplay/playwright.config.ts',
-    'npx playwright test --config tests/r06Library/playwright.config.ts',
     'npx playwright test --config tests/scriptureCapture/playwright.config.ts',
-    'npx playwright test --config tests/shelfUI/playwright.config.ts',
   ]
   for (const command of expectedCommands) {
     const commandIndex = index(new RegExp(`^ {8}run: ${command.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\r?$`, 'm'))

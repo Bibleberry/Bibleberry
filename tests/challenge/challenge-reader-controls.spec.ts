@@ -66,11 +66,11 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await expect(nav.getByRole('button', { name: 'Previous' })).toBeDisabled()
     await expect(nav.getByRole('button', { name: 'Next' })).toBeEnabled()
     await expect(nav.getByRole('button', { name: 'Finish' })).toHaveCount(0)
-    await expect(startOverBtn).toBeVisible()
-    await expect(startOverBtn).toBeDisabled()
+    // Start from Beginning is a secondary action on the final screen only.
+    await expect(startOverBtn).toHaveCount(0)
 
     // Touch target size >= 44px for accessible controls
-    for (const control of [exitBtn, nav.getByRole('button', { name: 'Previous' }), nav.getByRole('button', { name: 'Next' }), startOverBtn]) {
+    for (const control of [exitBtn, nav.getByRole('button', { name: 'Previous' }), nav.getByRole('button', { name: 'Next' })]) {
       const box = await control.boundingBox()
       expect(box).not.toBeNull()
       expect(box!.height).toBeGreaterThanOrEqual(44)
@@ -102,7 +102,7 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Screen 2 of 3')
     await expect(progressbar).toHaveAttribute('aria-valuetext', 'Screen 2 of 3')
     await expect(nav.getByRole('button', { name: 'Previous' })).toBeEnabled()
-    await expect(startOverBtn).toBeEnabled()
+    await expect(startOverBtn).toHaveCount(0)
 
     // Keyboard Next -> Screen 3 of 3 (Finish replaces Next)
     await nav.getByRole('button', { name: 'Next' }).focus()
@@ -113,6 +113,9 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await expect(nav.getByRole('button', { name: 'Next' })).toHaveCount(0)
     await expect(nav.getByRole('button', { name: 'Finish' })).toBeVisible()
     await expect(nav.getByRole('button', { name: 'Finish' })).toBeEnabled()
+    await expect(startOverBtn).toBeEnabled()
+    const startOverBox = await startOverBtn.boundingBox()
+    expect(startOverBox!.height).toBeGreaterThanOrEqual(44)
 
     // Keyboard Previous -> Screen 2 of 3
     await nav.getByRole('button', { name: 'Previous' }).focus()
@@ -180,14 +183,14 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await expect(page.locator('#rl-screen-3-title')).toBeVisible()
     await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Screen 3 of 3')
 
-    // Click Start from Beginning -> moves to Screen 1, focuses Screen 1 heading, disables Start from Beginning
+    // Click Start from Beginning on the final screen -> moves to Screen 1, focuses its heading, and leaves the control
     const startOverBtn = page.getByRole('button', { name: 'Start from Beginning' })
     await expect(startOverBtn).toBeEnabled()
     await startOverBtn.click()
 
     await expect(page.locator('#rl-screen-1-title')).toBeFocused()
     await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Screen 1 of 3')
-    await expect(startOverBtn).toBeDisabled()
+    await expect(startOverBtn).toHaveCount(0)
 
     // Reload simulates interruption: Challenge reopens at Screen 1 and all other data is intact
     await page.reload()
@@ -247,9 +250,12 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Screen 1 of 3')
     await expect(telemetry).toContainText('Distinct completed: 1 · Status: completed')
 
-    // Step to Screen 2 and click Start from Beginning -> resets ONLY local reread position; no inProgress write
+    // Step to the final screen and click Start from Beginning -> resets ONLY local reread position; no inProgress write
     await nav.getByRole('button', { name: 'Next' }).click()
     await expect(page.locator('#rl-screen-2-title')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Start from Beginning' })).toHaveCount(0)
+    await nav.getByRole('button', { name: 'Next' }).click()
+    await expect(page.locator('#rl-screen-3-title')).toBeVisible()
     await page.getByRole('button', { name: 'Start from Beginning' }).click()
     await expect(page.locator('#rl-screen-1-title')).toBeFocused()
 

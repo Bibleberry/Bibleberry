@@ -13,7 +13,6 @@ export {
   type TodayPrimaryActionInput,
   type TodayPrimaryActionModel,
   type TodayPrimaryProjection,
-  type TodaySecondaryContinue,
   type TodayUnavailableReason,
 } from './primaryActionModel.ts'
 export {

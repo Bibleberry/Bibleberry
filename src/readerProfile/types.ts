@@ -22,7 +22,10 @@ export const READER_PROFILE_SCHEMA_VERSION = 1
 /** Independent status shared by the App Introduction and the Guided App Tutorial (G06). */
 export type OnboardingStepStatus = 'pending' | 'completed' | 'skipped'
 
-/** `followSeasons` is the default; `chooseColors` keeps a manual palette year-round. */
+/**
+ * Retired palette preference (seasonal or manual colors). Still read and preserved so stored
+ * profiles are not rewritten, but no longer offered or applied.
+ */
 export type AppearanceModeKind = 'followSeasons' | 'chooseColors'
 
 export interface ReaderAppearance {
@@ -49,7 +52,7 @@ export interface ReminderPreference {
 export interface ReaderProfile {
   readonly introStatus: OnboardingStepStatus
   readonly tutorialStatus: OnboardingStepStatus
-  /** Permanent once true; there is intentionally no un-dismiss operation. */
+  /** Retired Today account invitation. Still read and preserved so stored profiles are not rewritten. */
   readonly guestInviteDismissed: boolean
   readonly appearance: ReaderAppearance
   readonly contrastMode: ContrastMode

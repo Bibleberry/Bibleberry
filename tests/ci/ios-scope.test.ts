@@ -117,7 +117,6 @@ test('native, shared build and unknown inputs require a signing-free build on PR
     'src/participation/defaultGuestStore.ts',
     'src/components/announcements/announcementPreferencesStorage.ts',
     'src/components/month/monthIntroStorage.ts',
-    'src/shelfPersistence/defaultGuestShelfStore.ts',
     'src/readerProfile/platformStore.ts',
     'scripts/ios-simulator-smoke.py',
     'scripts/ios-simulator-snapshot.py',

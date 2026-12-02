@@ -82,7 +82,6 @@ export interface OnboardingProtectedReaderState {
   savedScripture: readonly string[]
   earnedAwards: readonly string[]
   preferences: OnboardingProtectedPreferences
-  shelfMembership: readonly string[]
 }
 
 export interface OnboardingFlowCallbacks {

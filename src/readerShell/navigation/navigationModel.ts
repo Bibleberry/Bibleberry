@@ -12,7 +12,7 @@ const yearMonthSchema = z.string().refine(value => isValidChallengeYearMonth(val
 
 export const routeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('month'), yearMonth: yearMonthSchema }),
-  z.object({ kind: z.enum(['browseMonths', 'notebook', 'savedScripture']) }),
+  z.object({ kind: z.enum(['notebook', 'savedScripture']) }),
   z.object({
     kind: z.literal('news'),
     category: z.enum(['all', 'ministryUpdate', 'announcement', 'monthlyPreview']),
@@ -121,8 +121,8 @@ export function sessionChallengeReturn(state: NavigationState) {
   if (route.kind === 'month') {
     return resolveTrustedChallengeReturn({ kind: 'month', yearMonth: route.yearMonth })
   }
-  if (state.activeTab === 'library' && (route.kind === 'landing' || route.kind === 'browseMonths')) {
-    return resolveTrustedChallengeReturn({ kind: route.kind === 'landing' ? 'shelf' : 'library' })
+  if (state.activeTab === 'library' && route.kind === 'landing') {
+    return resolveTrustedChallengeReturn({ kind: 'library' })
   }
   return resolveTrustedChallengeReturn(
     route.kind === 'landing' && route.tab === 'today' ? { kind: 'hub' } : undefined,

@@ -1,9 +1,7 @@
 export {
   DEFAULT_REMINDER_TIME,
   applyReaderProfilePatch,
-  chooseColorsAppearance,
   createDefaultReaderProfile,
-  followSeasonsAppearance,
   isContrastMode,
   isOnboardingStepStatus,
   isPaletteId,

@@ -56,7 +56,7 @@ export function CollectionsLanding({
         ) : (
           <p role="status">
             {health === 'ok'
-              ? 'There are no Scripture Cards in your collection yet. Cards you earn through monthly discoveries will appear here.'
+              ? 'No Scripture Cards yet.'
               : 'Earned Scripture Cards are unavailable right now.'}
           </p>
         )}

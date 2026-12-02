@@ -15,7 +15,6 @@ import {
   type GuestReconciliationInput,
 } from '../accountSync/index.ts'
 import { defaultGuestParticipationStore } from '../participation/defaultGuestStore.ts'
-import { defaultGuestShelfStore } from '../shelfPersistence/defaultGuestShelfStore.ts'
 
 export function requireLoopbackOrigin(value: string): string {
   if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(value) || new URL(value).origin !== value) {
@@ -34,17 +33,14 @@ interface LocalAccountOptions {
 }
 
 async function readCommittedGuest(): Promise<GuestReconciliationInput> {
-  await Promise.all([defaultGuestParticipationStore.whenReady(), defaultGuestShelfStore.whenReady()])
+  await defaultGuestParticipationStore.whenReady()
   const participation = defaultGuestParticipationStore.getSnapshot()
-  const shelf = defaultGuestShelfStore.getSnapshot()
-  if (participation.health !== 'ok' || shelf.health !== 'ok' ||
-      participation.hasPendingWrites || shelf.hasPendingWrites) {
+  if (participation.health !== 'ok' || participation.hasPendingWrites) {
     throw new Error('Guest activity is not ready for transfer.')
   }
   return structuredClone({
     envelope: { schemaVersion: 3, data: participation.committedData },
     namespace: 'cms',
-    ...(shelf.state.months.length || shelf.state.activeFocusMonth ? { shelf: shelf.state } : {}),
   })
 }
 

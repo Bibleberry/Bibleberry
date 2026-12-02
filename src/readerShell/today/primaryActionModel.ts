@@ -3,7 +3,6 @@ import type {
   MonthDetailResult,
   MonthGatewayChallengeType,
 } from '../../cms/reader/monthProvider.ts'
-import type { HubContinueResult } from '../../hubContinue/types.ts'
 import {
   formatCanonicalChallengeId,
   parseLocalCalendarDate,
@@ -49,8 +48,6 @@ export interface TodayPrimaryActionInput {
   readonly currentMonth: TodayMonthSource
   /** Durable participation data; omit/`null` while the participation store is hydrating. */
   readonly participationData?: ReaderParticipationData | null
-  /** The existing single Hub Continue result (G01), supplied separately as secondary input. */
-  readonly hubContinue?: HubContinueResult | null
 }
 
 /** How the host should enter an authorized Challenge. Never routed through the Month Intro. */
@@ -144,21 +141,6 @@ export type TodayPrimaryProjection =
       readonly action: RetryIntent
     }
 
-export type TodaySecondaryContinue =
-  | {
-      readonly kind: 'continueChallenge'
-      readonly yearMonth: PublicationYearMonth
-      readonly monthHeading: string
-      readonly challengeTitle: string
-      readonly action: OpenChallengeIntent
-    }
-  | {
-      readonly kind: 'openFocusMonth' | 'reviewFocusMonth'
-      readonly yearMonth: PublicationYearMonth
-      readonly monthHeading: string
-      readonly action: OpenMonthIntent
-    }
-
 export interface TodayPrimaryActionModel {
   readonly source: 'gateway'
   /** Gateway-authorized current Month context, or `null` when none is known. */
@@ -166,8 +148,6 @@ export interface TodayPrimaryActionModel {
   readonly primary: TodayPrimaryProjection
   /** Compact Current Month link; present exactly when `context` is known. */
   readonly currentMonthLink: OpenMonthIntent | null
-  /** At most one secondary historical continuation, passed through from Hub Continue. */
-  readonly secondary: TodaySecondaryContinue | null
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -197,7 +177,6 @@ function openChallenge(
   challengeId: CanonicalChallengeId,
   slug: string,
   entry: TodayChallengeEntry,
-  origin: ChallengeOrigin = TODAY_ORIGIN,
 ): OpenChallengeIntent {
   return Object.freeze({
     type: 'openChallenge',
@@ -205,7 +184,7 @@ function openChallenge(
     slug,
     expectedDocumentId: documentIdOf(challengeId),
     entry,
-    origin,
+    origin: TODAY_ORIGIN,
     bypassesMonthIntro: true,
   })
 }
@@ -310,66 +289,20 @@ function entryFor(status: ChallengeParticipationStatus): TodayChallengeEntry {
   return 'start'
 }
 
-function projectSecondary(
-  hubContinue: HubContinueResult | null | undefined,
-  context: TodayAuthorizedContext | null,
-  todayChallengeId: CanonicalChallengeId | null,
-): TodaySecondaryContinue | null {
-  if (!isPlainObject(hubContinue) || hubContinue.status !== 'suggestion') return null
-  const suggestion = hubContinue.suggestion
-  if (!isPlainObject(suggestion)) return null
-
-  const yearMonth = parsePublicationYearMonth(suggestion.yearMonth)
-  const monthHeading = trimmedString(suggestion.monthHeading)
-  if (!yearMonth || !monthHeading) return null
-  // Continue Your Study is historical only: never duplicate the current Month or today's teaching.
-  if (context && yearMonth === context.yearMonth) return null
-
-  if (suggestion.kind === 'resumeInProgress') {
-    const challengeId = toCanonicalCmsChallengeId(suggestion.challengeId)
-    const slug = trimmedString(suggestion.challengeSlug)
-    const challengeTitle = trimmedString(suggestion.challengeTitle)
-    if (!challengeId || !slug || !challengeTitle) return null
-    if (challengeId === todayChallengeId) return null
-    return Object.freeze({
-      kind: 'continueChallenge',
-      yearMonth,
-      monthHeading,
-      challengeTitle,
-      action: openChallenge(challengeId, slug, 'resume'),
-    })
-  }
-
-  if (suggestion.kind === 'openFocusMonth' || suggestion.kind === 'reviewFocusMonth') {
-    return Object.freeze({
-      kind: suggestion.kind,
-      yearMonth,
-      monthHeading,
-      action: openMonth(yearMonth),
-    })
-  }
-
-  return null
-}
-
 function model(
   context: TodayAuthorizedContext | null,
   primary: TodayPrimaryProjection,
-  input: TodayPrimaryActionInput,
-  todayChallengeId: CanonicalChallengeId | null = null,
 ): TodayPrimaryActionModel {
   return Object.freeze({
     source: 'gateway',
     context,
     primary: Object.freeze(primary),
     currentMonthLink: context ? openMonth(context.yearMonth) : null,
-    secondary: projectSecondary(input.hubContinue, context, todayChallengeId),
   })
 }
 
 /**
- * Derives the Today primary teaching action, compact Current Month link and single secondary
- * continuation. Only a slot with `availability === 'available'` dated exactly on the gateway's
+ * Derives the Today primary teaching action and compact Current Month link. Only a slot with `availability === 'available'` dated exactly on the gateway's
  * authorized local date can yield a Challenge-open intent.
  */
 export function deriveTodayPrimaryAction(input: TodayPrimaryActionInput): TodayPrimaryActionModel {
@@ -378,33 +311,33 @@ export function deriveTodayPrimaryAction(input: TodayPrimaryActionInput): TodayP
     : { currentMonth: { status: 'loading' } }
   const source: unknown = isPlainObject(input) ? input.currentMonth : undefined
   if (!isPlainObject(source)) {
-    return model(null, { status: 'error', reason: 'validationError', action: RETRY }, safeInput)
+    return model(null, { status: 'error', reason: 'validationError', action: RETRY })
   }
 
   input = safeInput
   const result = source as TodayMonthSource
   switch (result.status) {
     case 'loading':
-      return model(null, { status: 'loading', action: null }, input)
+      return model(null, { status: 'loading', action: null })
     case 'requestError':
-      return model(null, { status: 'error', reason: 'requestError', action: RETRY }, input)
+      return model(null, { status: 'error', reason: 'requestError', action: RETRY })
     case 'validationError':
-      return model(null, { status: 'error', reason: 'validationError', action: RETRY }, input)
+      return model(null, { status: 'error', reason: 'validationError', action: RETRY })
     case 'notFound':
-      return model(null, { status: 'unavailable', reason: 'monthNotPublished', action: null }, input)
+      return model(null, { status: 'unavailable', reason: 'monthNotPublished', action: null })
     case 'ready':
       break
     default:
-      return model(null, { status: 'error', reason: 'validationError', action: RETRY }, input)
+      return model(null, { status: 'error', reason: 'validationError', action: RETRY })
   }
 
   if (result.source !== 'gateway') {
-    return model(null, { status: 'unavailable', reason: 'unauthorizedContext', action: null }, input)
+    return model(null, { status: 'unavailable', reason: 'unauthorizedContext', action: null })
   }
 
   const month = authorizeMonth(result)
   if (!month) {
-    return model(null, { status: 'unavailable', reason: 'unauthorizedContext', action: null }, input)
+    return model(null, { status: 'unavailable', reason: 'unauthorizedContext', action: null })
   }
 
   const selection = selectTodaySlot(month)
@@ -412,13 +345,12 @@ export function deriveTodayPrimaryAction(input: TodayPrimaryActionInput): TodayP
     return model(
       month.context,
       { status: 'exploreMonth', reason: selection.reason, action: openMonth(month.context.yearMonth) },
-      input,
     )
   }
 
   const participationData = input.participationData
   if (!isPlainObject(participationData)) {
-    return model(month.context, { status: 'loading', action: null }, input, selection.slot.challengeId)
+    return model(month.context, { status: 'loading', action: null })
   }
 
   const view = selectChallengeParticipationView(
@@ -438,7 +370,5 @@ export function deriveTodayPrimaryAction(input: TodayPrimaryActionInput): TodayP
       isCompleted: view.isCompleted,
       action: openChallenge(challenge.challengeId, challenge.slug, entryFor(view.status)),
     },
-    input,
-    challenge.challengeId,
   )
 }

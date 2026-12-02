@@ -9,7 +9,7 @@ const PARTICIPATION_STORAGE_KEY = 'bibleberry-reader-participation-v1'
 let viteServer: ViteDevServer | null = null
 let baseUrl = ''
 
-test.describe('R09-1 Saved Scripture Collection with Search and Durable Removal', () => {
+test.describe('R09-1 Saved Scripture Collection with Browsing and Durable Removal', () => {
   let uncaughtErrors: Error[] = []
   let externalApiRequests: string[] = []
 
@@ -149,7 +149,7 @@ test.describe('R09-1 Saved Scripture Collection with Search and Durable Removal'
     await expect(page.locator('.saved-scripture-card__reference')).toHaveCount(3)
   })
 
-  test('browses, inspects citation-only details, searches by spelling/translation/Unicode, and durably removes items across guest-store reload', async ({ page }) => {
+  test('browses, inspects citation-only details, offers no search, and durably removes items across guest-store reload', async ({ page }) => {
     await page.goto(baseUrl)
     await expect(page.getByRole('heading', { name: 'Saved Scripture', level: 1 })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'No Saved Scripture yet' })).toBeVisible()
@@ -214,33 +214,9 @@ test.describe('R09-1 Saved Scripture Collection with Search and Durable Removal'
     await expect(thessDetailsBtn).toBeFocused()
     await expect(cardHeadings).toHaveCount(4)
 
-    // Search tests: book spelling, ordinal/abbreviation, Unicode NFD, translation, zero-matches
-    const searchInput = page.getByRole('searchbox', { name: 'Search Saved Scripture' })
-    await searchInput.fill('Psalms 23')
-    await expect(cardHeadings).toHaveCount(1)
-    await expect(cardHeadings.first()).toHaveText('Psalm 23:1')
-
-    await searchInput.fill('1st Thess 5:16-18')
-    await expect(cardHeadings).toHaveCount(1)
-    await expect(cardHeadings.first()).toHaveText('1 Thessalonians 5:16–18')
-
-    await searchInput.fill('Song of Songs')
-    await expect(cardHeadings).toHaveCount(1)
-    await expect(cardHeadings.first()).toHaveText('Song of Solomon 2:1')
-
-    await searchInput.fill('e\u0301xodo 14')
-    await expect(cardHeadings).toHaveCount(1)
-    await expect(cardHeadings.first()).toHaveText('Éxodo 14:14')
-
-    await searchInput.fill('webp')
-    await expect(cardHeadings).toHaveCount(1)
-    await expect(cardHeadings.first()).toHaveText('1 Thessalonians 5:16–18')
-
-    await searchInput.fill('Revelation 22:21')
-    await expect(page.getByRole('heading', { name: 'No matching Saved Scripture' })).toBeVisible()
-    await page.getByRole('button', { name: 'Clear search', exact: true }).click()
-    await expect(searchInput).toBeFocused()
-    await expect(cardHeadings).toHaveCount(4)
+    // Collections search is deferred: no search field, hint or filter controls
+    await expect(page.getByRole('searchbox')).toHaveCount(0)
+    await expect(page.getByText(/Search Saved Scripture|Filter by citation/)).toHaveCount(0)
 
     // List Remove -> Cancel preserves item & restores focus to Remove button
     const removeThessBtn = page.getByRole('button', {
@@ -374,7 +350,7 @@ test.describe('R09-1 Saved Scripture Collection with Search and Durable Removal'
     await expect(emptyHeading).toBeFocused()
   })
 
-  test('provides canonical Bible-book browsing as a distinct accessible pathway alongside Recently Saved and Search', async ({ page }) => {
+  test('provides canonical Bible-book browsing as a distinct accessible pathway alongside Recently Saved', async ({ page }) => {
     await page.goto(baseUrl)
     await page.getByRole('button', { name: 'Seed V2 Guest Data' }).click()
     await expect(page.locator('.saved-scripture-card__reference')).toHaveCount(4)
@@ -414,9 +390,7 @@ test.describe('R09-1 Saved Scripture Collection with Search and Durable Removal'
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove reference' }).click()
     await expect(page.locator('.saved-scripture-book-btn__name')).toHaveText(['Song of Solomon', '1 Thessalonians', 'Éxodo'])
 
-    // Search while in book mode works cleanly; switching to Recently Saved clears search and shows recent-first list
-    await page.getByRole('searchbox', { name: 'Search Saved Scripture' }).fill('Thess')
-    await expect(page.locator('.saved-scripture-card__reference')).toHaveText(['1 Thessalonians 5:16–18'])
+    // Switching to Recently Saved shows the recent-first list
     await recentBtn.click()
     await expect(recentBtn).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('.saved-scripture-card__reference')).toHaveText([
@@ -426,7 +400,7 @@ test.describe('R09-1 Saved Scripture Collection with Search and Durable Removal'
     ])
   })
 
-  test('preserves search input focus when editing or clearing inside a populated Bible book, and preserves multi-item book removal focus', async ({ page }) => {
+  test('preserves focus inside a populated Bible book and after a multi-item book removal', async ({ page }) => {
     await page.addInitScript(key => {
       if (window !== window.top || localStorage.getItem(key) !== null) return
       localStorage.setItem(key, JSON.stringify({
@@ -459,48 +433,13 @@ test.describe('R09-1 Saved Scripture Collection with Search and Durable Removal'
     await expect(psalmsHeading).toBeFocused()
     await expect(page.locator('.saved-scripture-card__reference')).toHaveText(['Psalm 119:105', 'Psalm 23:1'])
 
-    // 2. Typing and deleting back to empty via keyboard keeps focus in Search Saved Scripture
-    const searchInput = page.getByRole('searchbox', { name: 'Search Saved Scripture' })
-    await searchInput.focus()
-    await page.keyboard.type('23')
-    await expect(page.locator('.saved-scripture-card__reference')).toHaveText(['Psalm 23:1'])
-    await page.keyboard.press('Backspace')
-    await page.keyboard.press('Backspace')
-    await expect(psalmsHeading).toBeVisible()
-    await expect(searchInput).toBeFocused()
-
-    // Continue typing immediately without reacquiring search focus
-    await page.keyboard.type('Romans')
-    await expect(searchInput).toHaveValue('Romans')
-    await expect(page.locator('.saved-scripture-card__reference')).toHaveText(['Romans 8:28'])
-
-    // 3. Inline "Clear search text" button restores and retains focus in search input
-    await page.getByRole('button', { name: 'Clear search text' }).click()
-    await expect(psalmsHeading).toBeVisible()
-    await expect(searchInput).toBeFocused()
-    await page.keyboard.type('Revelation')
-    await expect(searchInput).toHaveValue('Revelation')
-    await expect(page.getByRole('heading', { name: 'No matching Saved Scripture' })).toBeVisible()
-
-    // 4. Empty-results "Clear search" button restores and retains focus in search input
-    const clearSearchBtn = page.getByRole('button', { name: 'Clear search', exact: true })
-    await clearSearchBtn.focus()
-    await page.keyboard.press('Enter')
-    await expect(psalmsHeading).toBeVisible()
-    await expect(searchInput).toBeFocused()
-    await page.keyboard.type('119')
-    await expect(searchInput).toHaveValue('119')
-    await expect(page.locator('.saved-scripture-card__reference')).toHaveText(['Psalm 119:105'])
-
-    // 5. Removing one reference from a multi-reference book recovers focus to the remaining card (not the book heading)
-    await page.getByRole('button', { name: 'Clear search text' }).click()
-    await expect(psalmsHeading).toBeVisible()
+    // 2. Removing one reference from a multi-reference book recovers focus to the remaining card (not the book heading)
     await page.getByRole('button', { name: 'Remove Psalm 119:105 (WEBP) from Saved Scripture' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove reference' }).click()
     await expect(page.locator('.saved-scripture-card__reference')).toHaveText(['Psalm 23:1'])
     await expect(page.getByRole('button', { name: 'View details for Psalm 23:1 (WEB)' })).toBeFocused()
 
-    // 6. Back to Bible books still restores focus cleanly to the originating book button
+    // 3. Back to Bible books still restores focus cleanly to the originating book button
     await page.getByRole('button', { name: 'Back to Bible books' }).click()
     await expect(page.getByRole('button', { name: 'Psalms: 1 saved reference' })).toBeFocused()
   })

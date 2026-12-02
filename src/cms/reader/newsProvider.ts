@@ -117,6 +117,11 @@ export type NewsResult =
 
 export interface NewsProviderConfig {
   readonly baseUrl?: string
+  /**
+   * The deployment's configured gateway origin. Defaults to `VITE_RELEASE_GATEWAY_ORIGIN`
+   * (or `VITE_GATEWAY_ORIGIN`) and, like the Month provider, may be cross-origin.
+   */
+  readonly gatewayOrigin?: string
   readonly fetchImpl?: typeof fetch
   readonly resolveTimeZone?: () => string | undefined
   readonly maxRetries?: number
@@ -471,11 +476,18 @@ export function parseNewsFeedResponse(
   }
 }
 
+function configuredGatewayOrigin(): string {
+  if (typeof import.meta === 'undefined') return ''
+  return String(import.meta.env?.VITE_RELEASE_GATEWAY_ORIGIN || import.meta.env?.VITE_GATEWAY_ORIGIN || '')
+}
+
 export function createNewsGatewayProvider(config: NewsProviderConfig = {}): NewsGatewayProvider {
   return {
     async loadNews(options: NewsRequestOptions = {}): Promise<NewsResult> {
-      const allowCrossOrigin = options.allowCrossOrigin ?? config.allowCrossOrigin ?? false
-      const rawBaseUrl = options.baseUrl ?? config.baseUrl ?? ''
+      // The build-configured gateway origin is trusted like the Month and Challenge providers.
+      const configured = options.baseUrl === undefined && config.baseUrl === undefined
+      const allowCrossOrigin = options.allowCrossOrigin ?? config.allowCrossOrigin ?? configured
+      const rawBaseUrl = options.baseUrl ?? config.baseUrl ?? config.gatewayOrigin ?? configuredGatewayOrigin()
       const baseCheck = validateBaseUrl(rawBaseUrl, allowCrossOrigin)
       if (!baseCheck.ok) {
         return {

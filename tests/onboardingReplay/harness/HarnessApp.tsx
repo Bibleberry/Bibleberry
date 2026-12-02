@@ -20,7 +20,6 @@ const DEFAULT_FIRST_USE_STATE: OnboardingProtectedReaderState = {
     reminderEnabled: false,
     reminderTime: '08:00',
   },
-  shelfMembership: [],
 }
 
 const DEFAULT_REPLAY_STATE: OnboardingProtectedReaderState = {
@@ -37,7 +36,6 @@ const DEFAULT_REPLAY_STATE: OnboardingProtectedReaderState = {
     reminderEnabled: true,
     reminderTime: '07:30',
   },
-  shelfMembership: ['2026-11', '2026-10', '2026-09'],
 }
 
 function getScenarioParam(): 'first-use' | 'replay' {

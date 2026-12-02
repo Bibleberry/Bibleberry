@@ -138,9 +138,9 @@ test('aggregate fails on missing, invalid or disagreeing scope decisions', () =>
   }
 
   // One child thinks the change is unrelated while the aggregate says reader applies.
-  const mixed = decide(needsWith({ 'reader-library-shelf': { outputs: { should_run: 'false', verified: '' } } }))
+  const mixed = decide(needsWith({ 'reader-smoke': { outputs: { should_run: 'false', verified: '' } } }))
   assert.equal(mixed.ok, false)
-  assert.match(mixed.errors.join('\n'), /reader-library-shelf: scope decision should_run=false disagrees/)
+  assert.match(mixed.errors.join('\n'), /reader-smoke: scope decision should_run=false disagrees/)
 
   // Children skipped but the aggregate's own classifier says reader applies.
   const skippedButApplicable = decide(needsWith({}, 'false'), true)
@@ -330,10 +330,8 @@ test('every pre-#427 Build reader application command still runs exactly once ac
 
   for (const command of [
     'node --experimental-strip-types --test tests/ci/*.test.ts',
-    'npm run test:shelf-persistence',
     'npm run test:reader-profile',
     'npm run test:reader-shell',
-    'npm run test:library-shelf',
     'npm run lint',
     'npm run build',
     'npm run check:staging',

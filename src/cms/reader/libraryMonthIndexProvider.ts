@@ -124,6 +124,12 @@ export type LibraryMonthIndexResult =
 
 export interface LibraryMonthIndexProviderConfig {
   readonly baseUrl?: string
+  /**
+   * The deployment's configured gateway origin. Defaults to `VITE_RELEASE_GATEWAY_ORIGIN`
+   * (or `VITE_GATEWAY_ORIGIN`). Like the Month and Challenge providers, it may be cross-origin,
+   * for example a local `wrangler dev` gateway behind the Vite dev server.
+   */
+  readonly gatewayOrigin?: string
   readonly fetchImpl?: typeof fetch
   readonly resolveTimeZone?: () => string | undefined
   readonly maxRetries?: number
@@ -390,7 +396,7 @@ export function createGatewayLibraryMonthIndexProvider(
   config?: LibraryMonthIndexProviderConfig,
 ): LibraryMonthIndexProvider {
   const configuredBaseUrl =
-    config?.baseUrl ??
+    config?.baseUrl ?? config?.gatewayOrigin ??
     (typeof import.meta !== 'undefined' &&
     (import.meta.env?.VITE_RELEASE_GATEWAY_ORIGIN || import.meta.env?.VITE_GATEWAY_ORIGIN)
       ? String(
@@ -469,7 +475,10 @@ export function createGatewayLibraryMonthIndexProvider(
       }
     }
 
-    const allowCrossOrigin = options?.allowCrossOrigin ?? config?.allowCrossOrigin ?? false
+    // The build-configured gateway origin is trusted like the Month and Challenge providers.
+    // A per-call base URL must be same-origin unless explicitly allowed.
+    const allowCrossOrigin = options?.allowCrossOrigin ?? config?.allowCrossOrigin
+      ?? (options?.baseUrl === undefined && config?.baseUrl === undefined)
     const rawBase = options?.baseUrl ?? configuredBaseUrl
     const baseCheck = validateBaseUrl(rawBase, allowCrossOrigin)
     if (!baseCheck.ok) {

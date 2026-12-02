@@ -3,7 +3,6 @@ import {
   buildNewsRoute,
   buildNotebookRoute,
   buildSavedScriptureRoute,
-  buildShelfRoute,
   parseAppIntegrationRoute,
   parseNewsCategoryQuery,
   type AppIntegrationRouteOptions,
@@ -26,7 +25,7 @@ export type NavigationHashTarget =
 
 const tabHashes: Record<ReaderTab, string> = {
   today: '#/',
-  library: buildShelfRoute(),
+  library: buildLibraryRoute(),
   collections: '#/collections',
   more: '#/more',
 }
@@ -42,8 +41,7 @@ export function parseNavigationHash(hash: string, options: NavigationRouteOption
   if (destination?.type === 'month') return { kind: 'month', yearMonth: destination.yearMonth }
 
   switch (parseAppIntegrationRoute(hash, options)) {
-    case 'library': return { kind: 'tab', tab: 'library', route: { kind: 'browseMonths' } }
-    case 'shelf': return { kind: 'tab', tab: 'library' }
+    case 'library': return { kind: 'tab', tab: 'library' }
     case 'notebook': return { kind: 'tab', tab: 'collections', route: { kind: 'notebook' } }
     case 'savedScripture': return { kind: 'tab', tab: 'collections', route: { kind: 'savedScripture' } }
     case 'news': return { kind: 'tab', tab: 'more', route: { kind: 'news', category: parseNewsCategoryQuery(hash) } }
@@ -60,7 +58,6 @@ export function parseNavigationHash(hash: string, options: NavigationRouteOption
 function buildRouteHash(route: NestedRoute): string | null {
   switch (route.kind) {
     case 'month': return buildInternalDestination({ type: 'month', yearMonth: route.yearMonth })
-    case 'browseMonths': return buildLibraryRoute()
     case 'notebook': return buildNotebookRoute()
     case 'savedScripture': return buildSavedScriptureRoute()
     case 'news': return buildNewsRoute(route.category)

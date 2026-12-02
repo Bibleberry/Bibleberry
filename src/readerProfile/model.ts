@@ -355,12 +355,3 @@ export function applyReaderProfilePatch(
   if (sameProfile(current, next)) return { ok: true, profile: current, changed: false }
   return { ok: true, profile: next, changed: true }
 }
-
-/** Follow Bibleberry Seasons while remembering the prior manual palette for a later switch back. */
-export function followSeasonsAppearance(current: ReaderAppearance): ReaderAppearance {
-  return Object.freeze({ mode: 'followSeasons', chosenPaletteId: current.chosenPaletteId })
-}
-
-export function chooseColorsAppearance(paletteId: string): ReaderAppearance {
-  return Object.freeze({ mode: 'chooseColors', chosenPaletteId: paletteId })
-}

@@ -14,7 +14,8 @@ test('opens mounted collection hashes and safely resolves malformed or unsupport
   const navigation = createBrowserNavigation('shell')
   const cases = [
     ['#/field-notebook', { kind: 'notebook' }, null],
-    ['#/library', { kind: 'browseMonths' }, null],
+    ['#/library', { kind: 'landing', tab: 'library' }, null],
+    ['#/shelf', { kind: 'landing', tab: 'library' }, null],
     ['#/month/2026-10', { kind: 'landing', tab: 'today' }, 'externalMonth'],
     ['#/studio', { kind: 'landing', tab: 'today' }, 'invalidRoute'],
     ['#/challenge/%2F', { kind: 'landing', tab: 'today' }, 'challengeUnavailable'],

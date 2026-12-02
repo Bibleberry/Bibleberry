@@ -6,7 +6,6 @@ import {
   buildSavedScriptureBookCountLabel,
   buildSavedScriptureCountLabel,
   CANONICAL_BIBLE_BOOKS,
-  filterSavedScriptures,
   groupSavedScripturesByBook,
   projectSavedScriptureCollection,
   projectSavedScripturesFromCandidates,
@@ -39,7 +38,7 @@ function createMemoryStorage(initial: Record<string, string> = {}): Pick<Storage
 
 test('projects 0, 1, and many saves sorted by savedOn descending with deterministic canonical-key tie-break', () => {
   assert.deepEqual(projectSavedScriptureCollection(emptyReaderParticipationData()), [])
-  assert.equal(buildSavedScriptureCountLabel(0, 0, false), '0 saved references')
+  assert.equal(buildSavedScriptureCountLabel(0), '0 saved references')
 
   const c1 = parseStoredChallengeId('cms:challenge-nov-02')!
   const nov05 = parseLocalCalendarDate('2026-11-05')!
@@ -89,8 +88,8 @@ test('projects 0, 1, and many saves sorted by savedOn descending with determinis
 
   assert.equal(projected[2].reference, 'Psalm 23:1')
   assert.equal(projected[2].savedOn, '2026-11-05')
-  assert.equal(buildSavedScriptureCountLabel(3, 3, false), '3 saved references')
-  assert.equal(buildSavedScriptureCountLabel(3, 1, true), 'Showing 1 of 3 saved references')
+  assert.equal(buildSavedScriptureCountLabel(3), '3 saved references')
+  assert.equal(buildSavedScriptureCountLabel(1), '1 saved reference')
 })
 
 test('sanitizes malformed legacy candidates, deduplicates repeated keys, and drops smuggled passage text', () => {
@@ -142,81 +141,6 @@ test('sanitizes malformed legacy candidates, deduplicates repeated keys, and dro
   assert.equal('passage' in projected[1], false)
   assert.equal('text' in projected[1], false)
   assert.equal('body' in projected[1], false)
-})
-
-test('searches by Scripture reference, Bible book/citation spelling, Unicode NFC/NFD, and recorded translation', () => {
-  const projected = projectSavedScripturesFromCandidates([
-    { reference: '1 Thessalonians 5:16–18', translation: 'WEBP', savedOn: '2026-11-08' },
-    { reference: 'Psalm 23:1', translation: 'NIV', savedOn: '2026-11-07' },
-    { reference: 'John 3:16', translation: null, savedOn: '2026-11-06' },
-    { reference: '1 John 4:8', translation: 'ESV', savedOn: '2026-11-05' },
-    { reference: 'Song of Solomon 2:1', translation: 'Not configured', savedOn: '2026-11-04' },
-    { reference: 'Éxodo 14:14', translation: 'RVR1960', savedOn: '2026-11-03' },
-  ])
-
-  // Empty and whitespace-only queries return all
-  assert.equal(filterSavedScriptures(projected, '').length, 6)
-  assert.equal(filterSavedScriptures(projected, '   \t  ').length, 6)
-
-  // Dash / colon / whitespace / case normalization
-  assert.deepEqual(
-    filterSavedScriptures(projected, '  1 THESSALONIANS  5 : 16 - 18 ').map(i => i.reference),
-    ['1 Thessalonians 5:16–18'],
-  )
-
-  // Bible book abbreviations, ordinals, Roman numerals, and Psalm/Psalms spelling
-  assert.deepEqual(
-    filterSavedScriptures(projected, '1st Thess 5:16').map(i => i.reference),
-    ['1 Thessalonians 5:16–18'],
-  )
-  assert.deepEqual(
-    filterSavedScriptures(projected, 'I Thessalonians').map(i => i.reference),
-    ['1 Thessalonians 5:16–18'],
-  )
-  assert.deepEqual(
-    filterSavedScriptures(projected, 'Psalms 23').map(i => i.reference),
-    ['Psalm 23:1'],
-  )
-  assert.deepEqual(
-    filterSavedScriptures(projected, 'ps 23 1').map(i => i.reference),
-    ['Psalm 23:1'],
-  )
-  assert.deepEqual(
-    filterSavedScriptures(projected, 'Song of Songs 2').map(i => i.reference),
-    ['Song of Solomon 2:1'],
-  )
-  assert.deepEqual(
-    filterSavedScriptures(projected, '1st John').map(i => i.reference),
-    ['1 John 4:8'],
-  )
-  assert.deepEqual(
-    filterSavedScriptures(projected, '1 Jn 4').map(i => i.reference),
-    ['1 John 4:8'],
-  )
-
-  // Unicode NFD query matches NFC reference
-  assert.deepEqual(
-    filterSavedScriptures(projected, 'e\u0301xodo 14').map(i => i.reference),
-    ['Éxodo 14:14'],
-  )
-
-  // Recorded translation matching (never matches unspecified entries)
-  assert.deepEqual(
-    filterSavedScriptures(projected, 'webp').map(i => i.reference),
-    ['1 Thessalonians 5:16–18'],
-  )
-  assert.deepEqual(
-    filterSavedScriptures(projected, 'Psalm 23 NIV').map(i => i.reference),
-    ['Psalm 23:1'],
-  )
-  assert.deepEqual(
-    filterSavedScriptures(projected, 'ESV 1 John').map(i => i.reference),
-    ['1 John 4:8'],
-  )
-
-  // Zero matches
-  assert.deepEqual(filterSavedScriptures(projected, 'Revelation 22:21'), [])
-  assert.deepEqual(filterSavedScriptures(projected, 'KJV'), [])
 })
 
 test('durable guest store removal via setScriptureSaved preserves unrelated data and survives store refresh', async () => {

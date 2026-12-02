@@ -138,7 +138,7 @@ for (const [width, textSize] of [[320, 200], [375, 100]] as const) {
 test('filters the shared feed, retries failures, and returns from an article to its selected category', async ({ page }) => {
   const feed = await useNewsGateway(page)
   await page.goto(url + '#/more')
-  await page.getByRole('button', { name: 'View All News' }).click()
+  await page.getByRole('button', { name: 'Ministry News' }).click()
   await expect(page.getByRole('article').getByRole('heading')).toHaveText([latestTitle, olderTitle])
   await page.getByRole('tab', { name: 'All News' }).click()
   await expect(page.getByRole('button', { name: latestTitle })).toBeVisible()
@@ -162,7 +162,7 @@ test('filters the shared feed, retries failures, and returns from an article to 
   await expect(page.getByRole('tab', { name: 'Announcements' })).toHaveAttribute('aria-selected', 'true')
   await expect(announcement).toBeFocused()
   await back(page).click()
-  await expect(page.getByRole('button', { name: 'View All News' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Ministry News' })).toBeFocused()
 })
 
 test('keeps More entries available with empty or failed News and suppresses a withdrawn article on open and reload', async ({ page }) => {
@@ -180,9 +180,9 @@ test('keeps More entries available with empty or failed News and suppresses a wi
   await back(page).click()
   await expect(page.getByText('No ministry news has been published yet.')).toBeVisible()
 
-  await expect(page.getByText('Podcasts & Resources')).toBeVisible()
-  await expect(page.getByText('No resources are available here yet.')).toBeVisible()
-  await expect(page.getByText('Appearance & Settings')).toBeVisible()
+  // Podcasts & Resources moved to Library; appearance is an inline choice on More.
+  await expect(page.getByText(/Podcasts|Appearance & Settings/)).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'Appearance' })).toBeVisible()
   await expect(page.getByText('Account & Progress')).toBeVisible()
   await expect(page.getByText('App Tutorial')).toBeVisible()
   await expect(page.getByRole('link')).toHaveCount(0)
@@ -191,7 +191,7 @@ test('keeps More entries available with empty or failed News and suppresses a wi
   await expect(page.getByText('Bibleberry is offered by Spiritually Hungry.')).toBeVisible()
   await page.getByRole('button', { name: 'Back to More' }).click()
   await expect(page.getByRole('alert')).toHaveText('Unable to load ministry news.')
-  await expect(page.getByRole('button', { name: 'View All News' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ministry News' })).toBeVisible()
   feed.fail = false
   await page.getByRole('button', { name: 'Retry' }).click()
   await expect(page.getByText('No ministry news has been published yet.')).toBeVisible()

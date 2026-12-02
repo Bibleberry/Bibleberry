@@ -53,15 +53,15 @@ test('defers unvisited routes and recovers a failed Library load without losing 
   const routeAssets: string[] = []
   page.on('request', request => {
     const path = new URL(request.url()).pathname
-    if (/^\/assets\/(?:AppLibraryShelfHost|MonthScreenHost|FieldNotebookHost|SavedScriptureHost|MoreLanding|NewsReaderHost|ViewDiscoveriesGallery)-.*\.js$/.test(path)) {
+    if (/^\/assets\/(?:LibraryLanding|MonthScreenHost|FieldNotebookHost|SavedScriptureHost|MoreLanding|NewsReaderHost|ViewDiscoveriesGallery)-.*\.js$/.test(path)) {
       routeAssets.push(path)
     }
   })
-  const libraryChunk = '**/assets/AppLibraryShelfHost-*.js'
+  const libraryChunk = '**/assets/LibraryLanding-*.js'
   const failedLibraryRequests: string[] = []
   page.on('requestfailed', request => {
     const path = new URL(request.url()).pathname
-    if (/^\/assets\/AppLibraryShelfHost-.*\.js$/.test(path)) failedLibraryRequests.push(path)
+    if (/^\/assets\/LibraryLanding-.*\.js$/.test(path)) failedLibraryRequests.push(path)
   })
   const { promise: holdChunk, resolve: releaseChunk } = Promise.withResolvers<void>()
   // The module preload and the dynamic import can request the same chunk separately.
@@ -101,8 +101,8 @@ test('defers unvisited routes and recovers a failed Library load without losing 
     page.keyboard.press('Enter'),
   ])
   expect(libraryResponse.ok()).toBe(true)
-  await expect(page.getByRole('main', { name: 'Shelf', exact: true })).toBeVisible()
-  await expect(page).toHaveURL(/#\/shelf$/)
+  await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
+  await expect(page).toHaveURL(/#\/library$/)
   expect(await guestState()).toEqual(before)
   expect(routeAssets.slice(requestsBeforeReload)).toEqual([failedChunk])
   expect(pageErrors).toEqual([])

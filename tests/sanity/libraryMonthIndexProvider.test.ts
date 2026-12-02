@@ -635,3 +635,40 @@ test('sends the same literal query on continuation and rejects unfiltered respon
   assert.equal(params.get('q'), 'Hope & joy')
   assert.equal(params.get('cursor'), '2026-11')
 })
+
+test('the configured gateway origin may be cross-origin (local wrangler dev behind Vite), a per-call base may not', async () => {
+  // Regression for the Library "unexpected format" error: with VITE_RELEASE_GATEWAY_ORIGIN pointing
+  // at a local gateway, the catalogue refused the request as a validation error before fetching.
+  const globalAny = globalThis as { window?: unknown }
+  const previousWindow = globalAny.window
+  globalAny.window = { location: { origin: 'http://localhost:3000' } }
+  const requested: string[] = []
+  const fetchImpl = (async (url: string | URL | Request) => {
+    requested.push(String(url))
+    return new Response(JSON.stringify(makeIndexResponsePayload({ items: [], hasMore: false, nextCursor: null })), {
+      status: 200,
+    })
+  }) as typeof fetch
+  try {
+    const configured = await createGatewayLibraryMonthIndexProvider({
+      gatewayOrigin: 'http://localhost:8787', fetchImpl,
+    }).loadHistoricalMonths({ limit: 12 })
+    assert.equal(configured.status, 'empty')
+    assert.equal(requested.length, 1)
+    assert.ok(requested[0].startsWith('http://localhost:8787/api/library/months'))
+
+    const perCall = await createGatewayLibraryMonthIndexProvider({ fetchImpl })
+      .loadHistoricalMonths({ baseUrl: 'http://localhost:8787' })
+    assert.equal(perCall.status, 'validationError')
+    assert.equal(requested.length, 1)
+
+    const sanity = await createGatewayLibraryMonthIndexProvider({
+      gatewayOrigin: 'https://80016lrq.api.sanity.io', fetchImpl,
+    }).loadHistoricalMonths()
+    assert.equal(sanity.status, 'validationError')
+    assert.equal(requested.length, 1)
+  } finally {
+    if (previousWindow === undefined) delete globalAny.window
+    else globalAny.window = previousWindow
+  }
+})

@@ -1,5 +1,4 @@
 import { Activity, Suspense, useState, type ReactNode } from 'react'
-import { LibraryRouteVisible } from '../../components/library/libraryRouteVisibility.ts'
 import { ReleasedChallengeHost } from '../../cms/reader/ReleasedChallengeHost.tsx'
 import { MonthScreenHost } from '../../components/month/MonthScreenHost.tsx'
 import type { ChallengeDetailProvider } from '../../cms/reader/challengeDetailProvider.ts'
@@ -12,16 +11,15 @@ import { activeRoute, type NavigationAction, type NavigationState } from '../nav
 import { activeScreenKey } from '../navigation/routeTable.ts'
 import { MoreIntroductionReplay } from './MoreIntroductionReplay.tsx'
 import { AccountProgressScreen } from './AccountProgressScreen.tsx'
-import { AppearanceSettingsScreen } from '../appearance/index.ts'
 import { CollectionsLanding } from '../collections/CollectionsLanding.tsx'
-import { FoundationsOverview } from '../foundations/index.ts'
+import { LibraryDestinationScreen } from '../library/LibraryDestinationScreen.tsx'
 import { TodayHost } from '../today/TodayHost.tsx'
 import { encodeDiscoveriesBatch, VIEW_DISCOVERIES_SCREEN } from '../today/discoveriesBatch.ts'
 
 import { deferReaderRoute } from './deferReaderRoute.ts'
 import { ReaderRouteLoading } from './ReaderRouteLoading.tsx'
 
-const AppLibraryShelfHost = deferReaderRoute(() => import('../../appIntegration/AppLibraryShelfHost.tsx').then(module => module.AppLibraryShelfHost))
+const LibraryLanding = deferReaderRoute(() => import('../library/LibraryLanding.tsx').then(module => module.LibraryLanding))
 const FieldNotebookHost = deferReaderRoute(() => import('../../components/notebook/FieldNotebookHost.tsx').then(module => module.FieldNotebookHost))
 const SavedScriptureHost = deferReaderRoute(() => import('../../components/savedScripture/SavedScriptureHost.tsx').then(module => module.SavedScriptureHost))
 const NewsReaderHost = deferReaderRoute(() => import('../../components/news/NewsReaderHost.tsx').then(module => module.NewsReaderHost))
@@ -30,8 +28,8 @@ const ViewDiscoveriesGallery = deferReaderRoute(() => import('../today/ViewDisco
 
 type Send = (action: NavigationAction) => void
 
-const browseMonths = { type: 'push', route: { kind: 'browseMonths' } } as const
 const foundations = { type: 'push', route: { kind: 'detail', screen: 'foundations' } } as const
+const resources = { type: 'push', route: { kind: 'detail', screen: 'resources' } } as const
 const openNews = { type: 'push', route: { kind: 'news', category: 'all' } } as const
 const back = { type: 'pop' } as const
 
@@ -51,10 +49,9 @@ function Landing({ title, children }: { title: string; children: ReactNode }) {
   return <div className="r06-landing"><h1>{title}</h1>{children}</div>
 }
 
-function TodayLanding({ send, profileStore }: { send: Send; profileStore: ReaderProfileStore }) {
+function TodayLanding({ send }: { send: Send }) {
   return (
     <TodayHost
-      profileStore={profileStore}
       onOpenChallenge={intent => {
         send({
           type: 'openChallenge',
@@ -64,28 +61,12 @@ function TodayLanding({ send, profileStore }: { send: Send; profileStore: Reader
       }}
       onOpenMonth={intent => openMonth(send, intent.yearMonth)}
       onOpenNews={() => send(openNews)}
-      onOpenAccountProgress={() => send({ type: 'push', route: { kind: 'detail', screen: 'accountProgress' } })}
       onViewDiscoveries={awardIds => {
         const id = encodeDiscoveriesBatch(awardIds)
         if (!id) return false
         send({ type: 'push', route: { kind: 'detail', screen: VIEW_DISCOVERIES_SCREEN, id } })
         return true
       }}
-    />
-  )
-}
-
-function LibraryWorkspace({ browse, send }: { browse: boolean; send: Send }) {
-  return (
-    <AppLibraryShelfHost
-      surface={browse ? 'library' : 'shelf'}
-      onSurfaceChange={surface => send(surface === 'shelf' ? back : browseMonths)}
-      onOpenMonth={(yearMonth, context) => {
-        if (context.origin === (browse ? 'library' : 'shelf')) openMonth(send, yearMonth)
-      }}
-      onOpenFoundations={() => send(foundations)}
-      onExit={browse ? () => send(back) : undefined}
-      exitLabel="Back to Shelf"
     />
   )
 }
@@ -238,7 +219,7 @@ function CurrentScreen({
   if (route.kind === 'landing') {
     switch (route.tab) {
       case 'today':
-        return <TodayLanding send={send} profileStore={profileStore} />
+        return <TodayLanding send={send} />
       case 'collections':
         return (
           <CollectionsLanding
@@ -249,10 +230,10 @@ function CurrentScreen({
       case 'more':
         return (
           <MoreLanding
+            profileStore={profileStore}
             onOpenFeatured={documentId => openNewsArticle(send, documentId)}
             onOpenNews={() => send(openNews)}
             onOpenAbout={() => send({ type: 'push', route: { kind: 'detail', screen: 'aboutBibleberry' } })}
-            onOpenAppearanceSettings={() => send({ type: 'push', route: { kind: 'detail', screen: 'appearanceSettings' } })}
             onOpenAccountProgress={() => send({ type: 'push', route: { kind: 'detail', screen: 'accountProgress' } })}
             onReplayIntroduction={() => send({ type: 'openIntro' })}
             onReplayTutorial={renderGuidedTutorial ? () => send({ type: 'openTutorial' }) : undefined}
@@ -305,8 +286,8 @@ function CurrentScreen({
           />
         )
       }
-      if (route.screen === 'foundations' && state.activeTab === 'library') {
-        return <FoundationsOverview onBack={() => send(back)} />
+      if ((route.screen === 'foundations' || route.screen === 'resources') && state.activeTab === 'library') {
+        return <LibraryDestinationScreen destination={route.screen} onBack={() => send(back)} />
       }
       if (route.screen === 'aboutBibleberry') {
         return (
@@ -316,18 +297,9 @@ function CurrentScreen({
           </Landing>
         )
       }
-      if (route.screen === 'appearanceSettings') {
-        return (
-          <AppearanceSettingsScreen
-            profileStore={profileStore}
-            onBack={() => send(back)}
-          />
-        )
-      }
       if (route.screen === 'accountProgress') {
         return (
           <AccountProgressScreen
-            profileStore={profileStore}
             onBack={() => send(back)}
             backLabel={state.activeTab === 'more' ? 'Back to More' : 'Back to Today'}
           />
@@ -339,11 +311,13 @@ function CurrentScreen({
   }
 }
 
+// Retained hosts keep their state while hidden. Activity re-runs their effects when they are
+// shown again, so the Library reloads its months through the gateway at the depth the reader had.
 const retainedScreens = ['library', 'collections:notebook', 'collections:savedScripture'] as const
 type RetainedScreen = (typeof retainedScreens)[number]
 
 function retainedScreen(key: string): RetainedScreen | undefined {
-  return key === 'library:browseMonths' ? 'library' : retainedScreens.find(screen => screen === key)
+  return retainedScreens.find(screen => screen === key)
 }
 
 function keepScreen(key: RetainedScreen, state: NavigationState) {
@@ -394,25 +368,21 @@ export function ReaderScreens({
       {kept.map(screen => {
         const hidden = screen !== activeRetained
         const sendFromHost: Send = action => { if (!hidden) send(action) }
-        if (screen === 'library') {
-          const browse = state.stacks.library.some(route => route.kind === 'browseMonths')
-          return (
-            <div key={screen} className="r06-screen" hidden={hidden} tabIndex={-1}>
-              <LibraryRouteVisible value={!hidden}>
-                <Suspense fallback={<ReaderRouteLoading />}>
-                  <LibraryWorkspace browse={browse} send={sendFromHost} />
-                </Suspense>
-              </LibraryRouteVisible>
-            </div>
-          )
-        }
         return (
           <main key={screen} className="r06-screen" hidden={hidden} tabIndex={-1}>
             <Activity mode={hidden ? 'hidden' : 'visible'}>
               <Suspense fallback={<ReaderRouteLoading />}>
-                {screen === 'collections:notebook'
-                  ? <FieldNotebookHost showEarnedCardSharing onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />
-                  : <SavedScriptureHost onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />}
+                {screen === 'library'
+                  ? (
+                      <LibraryLanding
+                        onOpenFoundations={() => sendFromHost(foundations)}
+                        onOpenResources={() => sendFromHost(resources)}
+                        onOpenMonth={yearMonth => openMonth(sendFromHost, yearMonth)}
+                      />
+                    )
+                  : screen === 'collections:notebook'
+                    ? <FieldNotebookHost showEarnedCardSharing onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />
+                    : <SavedScriptureHost onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />}
               </Suspense>
             </Activity>
           </main>

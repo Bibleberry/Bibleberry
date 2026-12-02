@@ -1,13 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, BookOpen, Calendar, ChevronRight, Clock, Info, Library, RotateCcw, Search, Trash2, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, Calendar, ChevronRight, Clock, Info, Library, RotateCcw, Trash2 } from 'lucide-react'
 import { RemoveSavedScriptureConfirmDialog } from './RemoveSavedScriptureConfirmDialog.tsx'
 import { SavedScriptureDetailsDialog } from './SavedScriptureDetailsDialog.tsx'
 import {
   buildSavedScriptureBookCountLabel,
   buildSavedScriptureCountLabel,
-  filterSavedScriptures,
   groupSavedScripturesByBook,
-  normalizeScriptureSearchQuery,
   type SavedScriptureBookGroup,
   type SavedScriptureBrowseMode,
   type SavedScriptureCollectionItem,
@@ -45,7 +43,7 @@ interface FocusRecoveryRequest {
 /**
  * Pure, accessible Saved Scripture reader surface (R09-1 / Issue #120).
  *
- * Accepts projected citation items (including synthetic fixtures in tests), manages search/filter,
+ * Accepts projected citation items (including synthetic fixtures in tests), manages recent/by-book browsing,
  * citation-only detail inspection, explicit removal confirmation, polite live announcements, and
  * post-removal focus recovery without performing storage or network calls directly.
  */
@@ -62,10 +60,7 @@ export function SavedScriptureCollectionView({
   headingText = 'Saved Scripture',
 }: SavedScriptureCollectionViewProps) {
   const headingId = useId()
-  const searchInputId = useId()
-  const searchHintId = useId()
 
-  const [query, setQuery] = useState('')
   const [browseMode, setBrowseMode] = useState<SavedScriptureBrowseMode>('recent')
   const [selectedBookKey, setSelectedBookKey] = useState<string | null>(null)
   const [pendingBookHeadingFocusKey, setPendingBookHeadingFocusKey] = useState<string | null>(null)
@@ -83,20 +78,11 @@ export function SavedScriptureCollectionView({
   const mainHeadingRef = useRef<HTMLHeadingElement>(null)
   const emptyHeadingRef = useRef<HTMLHeadingElement>(null)
   const bookHeadingRef = useRef<HTMLHeadingElement>(null)
-  const searchInputRef = useRef<HTMLInputElement>(null)
-  const clearSearchButtonRef = useRef<HTMLButtonElement>(null)
   const detailsButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
   const bookButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
   const removalAttemptRef = useRef<symbol | null>(null)
 
   const canRemove = onRemoveItem !== undefined
-  const normalizedQuery = normalizeScriptureSearchQuery(query)
-  const hasActiveQuery = normalizedQuery.length > 0
-
-  const filteredItems = useMemo(
-    () => filterSavedScriptures(items, query),
-    [items, query],
-  )
 
   const bookGroups = useMemo(
     () => groupSavedScripturesByBook(items),
@@ -109,10 +95,9 @@ export function SavedScriptureCollectionView({
   )
 
   const visibleItems = useMemo(() => {
-    if (hasActiveQuery) return filteredItems
     if (browseMode === 'byBook') return activeBookGroup?.items ?? []
     return items
-  }, [hasActiveQuery, filteredItems, browseMode, activeBookGroup, items])
+  }, [browseMode, activeBookGroup, items])
 
   const activeDetailsItem = useMemo(() => {
     if (!detailsState) return null
@@ -152,7 +137,6 @@ export function SavedScriptureCollectionView({
   useEffect(() => {
     if (
       !pendingBookHeadingFocusKey
-      || hasActiveQuery
       || browseMode !== 'byBook'
       || activeBookGroup?.bookKey !== pendingBookHeadingFocusKey
     ) {
@@ -160,10 +144,10 @@ export function SavedScriptureCollectionView({
     }
     bookHeadingRef.current?.focus({ preventScroll: true })
     setPendingBookHeadingFocusKey(null)
-  }, [pendingBookHeadingFocusKey, hasActiveQuery, browseMode, activeBookGroup])
+  }, [pendingBookHeadingFocusKey, browseMode, activeBookGroup])
 
   useEffect(() => {
-    if (!returnBookFocusKey || selectedBookKey !== null || hasActiveQuery || browseMode !== 'byBook') {
+    if (!returnBookFocusKey || selectedBookKey !== null || browseMode !== 'byBook') {
       return
     }
     const target =
@@ -174,7 +158,7 @@ export function SavedScriptureCollectionView({
       target.focus({ preventScroll: true })
     }
     setReturnBookFocusKey(null)
-  }, [returnBookFocusKey, selectedBookKey, hasActiveQuery, browseMode, bookGroups])
+  }, [returnBookFocusKey, selectedBookKey, browseMode, bookGroups])
 
   useEffect(() => {
     if (!focusRecoveryRequest) return
@@ -189,7 +173,7 @@ export function SavedScriptureCollectionView({
     const firstVisibleButton = firstVisibleKey
       ? detailsButtonRefs.current.get(firstVisibleKey)
       : undefined
-    const firstBookKey = !hasActiveQuery && browseMode === 'byBook' && !activeBookGroup
+    const firstBookKey = browseMode === 'byBook' && !activeBookGroup
       ? bookGroups[0]?.bookKey
       : undefined
     const firstBookButton = firstBookKey
@@ -201,7 +185,6 @@ export function SavedScriptureCollectionView({
       ?? prevButton
       ?? firstVisibleButton
       ?? firstBookButton
-      ?? (hasActiveQuery && filteredItems.length === 0 ? clearSearchButtonRef.current : null)
       ?? (items.length === 0 ? emptyHeadingRef.current : null)
       ?? mainHeadingRef.current
 
@@ -209,15 +192,13 @@ export function SavedScriptureCollectionView({
       fallbackTarget.focus({ preventScroll: true })
     }
     setFocusRecoveryRequest(null)
-  }, [focusRecoveryRequest, items, filteredItems, visibleItems, hasActiveQuery, browseMode, activeBookGroup, bookGroups])
+  }, [focusRecoveryRequest, items, visibleItems, browseMode, activeBookGroup, bookGroups])
 
-  const countLabel = hasActiveQuery
-    ? buildSavedScriptureCountLabel(items.length, filteredItems.length, true)
-    : browseMode === 'byBook'
-      ? activeBookGroup
-        ? `${activeBookGroup.count} saved ${activeBookGroup.count === 1 ? 'reference' : 'references'} in ${activeBookGroup.bookName}`
-        : `${buildSavedScriptureBookCountLabel(bookGroups.length)} · ${buildSavedScriptureCountLabel(items.length, items.length, false)}`
-      : buildSavedScriptureCountLabel(items.length, items.length, false)
+  const countLabel = browseMode === 'byBook'
+    ? activeBookGroup
+      ? `${activeBookGroup.count} saved ${activeBookGroup.count === 1 ? 'reference' : 'references'} in ${activeBookGroup.bookName}`
+      : `${buildSavedScriptureBookCountLabel(bookGroups.length)} · ${buildSavedScriptureCountLabel(items.length)}`
+    : buildSavedScriptureCountLabel(items.length)
 
   const handleOpenDetails = (item: SavedScriptureCollectionItem, triggerEl: HTMLElement | null) => {
     setDetailsState({ item, triggerEl })
@@ -299,22 +280,7 @@ export function SavedScriptureCollectionView({
     }
   }
 
-  const handleSearchChange = (nextQuery: string) => {
-    setQuery(nextQuery)
-    setPendingBookHeadingFocusKey(null)
-    setReturnBookFocusKey(null)
-  }
-
-  const handleClearSearch = () => {
-    setQuery('')
-    setPendingBookHeadingFocusKey(null)
-    setReturnBookFocusKey(null)
-    setLiveAnnouncement('Cleared search filter.')
-    searchInputRef.current?.focus({ preventScroll: true })
-  }
-
   const handleSelectBrowseMode = (mode: SavedScriptureBrowseMode) => {
-    setQuery('')
     setSelectedBookKey(null)
     setPendingBookHeadingFocusKey(null)
     setReturnBookFocusKey(null)
@@ -492,40 +458,6 @@ export function SavedScriptureCollectionView({
       ) : (
         <>
           <div className="saved-scripture-toolbar">
-            <div className="saved-scripture-search">
-              <label htmlFor={searchInputId} className="saved-scripture-search__label">
-                Search Saved Scripture
-              </label>
-              <div className="saved-scripture-search__field">
-                <Search size={17} className="saved-scripture-search__icon" aria-hidden="true" />
-                <input
-                  ref={searchInputRef}
-                  id={searchInputId}
-                  type="search"
-                  className="saved-scripture-search__input"
-                  value={query}
-                  onChange={event => handleSearchChange(event.target.value)}
-                  placeholder="Reference, Bible book, or translation (e.g. Psalm 23, WEBP)"
-                  aria-describedby={searchHintId}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-                {query.length > 0 && (
-                  <button
-                    type="button"
-                    className="saved-scripture-search__clear"
-                    onClick={handleClearSearch}
-                    aria-label="Clear search text"
-                  >
-                    <X size={16} aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-              <p id={searchHintId} className="saved-scripture-search__hint">
-                Filter by citation, Bible book spelling, or recorded translation.
-              </p>
-            </div>
-
             <div className="saved-scripture-toolbar__controls">
               <div
                 className="saved-scripture-modes"
@@ -535,7 +467,7 @@ export function SavedScriptureCollectionView({
                 <button
                   type="button"
                   className="saved-scripture-mode-btn"
-                  aria-pressed={!hasActiveQuery && browseMode === 'recent'}
+                  aria-pressed={browseMode === 'recent'}
                   onClick={() => handleSelectBrowseMode('recent')}
                 >
                   <Clock size={15} aria-hidden="true" />
@@ -544,7 +476,7 @@ export function SavedScriptureCollectionView({
                 <button
                   type="button"
                   className="saved-scripture-mode-btn"
-                  aria-pressed={!hasActiveQuery && browseMode === 'byBook'}
+                  aria-pressed={browseMode === 'byBook'}
                   onClick={() => handleSelectBrowseMode('byBook')}
                 >
                   <Library size={15} aria-hidden="true" />
@@ -558,29 +490,7 @@ export function SavedScriptureCollectionView({
             </div>
           </div>
 
-          {hasActiveQuery ? (
-            filteredItems.length === 0 ? (
-              <div className="empty-state saved-scripture-no-matches" role="status">
-                <Search aria-hidden="true" />
-                <h2>No matching Saved Scripture</h2>
-                <p>
-                  No saved citations or translations matched “{normalizedQuery}”. Check the book
-                  spelling, chapter/verse, or translation, or clear the search to view all{' '}
-                  {items.length} saved {items.length === 1 ? 'reference' : 'references'}.
-                </p>
-                <button
-                  ref={clearSearchButtonRef}
-                  type="button"
-                  className="button button--secondary"
-                  onClick={handleClearSearch}
-                >
-                  Clear search
-                </button>
-              </div>
-            ) : (
-              renderCitationGrid(filteredItems, 'Matching Saved Scripture references', 'h2')
-            )
-          ) : browseMode === 'byBook' ? (
+          {browseMode === 'byBook' ? (
             activeBookGroup ? (
               <section
                 className="saved-scripture-book-detail"

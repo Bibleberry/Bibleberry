@@ -10,7 +10,7 @@ A mobile-first biblical formation prototype built with React, TypeScript, Vite, 
 
 1. [**Current Project Status**](docs/project/current-status.md): where the project stands, active work and next steps.
 2. [**Single Product & Application Development Roadmap**](docs/product/application-development-roadmap.md): the **only authoritative implementation sequence**, organized into six dependency phases while preserving workstream IDs R01–R21 and R08A.
-3. [**Approved Reader Experience**](docs/product/2026-11-08-approved-reader-experience-and-month-screen.md): product behavior for Hub, Month Screen, Shelf, Library, monthly discoveries, Scripture Cards, Finish and announcements.
+3. [**Approved Reader Experience**](docs/product/2026-11-08-approved-reader-experience-and-month-screen.md): product behavior for Hub, Month Screen, Library, monthly discoveries, Scripture Cards, Finish and announcements.
 4. [**CMS Content Management & Publishing Architecture**](docs/architecture/content-management-and-publishing.md): editorial schemas/workflows and all 80 November 9 decisions; its original Phase A–G planning outline does **not** supersede the canonical roadmap.
 5. [**R08A-0 Technical Architecture (Revision 2)**](docs/architecture/r08a-0-monthly-publication-release-contract.md): documented month/series identity, local-day release contract, API payloads and six proposed implementation assignments, starting with consumer-first R08A-1.
 6. [**AI Development Protocol**](docs/ai-development-protocol.md): who decides, commissions, branches and PRs, verification, merging and safety.

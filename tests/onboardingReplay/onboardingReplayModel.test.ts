@@ -33,7 +33,6 @@ function makePopulatedReaderState(onboarded = true): OnboardingProtectedReaderSt
       reminderEnabled: true,
       reminderTime: '07:30',
     },
-    shelfMembership: ['2026-11', '2026-10', '2026-09'],
   }
 }
 
@@ -99,7 +98,6 @@ test('supports Continue, Back, Skip, and Finish transitions in genuine first-use
   assert.equal(updatedReader.preferences.reminderTime, '06:45')
   assert.deepEqual(updatedReader.savedScripture, initialReader.savedScripture)
   assert.deepEqual(updatedReader.earnedAwards, initialReader.earnedAwards)
-  assert.deepEqual(updatedReader.shelfMembership, initialReader.shelfMembership)
 })
 
 test('supports Skip in first-use mode without erasing any existing state', () => {

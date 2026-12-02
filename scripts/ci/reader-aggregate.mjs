@@ -28,7 +28,6 @@ export const READER_CHILD_JOBS = [
   'reader-core',
   'reader-shell-acceptance-1',
   'reader-shell-acceptance-2',
-  'reader-library-shelf',
   'reader-smoke',
 ];
 
@@ -37,7 +36,6 @@ export const READER_CHILD_TARGETS = {
   'reader-core': 'reader-core',
   'reader-shell-acceptance-1': 'reader',
   'reader-shell-acceptance-2': 'reader',
-  'reader-library-shelf': 'reader',
   'reader-smoke': 'reader',
 };
 

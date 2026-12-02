@@ -247,41 +247,6 @@ test('real OTP transfers finished reading and saved Scripture, then a separate c
   }
 })
 
-test('existing account Shelf wins while newly finished reading and Scripture merge', async ({ browser, page, context }) => {
-  test.skip(readerOnly, 'Requires the guarded disposable Supabase stack.')
-  await configure(context)
-  await open(page)
-  expect(await page.evaluate(() => window.timberTest.selectShelfFixture('2026-10'))).toBe(true)
-  const email = freshEmail()
-  const firstMail = await signIn(page, email)
-  await expect(page.getByText(successText)).toBeVisible()
-  expect(await receipt(page)).toMatchObject({ status: 'committed', revision: 1, mode: 'newAccountTransfer' })
-
-  const other = await browser.newContext()
-  try {
-    await configure(other)
-    const reader = await other.newPage()
-    await open(reader)
-    await participate(reader)
-    expect(await reader.evaluate(() => window.timberTest.selectShelfFixture('2026-09'))).toBe(true)
-    const before = await guestState(reader)
-    const { scripture, completed } = await savedRecord(reader)
-    await signIn(reader, email, { after: firstMail })
-    await expect(reader.getByText(/Your account’s existing Shelf was kept/)).toBeVisible()
-    await expect(reader.getByText(successText)).toContainText('completed Challenges and Saved Scripture')
-    expect(await receipt(reader)).toMatchObject({
-      status: 'committed', revision: 2, mode: 'existingAccountMerge', unresolved: 0,
-      guestCleared: false, receiptMatches: true,
-    })
-    expect(await readback(reader, scripture.key)).toMatchObject({
-      status: 'found', revision: 2, completed, scripture: scripture.savedOn, shelf: ['2026-10'],
-    })
-    expect(await guestState(reader)).toEqual(before)
-  } finally {
-    await other.close()
-  }
-})
-
 test('real commit with a lost response stays unverified on duplicate retry and retains guest data', async ({ page, context }) => {
   test.skip(readerOnly, 'Requires the guarded disposable Supabase stack.')
   await configure(context)

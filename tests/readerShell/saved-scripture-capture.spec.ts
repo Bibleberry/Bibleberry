@@ -398,7 +398,7 @@ test('captures Scripture across R06 teaching, Month Intro/Welcome, and Earned Ca
   await saveColossians.click()
   await expect(page.getByRole('button', { name: 'Remove Colossians 3:16 from Saved Scripture' })).toHaveAttribute('aria-pressed', 'true')
 
-  // Exit WITHOUT Finish: saving Scripture must never complete Challenge, issue awards, or touch Shelf
+  // Exit WITHOUT Finish: saving Scripture must never complete Challenge, issue awards, or write Shelf state
   await page.getByRole('button', { name: 'Exit', exact: true }).click()
   const afterTeachingRaw = await readParticipationRaw(page)
   expect(afterTeachingRaw).not.toContain(RESTRICTED_PASSAGE_SENTINEL)
@@ -410,12 +410,7 @@ test('captures Scripture across R06 teaching, Month Intro/Welcome, and Earned Ca
     translation: null,
     sourceChallengeId: `cms:${fixtures.todayDocumentId}`,
   })
-  const rawShelf = await page.evaluate(key => localStorage.getItem(key), fixtures.shelfKey)
-  const parsedShelf = rawShelf ? JSON.parse(rawShelf) : null
-  expect(parsedShelf?.state ?? { activeFocusMonth: null, months: [] }).toEqual({
-    activeFocusMonth: null,
-    months: [],
-  })
+  expect(await page.evaluate(key => localStorage.getItem(key), fixtures.shelfKey)).toBeNull()
 
   // 2. R06 Monthly Introduction & Welcome (`scriptureBlock` items)
   await page.getByTestId('today-current-month-link').click()
@@ -513,31 +508,15 @@ test('captures Scripture across R06 teaching, Month Intro/Welcome, and Earned Ca
     'Colossians',
   ])
 
-  // Search matching + keyboard delete to empty + Clear search buttons keep focus on Search input inside a selected book
-  await main.getByRole('button', { name: 'Psalms: 1 saved reference' }).click()
+  // A selected book shows only its references and focuses its heading; Back restores the book button
+  const psalmsBook = main.getByRole('button', { name: 'Psalms: 1 saved reference' })
+  await psalmsBook.click()
   const psalmsHeading = main.getByRole('heading', { name: 'Psalms', level: 2 })
   await expect(psalmsHeading).toBeFocused()
-
-  const searchBox = main.getByRole('searchbox', { name: 'Search Saved Scripture' })
-  await searchBox.focus()
-  await page.keyboard.type('23')
-  await page.keyboard.press('Backspace')
-  await page.keyboard.press('Backspace')
-  await expect(psalmsHeading).toBeVisible()
-  await expect(searchBox).toBeFocused()
-
-  await page.keyboard.type('Revelation 22:21')
-  await expect(searchBox).toHaveValue('Revelation 22:21')
-  await expect(main.getByRole('heading', { name: 'No matching Saved Scripture' })).toBeVisible()
-  await main.getByRole('button', { name: 'Clear search', exact: true }).click()
-  await expect(psalmsHeading).toBeVisible()
-  await expect(searchBox).toBeFocused()
-  await page.keyboard.type('Isaiah')
-  await expect(searchBox).toHaveValue('Isaiah')
-  await expect(main.locator('.saved-scripture-card__reference')).toHaveText(['Isaiah 40:31'])
-  await main.getByRole('button', { name: 'Clear search text' }).click()
-  await expect(psalmsHeading).toBeVisible()
-  await expect(searchBox).toBeFocused()
+  await expect(main.locator('.saved-scripture-card__reference')).toHaveText(['Psalm 23:1'])
+  await expect(main.getByRole('searchbox')).toHaveCount(0)
+  await main.getByRole('button', { name: 'Back to Bible books' }).click()
+  await expect(psalmsBook).toBeFocused()
 
   // Reload confirms durable 5 records and intact completed Challenge / earned Card
   await page.reload()
@@ -569,7 +548,7 @@ test('withholds capture on embargoed/unauthorized/preview-withheld routes and di
   // Advance preview reached through authorized News preview link withholds Welcome screen and its Scripture block
   await page.goto(url)
   await selectTab(page, 'More')
-  await page.getByRole('button', { name: 'View All News', exact: true }).click()
+  await page.getByRole('button', { name: 'Ministry News', exact: true }).click()
   await page.getByRole('link', { name: /Preview December 2026/ }).click()
   await expect(page.getByRole('heading', { name: 'December preview overview' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Philippians/i })).toHaveCount(0)
@@ -705,8 +684,7 @@ for (const width of [320, 375] as const) {
 
     await page.getByRole('main').getByRole('button', { name: 'Psalms: 1 saved reference' }).click()
     await audit('Saved Scripture Selected Bible Book')
-
-    await page.getByRole('main').getByRole('searchbox', { name: 'Search Saved Scripture' }).fill('Psalm')
-    await audit('Saved Scripture Active Search')
+    // Collections search is deferred, so there is no search surface to audit.
+    await expect(page.getByRole('main').getByRole('searchbox')).toHaveCount(0)
   })
 }

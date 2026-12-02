@@ -1,0 +1,24 @@
+.r06-library-destination {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.r06-library-destination h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.r06-library-destination .button {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+
+.r06-library-destination__empty {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}

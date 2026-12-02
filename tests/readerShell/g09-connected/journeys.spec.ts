@@ -64,7 +64,6 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const position = (page: Page) => page.getByRole('progressbar', { name: 'Challenge screen position' })
 const todayHeading = (page: Page) => page.getByRole('heading', { name: 'Today', exact: true, level: 1 })
 const announcement = (page: Page) => page.getByTestId('today-card-announcement')
-const invite = (page: Page) => page.getByTestId('today-guest-invite')
 
 interface StoredState {
   readonly participation: string | null
@@ -95,9 +94,9 @@ async function profile(page: Page) {
   return raw ? JSON.parse(raw).profile : undefined
 }
 
+/** The retired Shelf store must never be written by the R06 reader. */
 async function shelf(page: Page) {
-  const raw = (await storage(page)).shelf
-  return raw ? JSON.parse(raw) : null
+  return (await storage(page)).shelf
 }
 
 /** Fails the test on any uncaught page error or console error from the production bundle. */
@@ -246,44 +245,36 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     expect(await storage(page)).toEqual(before)
   })
 
-  await test.step('J5 Library: empty Shelf, bounded Foundations overview, Browse All Months, Add to Shelf and Active Focus', async () => {
+  await test.step('J5 Library: Foundations and Resources destinations and newest-first past months', async () => {
     await tab(page, 'Library')
-    const shelfMain = page.getByRole('main', { name: 'Shelf', exact: true })
-    await expect(shelfMain).toBeVisible()
-    await expect(button(page, 'Browse All Months')).toBeVisible()
-    await button(page, 'Foundations').click()
-    const overview = page.getByTestId('foundations-overview')
-    await expect(overview).toHaveAttribute('data-availability', 'empty')
+    await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
+    await expect(page.getByRole('main').getByText(/Shelf|Browse All Months|Past Studies|Explore Library/)).toHaveCount(0)
+    await expect(page.getByRole('searchbox')).toHaveCount(0)
+    await page.getByTestId('library-destination-foundations').click()
+    const foundations = page.getByTestId('foundations-screen')
+    await expect(foundations.getByRole('heading', { name: 'Foundations', level: 1 })).toBeVisible()
     // Owner-bounded (Bronze Galleon #319): truthful empty state, no fabricated resources or resume.
-    await expect(overview.getByRole('button')).toHaveCount(1)
-    await expect(overview.getByText(/Resume Reading|Begin with the First Reading/i)).toHaveCount(0)
+    await expect(foundations.getByRole('button')).toHaveCount(1)
+    await expect(foundations.getByText(/Resume Reading|Begin with the First Reading/i)).toHaveCount(0)
     await page.getByTestId('foundations-back').click()
-    await expect(shelfMain).toBeVisible()
+    await expect(page.getByTestId('library-destination-foundations')).toBeFocused()
+    await page.getByTestId('library-destination-resources').click()
+    await expect(page.getByTestId('resources-screen').getByRole('heading', { name: 'Resources', level: 1 })).toBeVisible()
+    await page.goBack()
+    await expect(page.getByTestId('library-destination-resources')).toBeFocused()
 
     const progressBefore = await participation(page)
-    await button(page, 'Browse All Months').click()
-    await page.getByRole('button', { name: /Open October 2026/ }).click()
+    await expect(page.locator('.library-card').first()).toContainText('October 2026')
+    await page.getByRole('button', { name: /October 2026/ }).click()
     await button(page, 'Continue').click()
     await button(page, 'Begin the Month').click()
     await expect(page.getByRole('heading', { name: monthTitle, exact: true })).toBeVisible()
-    await button(page, 'Add to Shelf').click()
-    await expect(button(page, 'Kept on Shelf')).toBeFocused()
-    expect((await shelf(page)).state).toMatchObject({
-      activeFocusMonth: null,
-      months: [{ yearMonth: monthId, admissionKind: 'readerSelected', isProtected: true }],
-    })
-
-    await tab(page, 'Library')
-    await tab(page, 'Library')
-    await expect(shelfMain).toBeVisible()
-    await page.getByRole('button', { name: 'Set October 2026 as Active Focus' }).click()
-    await expect.poll(async () => (await shelf(page)).state.activeFocusMonth).toBe(monthId)
-    // Browsing, adding and focusing never alter reading or award records.
+    await expect(page.getByRole('button', { name: /Shelf/ })).toHaveCount(0)
+    // Browsing past months never alters reading or award records.
     expect(await participation(page)).toEqual(progressBefore)
   })
 
-  await test.step('J5/J4 start an Active Focus Challenge, Exit, and resume it once from Today’s single Continue Your Study', async () => {
-    await page.getByRole('button', { name: /Open October 2026/ }).click()
+  await test.step('J5/J4 an interrupted historical Challenge resumes from its Month Screen; Today shows no continuation', async () => {
     await page.getByRole('button', { name: /Test Challenge 25/ }).click()
     await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 1 of 2')
     await button(page, 'Next').click()
@@ -292,38 +283,39 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
 
     await tab(page, 'Today')
     await tab(page, 'Today')
-    const continuation = page.getByTestId('today-continue-study')
-    await expect(continuation).toHaveCount(1)
-    await continuation.getByRole('button', { name: /Continue Your Study/ }).click()
+    await expect(page.getByTestId('today-continue-study')).toHaveCount(0)
+    await expect(page.getByText(/Continue Your Study/)).toHaveCount(0)
+
+    // Library keeps the October Month Screen in its tab; reopening the Challenge resumes it.
+    await tab(page, 'Library')
+    await expect(page.getByRole('heading', { name: monthTitle, exact: true })).toBeVisible()
+    await page.getByRole('button', { name: /Test Challenge 25/ }).click()
     await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 2 of 2')
     await button(page, 'Finish').click()
-    await expect(todayHeading(page)).toBeVisible()
+    await expect(page.getByRole('heading', { name: monthTitle, exact: true })).toBeVisible()
     await expect.poll(async () => Object.keys((await participation(page)).completedChallenges).sort()).toEqual(
       [`cms:${currentMonthMultiScreenDocumentId}`, `cms:${documentId}`, `cms:${todayDocumentId}`].sort(),
     )
     await expect.poll(async () => Object.keys((await participation(page)).earnedAwards).sort()).toEqual(
       [awardId, currentThematicAwardId].sort(),
     )
-    // Finishing never silently changes the Shelf or Active Focus.
-    expect((await shelf(page)).state.activeFocusMonth).toBe(monthId)
-    await expect(page.getByTestId('today-continue-study')).toHaveCount(1)
+    expect(await shelf(page)).toBeNull()
   })
 
-  await test.step('J6 one combined Today announcement → View Discoveries → card viewer → Return; invitation waits for it', async () => {
+  await test.step('J6 one combined Today announcement → View Discoveries → card viewer → Return', async () => {
     const pending = Object.values((await participation(page)).earnedAwards).filter(
       (award: { hubAnnouncementAcked?: boolean }) => !award.hubAnnouncementAcked,
     )
     expect(pending).toHaveLength(2)
-    // R14-6 freezes one batch per Today visit. The October award is reconciled after Finish has
-    // already returned to Today, so it joins the combined batch on the next Today arrival.
+    // R14-6 freezes one batch per Today visit; both awards join the batch on the next Today arrival.
     await tab(page, 'More')
     await expect(announcement(page)).toHaveCount(0)
     await tab(page, 'Today')
     await expect(announcement(page)).toHaveCount(1)
     await expect(announcement(page)).toHaveAttribute('data-award-count', '2')
     await expect(announcement(page).getByRole('heading', { name: '2 New Scripture Cards Earned' })).toBeVisible()
-    // Three distinct Finishes qualify the guest invitation, but the Card announcement takes precedence.
-    await expect(invite(page)).toHaveCount(0)
+    // The retired account invitation never appears, whatever the number of Finishes.
+    await expect(page.getByTestId('today-guest-invite')).toHaveCount(0)
 
     await page.getByTestId('today-view-discoveries').click()
     const gallery = page.getByTestId('view-discoveries-gallery')
@@ -352,8 +344,11 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     const main = page.getByRole('main')
     await main.getByRole('button', { name: 'Field Notebook', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
-    await expect(page.getByRole('heading', { name: '3 Distinct Challenges Completed' })).toBeVisible()
-    await button(page, 'All Earned Cards').click()
+    await expect(page.getByText('3 Challenges Completed', { exact: true })).toBeVisible()
+    // Earned Cards only, grouped by publication month, newest month first; no calendar, year or search.
+    await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['November 2026', 'October 2026'])
+    await expect(page.getByRole('searchbox')).toHaveCount(0)
+    await expect(page.getByText(/Coming soon|Publication Months/i)).toHaveCount(0)
     await expect(page.getByText(currentThematicEarnedCard.title).first()).toBeVisible()
     await tab(page, 'Collections')
     await tab(page, 'Collections')
@@ -364,23 +359,7 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     expect(new Set(artRequests)).toEqual(new Set([currentThematicEarnedCard.imageUrl]))
   })
 
-  await test.step('J7 guest invitation after 3 distinct Finishes; Account & Progress; permanent dismissal', async () => {
-    await tab(page, 'Today')
-    await tab(page, 'Today')
-    await expect(invite(page)).toHaveCount(1)
-    await expect(invite(page)).toContainText('3 Challenges')
-    await page.getByTestId('today-guest-invite-account').click()
-    await expect(page.getByTestId('account-summary-completed')).toHaveText('3')
-    await expect(page.getByTestId('account-status-card')).toContainText('stored only on this device')
-    await page.getByTestId('account-progress-back').click()
-    await expect(invite(page)).toHaveCount(1)
-    await page.getByTestId('today-guest-invite-dismiss').click()
-    await expect(invite(page)).toHaveCount(0)
-    await expect(todayHeading(page)).toBeFocused()
-    await expect.poll(async () => (await profile(page)).guestInviteDismissed).toBe(true)
-  })
-
-  await test.step('J7 More: News feature and feed, appearance preference, Introduction and Tutorial replay with zero data change', async () => {
+  await test.step('J7 More: News feature and feed, Introduction and Tutorial replay with zero data change; Light/Dark/System', async () => {
     const before = await storage(page)
     await tab(page, 'More')
     const feature = page.getByRole('button', { name: 'Test ministry announcement' })
@@ -389,18 +368,11 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     await expect(page.getByRole('heading', { name: 'Test ministry announcement', level: 1 })).toBeVisible()
     await page.getByRole('button', { name: 'Return to previous screen' }).click()
     await expect(feature).toBeFocused()
-    await button(page, 'View All News').click()
+    await button(page, 'Ministry News').click()
     await expect(page.getByRole('heading', { name: 'Ministry News' })).toBeVisible()
     await page.goBack()
     await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
-
-    // Owner-bounded appearance (Nomadic Vortex #326): saved preference vs applied palette, no invented palettes.
-    await page.getByTestId('more-appearance-settings-button').click()
-    await expect(page.getByTestId('appearance-mode-follow-seasons')).toBeChecked()
-    await expect(page.getByTestId('appearance-mode-choose-colors')).toBeDisabled()
-    await expect(page.getByTestId('appearance-applied-palette')).toHaveText('Standard Bibleberry palette')
-    await page.getByTestId('appearance-settings-back').click()
-    await expect(page.getByTestId('more-appearance-settings-button')).toBeFocused()
+    await expect(page.getByText(/Podcasts|Appearance & Settings|Scripture Card announcements/)).toHaveCount(0)
 
     const replayIntro = button(page, 'Review Introduction')
     await replayIntro.click()
@@ -418,15 +390,31 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     await expect(replayTutorial).toBeFocused()
 
     await page.getByTestId('more-account-progress-button').click()
-    await expect(page.getByTestId('account-invite-dismissed-note')).toBeVisible()
     await expect(page.getByTestId('account-summary-completed')).toHaveText('3')
+    await expect(page.getByTestId('account-status-card')).toContainText('stored only on this device')
     await expect(page.getByRole('button', { name: /sign in|create account/i })).toHaveCount(0)
     expect(await storage(page)).toEqual(before)
+    await page.getByTestId('account-progress-back').click()
+
+    // Appearance: System by default; Dark applies and persists; System restores the device setting.
+    const appearance = page.getByTestId('more-appearance')
+    await expect(appearance.getByRole('radio', { name: 'System' })).toBeChecked()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await appearance.getByRole('radio', { name: 'Dark' }).check()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect.poll(async () => (await profile(page)).contrastMode).toBe('dark')
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(page.getByTestId('more-appearance').getByRole('radio', { name: 'Dark' })).toBeChecked()
+    await page.getByTestId('more-appearance').getByRole('radio', { name: 'System' }).check()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    await expect.poll(async () => (await profile(page)).contrastMode).toBe('system')
+    expect((await storage(page)).participation).toBe(before.participation)
   })
 
   const beforeRollover = await storage(page)
 
-  await test.step('J4 rollover on gateway time: G03 admits November beside the kept Active Focus; one Continue; no data loss', async () => {
+  await test.step('J4 rollover on gateway time: November joins the past months; no continuation; no data loss', async () => {
     gateway.phase = 'december'
     await context.clock.setFixedTime(new Date('2026-12-02T12:00:00Z'))
     // Ordinary cold relaunch in a new tab of the same profile.
@@ -439,28 +427,18 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     await expect(relaunch.getByTestId('guided-app-tutorial')).toHaveCount(0)
     await expect(relaunch.getByTestId('r06-today-authorized-date')).toHaveText('2026-12-02')
     await expect(relaunch.getByRole('heading', { name: decemberChallenge.title })).toBeVisible()
-    await expect.poll(async () => (await shelf(relaunch))?.rolloverWatermark?.lastEndingYearMonth).toBe(currentMonthId)
-    const rolled = await shelf(relaunch)
-    expect(rolled.state.activeFocusMonth).toBe(monthId)
-    expect(rolled.state.months).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ yearMonth: monthId, admissionKind: 'readerSelected', isProtected: true }),
-        expect.objectContaining({ yearMonth: currentMonthId, admissionKind: 'autoAdmitted' }),
-      ]),
-    )
-    expect(rolled.state.months).toHaveLength(2)
-    // Rollover never rewrites reading, awards or preferences.
+    // Rollover never rewrites reading, awards or preferences, and never writes Shelf state.
     const after = await storage(relaunch)
     expect(after.participation).toBe(beforeRollover.participation)
     expect(after.profile).toBe(beforeRollover.profile)
-    // Active Focus keeps precedence: never two historical cards.
-    await expect(relaunch.getByTestId('today-continue-study')).toHaveCount(1)
+    expect(after.shelf).toBeNull()
+    await expect(relaunch.getByTestId('today-continue-study')).toHaveCount(0)
     await expect(announcement(relaunch)).toHaveCount(0)
-    await expect(invite(relaunch)).toHaveCount(0)
 
     await tab(relaunch, 'Library')
-    await expect(relaunch.getByRole('button', { name: /Open November 2026/ }).first()).toBeVisible()
-    await expect(relaunch.getByRole('button', { name: /Open October 2026/ }).first()).toBeVisible()
+    await expect(relaunch.locator('.library-card')).toHaveCount(2)
+    await expect(relaunch.locator('.library-card').nth(0)).toContainText('November 2026')
+    await expect(relaunch.locator('.library-card').nth(1)).toContainText('October 2026')
     await tab(relaunch, 'Collections')
     await expect(relaunch.getByRole('button', { name: /Open Scripture Card: November Reading Card/ })).toBeVisible()
 
@@ -784,7 +762,7 @@ for (const width of [320, 375] as const) {
       })
       expect(focusStyle.outline !== 'none' || focusStyle.shadow !== 'none').toBe(true)
       await page.keyboard.press('Enter')
-      await expect(page.getByRole('main', { name: 'Shelf', exact: true })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
       await expect(tabs.nth(1)).toHaveAttribute('aria-current', 'page')
       await tabs.nth(0).focus()
       await page.keyboard.press('Enter')
@@ -810,19 +788,21 @@ for (const width of [320, 375] as const) {
       await check('Month Screen')
     })
 
-    await test.step('Library, Foundations and Browse All Months', async () => {
+    await test.step('Library, Foundations and Resources', async () => {
       await tab(page, 'Library')
-      await check('Library Shelf')
-      await button(page, 'Foundations').focus()
+      await expect(page.getByRole('button', { name: /October 2026/ })).toBeVisible()
+      await check('Library')
+      await page.getByTestId('library-destination-foundations').focus()
       await page.keyboard.press('Enter')
-      await expect(page.getByTestId('foundations-overview')).toBeVisible()
-      await check('Foundations overview')
+      await expect(page.getByTestId('foundations-screen')).toBeVisible()
+      await check('Foundations')
       await page.getByTestId('foundations-back').focus()
       await page.keyboard.press('Enter')
-      await expect(button(page, 'Foundations')).toBeFocused()
-      await button(page, 'Browse All Months').click()
-      await expect(page.getByRole('button', { name: /Open October 2026/ })).toBeVisible()
-      await check('Browse All Months')
+      await expect(page.getByTestId('library-destination-foundations')).toBeFocused()
+      await page.getByTestId('library-destination-resources').click()
+      await expect(page.getByTestId('resources-screen')).toBeVisible()
+      await check('Resources')
+      await page.getByTestId('resources-back').click()
     })
 
     await test.step('Collections, Field Notebook and Saved Scripture', async () => {
@@ -839,18 +819,18 @@ for (const width of [320, 375] as const) {
       await check('Saved Scripture')
     })
 
-    await test.step('More, News, Appearance & Settings and Account & Progress', async () => {
+    await test.step('More, News, appearance and Account & Progress', async () => {
       await tab(page, 'More')
       await check('More')
-      await button(page, 'View All News').click()
+      const dark = page.getByTestId('more-appearance').getByRole('radio', { name: 'Dark' })
+      await dark.focus()
+      await page.keyboard.press('Space')
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      await check('More in dark appearance')
+      await button(page, 'Ministry News').click()
       await expect(page.getByRole('heading', { name: 'Ministry News' })).toBeVisible()
       await check('News')
       await page.goBack()
-      await page.getByTestId('more-appearance-settings-button').click()
-      await check('Appearance & Settings')
-      await page.getByTestId('appearance-settings-back').focus()
-      await page.keyboard.press('Enter')
-      await expect(page.getByTestId('more-appearance-settings-button')).toBeFocused()
       await page.getByTestId('more-account-progress-button').click()
       await expect(page.getByTestId('account-progress-screen')).toBeVisible()
       await check('Account & Progress')
@@ -930,11 +910,14 @@ test('G09 J6 Saved Scripture stays independent: recent-first records, search, an
   await main.getByRole('button', { name: 'Saved Scripture', exact: true }).click()
   const references = main.locator('.saved-scripture-card__reference')
   await expect(references).toHaveText(['Psalm 23:1', 'Romans 8:28', 'John 3:16'])
-  await main.getByRole('searchbox').or(main.getByRole('textbox')).first().fill('psalm')
+  // Collections search is deferred; Bible-book browsing still narrows the list.
+  await expect(main.getByRole('searchbox')).toHaveCount(0)
+  await main.getByRole('button', { name: 'Browse by Bible Book', exact: true }).click()
+  await main.getByRole('button', { name: 'Psalms: 1 saved reference' }).click()
   await expect(references).toHaveText(['Psalm 23:1'])
   await page.goBack()
   await main.getByRole('button', { name: 'Field Notebook', exact: true }).click()
-  await expect(page.getByRole('heading', { name: '0 Distinct Challenges Completed' })).toBeVisible()
+  await expect(page.getByText('0 Challenges Completed', { exact: true })).toBeVisible()
   expect((await storage(page)).participation).toBe(before)
   expect(errors).toEqual([])
 })
@@ -993,7 +976,7 @@ test('G09 J6 F3 — full earned Card shares across R06 and exports the original 
   await page.setViewportSize({ width: 375, height: 710 })
   await page.goto(r06.url)
   await tab(page, 'Collections')
-  await expect(page.getByRole('region', { name: 'Earned Scripture Cards' })).toContainText('There are no Scripture Cards')
+  await expect(page.getByRole('region', { name: 'Earned Scripture Cards' })).toContainText('No Scripture Cards yet.')
   await expect(button(page, shareNovemberCard)).toHaveCount(0)
   expect(artworkRequests).toEqual([])
   await tab(page, 'Today')
@@ -1047,9 +1030,8 @@ test('G09 J6 F3 — full earned Card shares across R06 and exports the original 
     await tab(page, 'Collections')
     await exportFromFullViewer()
   })
-  await test.step('Field Notebook → All Earned Cards → full Card', async () => {
+  await test.step('Field Notebook → full Card', async () => {
     await button(page, 'Field Notebook').click()
-    await button(page, 'All Earned Cards').click()
     await exportFromFullViewer()
     await page.getByRole('button', { name: openNovemberCard }).click()
     await expect(dialog).toBeVisible()
@@ -1287,10 +1269,9 @@ test('G09 J6 F4 — R06 in-app Save Scripture capture creates durable independen
   await button(page, 'Exit').click()
   await expect(todayHeading(page)).toBeVisible()
 
-  // Capture John 1:1 (WEB) from a historical Challenge without completing or modifying Shelf.
+  // Capture John 1:1 (WEB) from a historical Challenge without completing it.
   await tab(page, 'Library')
-  await button(page, 'Browse All Months').click()
-  await page.getByRole('button', { name: /Open October 2026/ }).click()
+  await page.getByRole('button', { name: /October 2026/ }).click()
   await button(page, 'Continue').click()
   await button(page, 'Begin the Month').click()
   await page.getByRole('button', { name: /Test Challenge 25/ }).click()
@@ -1324,10 +1305,7 @@ test('G09 J6 F4 — R06 in-app Save Scripture capture creates durable independen
   expect(storedParticipation.completedChallenges).toEqual({})
   expect(storedParticipation.earnedAwards ?? {}).toEqual({})
   expect(storedParticipation.savedScriptures).toHaveLength(2)
-  expect((await shelf(page))?.state ?? { activeFocusMonth: null, months: [] }).toEqual({
-    activeFocusMonth: null,
-    months: [],
-  })
+  expect(await shelf(page)).toBeNull()
   expect(errors).toEqual([])
 })
 

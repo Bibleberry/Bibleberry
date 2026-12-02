@@ -562,11 +562,6 @@ export function projectSavedScriptureCollection(
   return projectSavedScripturesFromCandidates(data.savedScriptures, options)
 }
 
-export function normalizeScriptureSearchQuery(query: string): string {
-  if (typeof query !== 'string') return ''
-  return query.normalize('NFC').trim().replace(/\s+/g, ' ')
-}
-
 function normalizeBookLeadingPrefixes(text: string): string {
   return text
     .replace(/^(?:first|1st|i)\s+/i, '1 ')
@@ -575,145 +570,8 @@ function normalizeBookLeadingPrefixes(text: string): string {
     .replace(/^([123])\.\s*/, '$1 ')
 }
 
-function canonicalizeCitationString(raw: string): string {
-  const base = normalizeBookLeadingPrefixes(
-    normalizeScriptureReferenceForKey(raw).replace(/\./g, ''),
-  )
-  for (const alias of SORTED_BOOK_ALIAS_KEYS) {
-    if (base === alias) {
-      return BOOK_ALIASES[alias]
-    }
-    if (base.startsWith(`${alias} `)) {
-      const rest = base.slice(alias.length + 1).trim()
-      return rest ? `${BOOK_ALIASES[alias]} ${rest}` : BOOK_ALIASES[alias]
-    }
-  }
-  return base
-}
-
-function relaxCitationPunctuation(text: string): string {
-  return text
-    .replace(/[:\-–—−,;]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-interface SearchableEntryFields {
-  readonly rawRef: string
-  readonly canonicalRef: string
-  readonly relaxedRawRef: string
-  readonly relaxedCanonicalRef: string
-  readonly translation: string | null
-  readonly combinedForms: readonly string[]
-}
-
-function buildSearchableFields(item: SavedScriptureCollectionItem): SearchableEntryFields {
-  const rawRef = normalizeScriptureReferenceForKey(item.reference)
-  const canonicalRef = canonicalizeCitationString(item.reference)
-  const relaxedRawRef = relaxCitationPunctuation(rawRef)
-  const relaxedCanonicalRef = relaxCitationPunctuation(canonicalRef)
-  const translation = item.translation
-    ? item.translation.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase()
-    : null
-
-  const combinedForms = [
-    rawRef,
-    canonicalRef,
-    relaxedRawRef,
-    relaxedCanonicalRef,
-    ...(translation
-      ? [
-          translation,
-          `${rawRef} ${translation}`,
-          `${canonicalRef} ${translation}`,
-          `${relaxedCanonicalRef} ${translation}`,
-        ]
-      : []),
-  ]
-
-  return {
-    rawRef,
-    canonicalRef,
-    relaxedRawRef,
-    relaxedCanonicalRef,
-    translation,
-    combinedForms,
-  }
-}
-
-function matchesCitationCandidate(
-  fields: SearchableEntryFields,
-  queryCandidate: string,
-): boolean {
-  if (!queryCandidate) return true
-  const normQuery = normalizeScriptureReferenceForKey(queryCandidate)
-  const canonicalQuery = canonicalizeCitationString(queryCandidate)
-  const relaxedQuery = relaxCitationPunctuation(canonicalQuery)
-
-  for (const form of fields.combinedForms) {
-    if (
-      form.includes(normQuery)
-      || form.includes(canonicalQuery)
-      || (relaxedQuery.length > 0 && form.includes(relaxedQuery))
-    ) {
-      return true
-    }
-  }
-  return false
-}
-
-/**
- * Filters projected Saved Scripture items by Scripture reference, Bible book/citation spelling
- * (including abbreviations, Psalm/Psalms, Roman/ordinal prefixes, and Unicode NFC/NFD
- * normalization), and recorded translation.
- */
-export function filterSavedScriptures(
-  items: readonly SavedScriptureCollectionItem[],
-  query: string,
-): readonly SavedScriptureCollectionItem[] {
-  const normalizedQuery = normalizeScriptureSearchQuery(query)
-  if (!normalizedQuery) return items
-
-  const lowerQuery = normalizedQuery.toLowerCase()
-  const tokens = lowerQuery.split(' ').filter(Boolean)
-
-  return items.filter(item => {
-    const fields = buildSearchableFields(item)
-
-    if (matchesCitationCandidate(fields, lowerQuery)) {
-      return true
-    }
-
-    // Support combined reference + translation queries in either order (e.g. "WEBP Psalm 23" or "John 3:16 WEBP").
-    if (fields.translation && tokens.length >= 2) {
-      const firstToken = tokens[0]
-      const lastToken = tokens[tokens.length - 1]
-      if (fields.translation.includes(lastToken)) {
-        const refPart = tokens.slice(0, -1).join(' ')
-        if (matchesCitationCandidate(fields, refPart)) return true
-      }
-      if (fields.translation.includes(firstToken)) {
-        const refPart = tokens.slice(1).join(' ')
-        if (matchesCitationCandidate(fields, refPart)) return true
-      }
-    }
-
-    return false
-  })
-}
-
-export function buildSavedScriptureCountLabel(
-  totalCount: number,
-  filteredCount: number,
-  hasActiveQuery: boolean,
-): string {
-  if (totalCount === 0) {
-    return '0 saved references'
-  }
-  if (!hasActiveQuery) {
-    return `${totalCount} saved ${totalCount === 1 ? 'reference' : 'references'}`
-  }
-  return `Showing ${filteredCount} of ${totalCount} saved ${totalCount === 1 ? 'reference' : 'references'}`
+export function buildSavedScriptureCountLabel(totalCount: number): string {
+  return `${totalCount} saved ${totalCount === 1 ? 'reference' : 'references'}`
 }
 
 const LEADING_BOOK_PREFIX_PATTERN =

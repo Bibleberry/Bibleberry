@@ -97,7 +97,7 @@ test('recognizes existing Month, Challenge, collection and News hashes and legac
     ['#/month/2026-10', month],
     [forged, { kind: 'challenge', slug: released.slug }],
     ['#/shelf', { kind: 'tab', tab: 'library' }],
-    ['#/library/', { kind: 'tab', tab: 'library', route: { kind: 'browseMonths' } }],
+    ['#/library/', { kind: 'tab', tab: 'library' }],
     ['#/field-notebook/', { kind: 'tab', tab: 'collections', route: notebook }],
     ['#/savedScripture', { kind: 'tab', tab: 'collections', route: { kind: 'savedScripture' } }],
     ['#/ministry-news/?category=monthlyPreview', { kind: 'tab', tab: 'more', route: { kind: 'news', category: 'monthlyPreview' } }],
@@ -114,7 +114,7 @@ test('stale Back repair follows only the winning history lineage through the iss
   const todayAddress = app.address
   app.act({ type: 'selectTab', tab: 'library' })
   const predecessor = app.address
-  app.act({ type: 'push', route: { kind: 'browseMonths' } })
+  app.act({ type: 'push', route: { kind: 'month', yearMonth: '2026-10' } })
   const source = app.address
   const issued = applyNavigationAction(app.navigation, { type: 'pop' }).history
   assert.equal(issued.type, 'back')

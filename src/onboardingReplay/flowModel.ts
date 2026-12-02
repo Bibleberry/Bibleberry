@@ -166,7 +166,7 @@ export function getOnboardingStepAnnouncement(state: OnboardingFlowState): strin
  * - Genuine first-use completion or skip marks `onboarded: true` and optionally
  *   applies explicit reminder choices without erasing any existing reader data.
  * - Replay NEVER resets `onboarded` to `false` and NEVER erases reading positions,
- *   Saved Scripture, earned awards, preferences, or Shelf membership.
+ *   Saved Scripture, earned awards, or preferences.
  */
 export function applyOnboardingResultToReaderState(
   readerState: OnboardingProtectedReaderState,
@@ -181,7 +181,6 @@ export function applyOnboardingResultToReaderState(
       savedScripture: [...readerState.savedScripture],
       earnedAwards: [...readerState.earnedAwards],
       preferences: { ...readerState.preferences },
-      shelfMembership: [...readerState.shelfMembership],
     }
   }
 
@@ -207,7 +206,6 @@ export function applyOnboardingResultToReaderState(
       savedScripture: [...readerState.savedScripture],
       earnedAwards: [...readerState.earnedAwards],
       preferences: nextPreferences,
-      shelfMembership: [...readerState.shelfMembership],
     }
   }
 
@@ -225,6 +223,5 @@ export function applyOnboardingResultToReaderState(
         : {}),
       ...(result.reminderTime !== undefined ? { reminderTime: result.reminderTime } : {}),
     },
-    shelfMembership: [...readerState.shelfMembership],
   }
 }

@@ -19,7 +19,7 @@ export function captureScreenRestoration(
   const focused = lastFocused && screen.contains(lastFocused) ? lastFocused : document.activeElement
   const library = screen.querySelector('.library-page')
   const libraryFocus = focused instanceof HTMLElement && library?.contains(focused)
-    ? focused.getAttribute('data-library-focus') ?? 'search'
+    ? focused.closest('[data-library-focus]')?.getAttribute('data-library-focus') ?? undefined
     : undefined
   if (focused instanceof HTMLElement && screen.contains(focused)) {
     for (let node = focused; node !== screen && node.parentElement; node = node.parentElement) {
@@ -37,14 +37,16 @@ export function captureScreenRestoration(
 function findSavedFocus(screen: HTMLElement, focusId: string): HTMLElement | null {
   if (focusId.startsWith('library:')) {
     const library = screen.querySelector<HTMLElement>('.library-page')
-    if (library?.getAttribute('data-library-restoration-ready') !== 'true') return null
+    // Wait for the gateway catalogue so a returning month control can receive focus.
+    if (library?.querySelector('[data-library-restoration-ready]')?.getAttribute('data-library-restoration-ready') !== 'true') {
+      return null
+    }
     const id = focusId.slice('library:'.length)
-    const controls = Array.from(library.querySelectorAll<HTMLElement>('[data-library-focus]'))
-    const target = controls.find(control => control.getAttribute('data-library-focus') === id)
-      ?? controls.find(control => control.getAttribute('data-library-focus') === 'search')
+    const target = Array.from(library.querySelectorAll<HTMLElement>('[data-library-focus]'))
+      .find(control => control.getAttribute('data-library-focus') === id)
     return target && !target.matches(':disabled') && !target.closest('[hidden], [inert]') && target.getClientRects().length
       ? target
-      : library.querySelector<HTMLElement>('[data-library-focus="search"]')
+      : screen
   }
   let node: Element | undefined = screen
   for (const step of focusId.split('/')) {

@@ -1,5 +1,10 @@
 import { areChallengeOriginsEqual } from '../cms/reader/challengeOrigin.ts'
-import { applyNavigationAction, type BrowserAddress, type BrowserNavigation } from '../readerShell/navigation/navigationBrowser.ts'
+import {
+  applyNavigationAction,
+  NAVIGATION_SESSION_VERSION,
+  type BrowserAddress,
+  type BrowserNavigation,
+} from '../readerShell/navigation/navigationBrowser.ts'
 import { activeRoute, sessionChallengeReturn } from '../readerShell/navigation/navigationModel.ts'
 
 export interface NativeBackEventSource {
@@ -33,7 +38,7 @@ function isCurrentEntry({ navigation, address }: R06BackFrame): boolean {
   if (typeof state !== 'object' || state === null || !('r06Navigation' in state)) return false
   const receipt = state.r06Navigation
   return typeof receipt === 'object' && receipt !== null &&
-    'version' in receipt && receipt.version === 1 &&
+    'version' in receipt && receipt.version === NAVIGATION_SESSION_VERSION &&
     'sessionId' in receipt && receipt.sessionId === sessionId &&
     'navId' in receipt && receipt.navId === currentId
 }

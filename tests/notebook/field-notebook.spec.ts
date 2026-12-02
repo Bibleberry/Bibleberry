@@ -59,81 +59,37 @@ test.describe('R14-7 Field Notebook Earned-Only Collection', () => {
     expect(apiRequestUrls).toEqual([])
   })
 
-  test('renders empty collection state, neutral Coming Soon months, Year/Month & Jan/Dec & leap-year browsing, search, and viewer focus/flag isolation', async ({ page }) => {
-    await page.goto(`${baseUrl}?refMonth=2026-11`)
+  test('renders an honest empty state, then groups earned Cards by publication month newest first, with viewer focus and flag isolation', async ({ page }) => {
+    await page.goto(baseUrl)
     await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
 
-    // 1. Empty collection state
-    await expect(page.getByRole('heading', { name: '0 Distinct Challenges Completed' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'No Earned Scripture Cards Yet' })).toBeVisible()
+    // 1. Empty collection: no calendar, placeholders, year controls or search.
+    await expect(page.getByText('0 Challenges Completed', { exact: true })).toBeVisible()
+    await expect(page.getByText('No Scripture Cards yet.')).toBeVisible()
     await expect(page.getByText('Special Experiences')).toHaveCount(0)
+    await expect(page.getByText(/Coming soon|Publication Months|All Earned Cards|By Year/i)).toHaveCount(0)
+    await expect(page.getByRole('searchbox')).toHaveCount(0)
 
-    // Future month December 2026 is neutral non-interactive Coming Soon
-    const decCard = page.locator('.notebook-month-card--coming-soon', { hasText: 'December' })
-    await expect(decCard).toBeVisible()
-    await expect(decCard).toHaveAttribute('aria-disabled', 'true')
-    await expect(decCard).toContainText('Coming soon')
-
-    // All Earned Cards empty state
-    await page.getByRole('button', { name: 'All Earned Cards' }).click()
-    await expect(page.getByRole('heading', { name: 'No Earned Scripture Cards Yet' })).toBeVisible()
-
-    // 2. Earn awards while the Notebook is already open.
+    // 2. Earn awards while the Notebook is already open; a reread counts once.
     await page.getByRole('button', { name: 'Seed Earned Awards & Completions' }).click()
-    await expect(page.getByRole('heading', { name: '2 Distinct Challenges Completed' })).toBeVisible()
+    await expect(page.getByText('2 Challenges Completed', { exact: true })).toBeVisible()
 
-    // 3. By Year & Month: check Jan/Dec transition and late-earned Feb 2024 leap-year month
-    await page.getByRole('button', { name: /By Year & Month/i }).click()
-    await page.getByRole('button', { name: /January 2026: 1 earned card/i }).click()
-    await expect(page.getByRole('heading', { name: 'January 2026', exact: true })).toBeVisible()
-    await expect(page.getByText('New Every Morning')).toBeVisible()
-
-    // Step across Jan 2026 -> Dec 2025
-    await page.getByRole('button', { name: /December 2025/i }).click()
-    await expect(page.getByRole('heading', { name: 'December 2025', exact: true })).toBeVisible()
-    await expect(page.getByText('Prince of Peace')).toBeVisible()
-    await expect(page.getByText('Published December 2025')).toBeVisible()
-
-    // Return to 12 months and navigate to 2024 -> February 2024 (leap year, 29 days, late-earned in 2026)
-    await page.getByRole('button', { name: /All 12 months in 2025/i }).click()
-    await page.getByRole('group', { name: 'Relevant years' }).getByRole('button', { name: '2024' }).click()
-    await page.getByRole('button', { name: /February 2024: 1 earned card/i }).click()
-    await expect(page.getByRole('heading', { name: 'February 2024', exact: true })).toBeVisible()
-    await expect(page.getByText('1 earned card · 29 days in month')).toBeVisible()
-    await expect(page.getByText('Spring of Living Water')).toBeVisible()
-    await expect(page.getByText('Published February 2024')).toBeVisible()
-    await expect(page.getByText('Earned November 12, 2026')).toBeVisible()
-
-    // 4. All Earned Cards gallery ordering (newest earned first) + missing snapshot handling
-    await page.getByRole('button', { name: 'All Earned Cards' }).click()
-    const cardTitles = await page.locator('.notebook-card__title').allTextContents()
-    expect(cardTitles).toEqual([
-      'Spring of Living Water',
-      'Full-Month Scripture Card',
+    // 3. Only months with earned Cards, newest first; late-earned February 2024 stays under its publication month.
+    const monthHeadings = page.locator('.notebook-cards-header h2')
+    await expect(monthHeadings).toHaveText(['November 2026', 'January 2026', 'December 2025', 'February 2024'])
+    await expect(page.locator('.notebook-card__title')).toHaveText([
       'A Light for the Path',
+      'Full-Month Scripture Card',
       'New Every Morning',
       'Prince of Peace',
+      'Spring of Living Water',
     ])
+    const february = page.getByRole('region', { name: 'February 2024', exact: true })
+    await expect(february.getByText('Published February 2024')).toBeVisible()
+    await expect(february.getByText('Earned November 12, 2026')).toBeVisible()
     await expect(page.getByText('Card snapshot unavailable — your earned award record is preserved.')).toBeVisible()
 
-    // 5. Search & curated theme filter + zero-results behavior
-    const searchInput = page.getByRole('searchbox', { name: 'Search Your Cards' })
-    await searchInput.fill('Psalm 119:105')
-    await expect(page.locator('.notebook-card__title')).toHaveText(['A Light for the Path'])
-
-    await searchInput.fill('nonexistent-theme-query')
-    await expect(page.getByRole('heading', { name: 'No Matching Earned Scripture Cards' })).toBeVisible()
-    await page.getByRole('button', { name: 'Clear search and filters' }).click()
-    await expect(page.locator('.notebook-card__title')).toHaveCount(5)
-
-    // Theme chip filter ("Guidance" matches both Spring of Living Water & A Light for the Path, newest-first)
-    await page.getByRole('group', { name: 'Filter by curated theme' }).getByRole('button', { name: 'Guidance' }).click()
-    await expect(page.locator('.notebook-card__title')).toHaveText([
-      'Spring of Living Water',
-      'A Light for the Path',
-    ])
-
-    // 6. Open A Light for the Path in EarnedScriptureCardViewer, verify focus restoration & flags
+    // 4. Open A Light for the Path in EarnedScriptureCardViewer, verify focus restoration & flags
     const lightTrigger = page.getByRole('button', { name: /Open Scripture Card: A Light for the Path/i })
     await lightTrigger.focus()
     await lightTrigger.click()
@@ -144,14 +100,9 @@ test.describe('R14-7 Field Notebook Earned-Only Collection', () => {
     await expect(dialog).toContainText('Psalm 119:105')
     await expect(dialog).toContainText('Your word is a lamp to my feet')
 
-    // Escape closes viewer and returns focus to the originating card button while keeping filter active
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await expect(lightTrigger).toBeFocused()
-    await expect(page.locator('.notebook-card__title')).toHaveText([
-      'Spring of Living Water',
-      'A Light for the Path',
-    ])
 
     // Verify ONLY light-path has cardViewed: true and hubAnnouncementAcked remains false across all awards
     const storedAwards = await page.evaluate(storageKey => {
@@ -167,11 +118,10 @@ test.describe('R14-7 Field Notebook Earned-Only Collection', () => {
     PARTICIPATION_STORAGE_KEY)
     expect(await readNotebookAcknowledgements()).toEqual([])
 
-    // 7. Reentering acknowledges the awards globally and preserves each Card's marker.
+    // 5. Reentering acknowledges the awards globally and preserves each Card's marker.
     await page.reload()
-    await expect(page.getByRole('heading', { name: '2 Distinct Challenges Completed' })).toBeVisible()
+    await expect(page.getByText('2 Challenges Completed', { exact: true })).toBeVisible()
     await expect.poll(readNotebookAcknowledgements).toEqual(Object.keys(storedAwards).sort())
-    await page.getByRole('button', { name: 'All Earned Cards' }).click()
     await expect(page.locator('.notebook-card__title')).toHaveCount(5)
     await expect(page.getByRole('button', { name: /Open Scripture Card: A Light for the Path/i })).not.toContainText('New')
     await expect(page.getByRole('button', { name: /Open Scripture Card: Spring of Living Water/i })).toContainText('New')
@@ -184,9 +134,8 @@ test.describe('R14-7 Field Notebook Earned-Only Collection', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.setViewportSize({ width: 375, height: 812 })
 
-    await page.goto(`${baseUrl}?refMonth=2026-11&large=1`)
+    await page.goto(`${baseUrl}?large=1`)
     await page.getByRole('button', { name: 'Seed Earned Awards & Completions' }).click()
-    await page.getByRole('button', { name: 'All Earned Cards' }).click()
 
     await expect(page.locator('.notebook-card__media-fallback').first()).toContainText(
       'Illustration unavailable right now.',

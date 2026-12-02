@@ -7,7 +7,6 @@ import {
   buildGuestParticipationStorageValue,
   buildGuestShelfStorageValue,
   buildNewsPayload,
-  challenge,
   currentMonthId,
   documentId,
   monthId,
@@ -18,12 +17,10 @@ import {
 
 const current = `/api/months/${currentMonthId}`
 const historical = `/api/months/${monthId}`
-const catalog = '/api/challenges'
 const news = '/api/news'
 const savedPosition = {
   [`cms:${documentId}`]: { updatedOn: '2026-10-31', screenId: 'step-2' },
 }
-const catalogPayload = { ok: true, challenges: [challenge] }
 
 let server: ViteDevServer
 let harnessUrl: URL
@@ -72,8 +69,9 @@ function traces(page: Page) {
   return requests
 }
 
+// Retired Shelf continuation: Today must never render it, whatever legacy Shelf data is stored.
 function continuation(page: Page) {
-  return page.getByTestId('today-continue-study').locator('[data-continue-kind]')
+  return page.getByTestId('today-continue-study')
 }
 
 for (const focus of [null, currentMonthId, '2026-12']) {
@@ -122,15 +120,13 @@ test('uses News context for a confirmed unpublished month and stays neutral', as
   await page.route(`**${news}`, route => route.fulfill({ json: buildNewsPayload() }))
   await openToday(page)
   await expect(page.getByTestId('today-primary-teaching')).toHaveAttribute('data-primary-status', 'unavailable')
-  // The rollover watermark is written only after News confirms the local date.
-  await expect.poll(() => page.evaluate(key => {
-    return JSON.parse(localStorage.getItem(key) ?? '{}').rolloverWatermark?.lastNewCurrentYearMonth
-  }, shelfKey)).toBe(currentMonthId)
   await expect(continuation(page)).toHaveCount(0)
+  // Rollover no longer writes Shelf state; the stored legacy record is left as it was.
+  expect(JSON.parse(await page.evaluate(key => localStorage.getItem(key) ?? '{}', shelfKey)).rolloverWatermark).toBeUndefined()
   expect(requests).toEqual([current, news])
 })
 
-test('keeps historical authorization and saved position when Today fails, then reloads on retry', async ({ page }) => {
+test('a failed Today request retries only the current month and never loads historical months', async ({ page }) => {
   await seed(page, monthId, true)
   const requests = traces(page)
   let todayFailed = true
@@ -138,72 +134,39 @@ test('keeps historical authorization and saved position when Today fails, then r
     status: todayFailed ? 503 : 200,
     json: todayFailed ? { ok: false } : buildDefaultCurrentMonthPayload(),
   }))
-  await page.route(`**${historical}`, route => route.fulfill({ json: buildDefaultHistoricalMonthPayload() }))
-  await page.route(`**${catalog}`, route => route.fulfill({ json: catalogPayload }))
 
   await openToday(page)
   const retry = page.getByTestId('today-retry-cta')
   await expect(retry).toBeVisible()
-  await expect(continuation(page)).toHaveAttribute('data-continue-kind', 'resumeInProgress')
-  await continuation(page).getByRole('button', { name: /Continue Your Study/ }).click()
-  const intent = await page.getByTestId('opened-challenge').textContent()
-  expect(JSON.parse(intent ?? '{}')).toMatchObject({ challengeId: `cms:${documentId}`, entry: 'resume' })
-  expect(await page.evaluate(key => (
-    JSON.parse(localStorage.getItem(key) ?? '{}').data.inProgressChallenges
-  ), participationKey)).toEqual(savedPosition)
-  expect(requests[0]).toBe(current)
-  expect(requests.slice(1).sort()).toEqual([catalog, historical].sort())
-
+  await expect(continuation(page)).toHaveCount(0)
   todayFailed = false
   await retry.click()
   await expect(page.getByTestId('today-primary-cta')).toBeVisible()
-  await expect(continuation(page)).toHaveAttribute('data-continue-kind', 'resumeInProgress')
-  expect(requests[3]).toBe(current)
-  expect(requests.slice(4).sort()).toEqual([catalog, historical].sort())
+  await expect(continuation(page)).toHaveCount(0)
+  expect(requests).toEqual([current, current])
+  expect(await page.evaluate(key => (
+    JSON.parse(localStorage.getItem(key) ?? '{}').data.inProgressChallenges
+  ), participationKey)).toEqual(savedPosition)
 })
 
-test('hides old authorizations immediately when either provider changes', async ({ page }) => {
+test('hides an old authorization immediately when the month provider changes', async ({ page }) => {
   await seed(page, monthId, true)
   const requests = traces(page)
-  const releaseCatalog = Promise.withResolvers<void>()
   const releaseMonth = Promise.withResolvers<void>()
   await page.route(`**${current}`, async route => {
-    const replacement = route.request().headers()['x-test-provider'] === 'replacement'
-    if (replacement) await releaseMonth.promise
+    if (route.request().headers()['x-test-provider'] === 'replacement') await releaseMonth.promise
     await route.fulfill({ json: buildDefaultCurrentMonthPayload() })
   })
-  await page.route(`**${historical}`, route => route.fulfill({ json: buildDefaultHistoricalMonthPayload() }))
-  await page.route(`**${catalog}`, async route => {
-    if (route.request().headers()['x-test-provider'] === 'original') {
-      await route.fulfill({ json: catalogPayload })
-    } else {
-      await releaseCatalog.promise
-      await route.fulfill({ json: { ok: true, challenges: [] } })
-    }
-  })
   await openToday(page)
-  await expect(continuation(page)).toHaveAttribute('data-continue-kind', 'resumeInProgress')
-
+  await expect(page.getByTestId('today-primary-cta')).toBeVisible()
   try {
-    await page.getByRole('button', { name: 'Replace catalogue provider' }).click()
-    await expect(continuation(page)).toHaveCount(0)
-    releaseCatalog.resolve()
-    await expect(continuation(page)).toHaveAttribute('data-continue-kind', 'openFocusMonth')
-    expect(requests.filter(path => path === current)).toHaveLength(1)
-
     await page.getByRole('button', { name: 'Replace month provider' }).click()
     await expect(page.getByTestId('today-primary-teaching')).toHaveAttribute('data-primary-status', 'loading')
-    await expect(continuation(page)).toHaveCount(0)
   } finally {
-    releaseCatalog.resolve()
     releaseMonth.resolve()
   }
-
   await expect(page.getByTestId('today-primary-cta')).toBeVisible()
-  await expect(continuation(page)).toHaveAttribute('data-continue-kind', 'openFocusMonth')
-  for (const path of [current, historical, catalog]) {
-    expect(requests.filter(request => request === path)).toHaveLength(path === current ? 2 : 3)
-  }
+  expect(requests).toEqual([current, current])
 })
 
 test('ignores a late gateway response after leaving and returning to Today', async ({ page }) => {
