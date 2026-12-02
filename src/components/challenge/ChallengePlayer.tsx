@@ -200,7 +200,7 @@ export function ChallengePlayer({
         <p className="eyebrow">{screen.stepLabel}</p><h2 id={`${screen.id}-title`} className="challenge-player__screen-heading" ref={screenHeading} tabIndex={-1}>{screen.title}</h2>
         <div className="lab-screen__blocks">
           {focusScriptureFallback && <CmsScripturePanel scripture={focusScriptureFallback} scriptureSave={scriptureSave} diagnostics={diagnostics} primary />}
-          {screen.blocks.map(block => <CmsBlockView key={block.id} block={block} scriptureSave={scriptureSave} diagnostics={diagnostics} focusReference={challenge.primaryScripture.reference} />)}
+          {screen.blocks.map(block => <CmsBlockView key={block.id} block={block} scriptureSave={scriptureSave} diagnostics={diagnostics} focusScripture={challenge.primaryScripture} />)}
         </div>
       </article>
       {position.isLast && (

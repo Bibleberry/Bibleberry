@@ -1,6 +1,6 @@
 import { formatCmsTeachingDate, presentCmsScripture } from '../../cms/sanity/presentation.ts'
 import type { CmsChallenge, CmsScreen, CmsScripture } from '../../cms/sanity/types.ts'
-import { normalizeScriptureReferenceForKey } from '../../participation/identity.ts'
+import { createSavedScriptureKey } from '../../participation/identity.ts'
 
 /**
  * Pure, storage-free navigation and presentation rules for the shared multi-screen Challenge
@@ -113,24 +113,32 @@ export function resolveScripturePanelCopy(
   }
 }
 
-/** Whether two Scripture references name the same passage, ignoring spacing and dash style. */
-export function isSameScriptureReference(a: string, b: string): boolean {
-  return normalizeScriptureReferenceForKey(a) === normalizeScriptureReferenceForKey(b)
+/**
+ * Whether an authored Scripture block carries the focus passage equivalently, not merely by name.
+ * It must have the same saved-Scripture identity (reference and translation, so a different
+ * translation is a different passage), and it must supply the quotation wherever the focus
+ * passage does, so a reference-only block never stands in for a provided passage.
+ */
+export function isEquivalentFocusScripture(authored: CmsScripture, focus: CmsScripture): boolean {
+  const authoredKey = createSavedScriptureKey(authored)
+  if (!authoredKey || authoredKey !== createSavedScriptureKey(focus)) return false
+  return focus.textStatus !== 'provided' || authored.textStatus === 'provided'
 }
 
 /**
  * The player never renders the Challenge's focus Scripture on every screen. Authored Scripture
  * blocks place it where the teaching wants it; this returns the passage to show once, on the
- * opening screen, only when no authored screen already carries a Scripture block for it. Passages
- * that exist only inside collapsed optional studies do not count as represented, so the focal
- * passage stays reachable.
+ * opening screen, only when no authored screen already carries an equivalent block (see
+ * `isEquivalentFocusScripture`), so the focus quotation and its save identity always stay
+ * reachable. Authored blocks are never altered. Passages that exist only inside collapsed
+ * optional studies do not count as represented.
  */
 export function resolveFocusScriptureFallback(
   challenge: Pick<ChallengePlayerChallenge, 'primaryScripture' | 'screens'>,
 ): CmsScripture | null {
   const focus = challenge.primaryScripture
   const represented = challenge.screens.some(screen =>
-    screen.blocks.some(block => block.type === 'scripture' && isSameScriptureReference(block.scripture.reference, focus.reference)))
+    screen.blocks.some(block => block.type === 'scripture' && isEquivalentFocusScripture(block.scripture, focus)))
   return represented ? null : focus
 }
 

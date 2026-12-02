@@ -112,7 +112,7 @@ const FIXED_DATE = parseLocalCalendarDate('2026-11-21')!
  * Representative Scripture compositions for the reader cleanup checks. Every text is a labeled
  * synthetic stand-in, never real Scripture or teaching.
  */
-export type CompositionCase = 'duplicate' | 'absent' | 'later' | 'undated'
+export type CompositionCase = 'duplicate' | 'absent' | 'later' | 'undated' | 'referenceOnlyBlock' | 'otherTranslation'
 
 function syntheticScripture(id: string, reference: string, provided = true): CmsScripture {
   return provided
@@ -168,6 +168,22 @@ function compositionChallenge(kind: CompositionCase): ChallengePlayerChallenge {
           final([syntheticText('cp-b3', 'Synthetic final teaching.')]),
         ],
       }
+    case 'referenceOnlyBlock':
+    case 'otherTranslation': {
+      // The authored opening block names the focus passage but is not equivalent to it (it lacks the
+      // quotation, or uses another translation), so the focus quotation must stay reachable too.
+      const authored = kind === 'referenceOnlyBlock'
+        ? syntheticScripture('cp-b1-s', 'Psalm 119:105', false)
+        : { ...syntheticScripture('cp-b1-s', 'Psalm 119:105'), translation: 'WEB', passage: 'SYNTHETIC WEB TEXT for Psalm 119:105.' }
+      return {
+        ...base,
+        screens: [
+          openingScreen([syntheticScriptureBlock('cp-b1', authored), syntheticText('cp-b1t', 'Synthetic opening teaching.')], 'Opening Heading'),
+          middle,
+          final([syntheticText('cp-b3', 'Synthetic final teaching.')]),
+        ],
+      }
+    }
     case 'later':
       // The focus passage is placed deliberately on the middle screen, never on the opening screen.
       return {

@@ -147,6 +147,37 @@ test.describe('Challenge Player initial reader cleanup', () => {
     }
   })
 
+  test('keeps the focus quotation reachable when an authored block names it but is not equivalent', async ({ page }) => {
+    for (const [composition, authoredText] of [
+      ['referenceOnlyBlock', null],
+      ['otherTranslation', 'SYNTHETIC WEB TEXT for Psalm 119:105.'],
+    ] as const) {
+      await open(page, composition)
+
+      // The provided WEBP quotation is shown once, as the Focus Scripture, with its own Save control.
+      await expect(page.getByText(FOCUS_PASSAGE)).toHaveCount(1)
+      await expect(focusPanels(page)).toHaveCount(1)
+      await expect(focusPanels(page).locator('.section-label')).toHaveText('Focus Scripture')
+      await expect(focusPanels(page).getByRole('button', { name: 'Add Psalm 119:105 to My Scripture' })).toHaveCount(1)
+
+      // The authored block is preserved exactly as written, is not mislabeled a second Focus Scripture,
+      // and keeps its own save identity (its own reference and translation).
+      const blocks = page.locator('.lab-screen__blocks > *')
+      await expect(blocks).toHaveCount(3)
+      await expect(blocks.nth(0)).toHaveAttribute('aria-label', 'Focus Scripture')
+      await expect(blocks.nth(1)).toHaveAttribute('aria-label', 'Scripture')
+      await expect(blocks.nth(1).locator('.section-label')).toHaveCount(0)
+      if (authoredText) await expect(blocks.nth(1)).toContainText(authoredText)
+      else await expect(blocks.nth(1)).toContainText('Reference only')
+      await expect(blocks.nth(2)).toContainText('Synthetic opening teaching.')
+      await expect(blocks.nth(1).getByRole('button', { name: /Psalm 119:105/ })).toHaveCount(1)
+
+      // Still once-only: later screens carry no Scripture panel.
+      await next(page).click()
+      await expect(page.locator('.scripture-panel')).toHaveCount(0)
+    }
+  })
+
   test('does not add the focus Scripture where the teaching placed it on a later screen', async ({ page }) => {
     await open(page, 'later')
     await expect(page.locator('.scripture-panel')).toHaveCount(0)

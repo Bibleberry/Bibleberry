@@ -9,7 +9,7 @@ import type {
   CmsPortableText,
   CmsScripture,
 } from '../../cms/sanity/types.ts'
-import { isSameScriptureReference, resolveScripturePanelCopy } from './challengePlayerModel.ts'
+import { isEquivalentFocusScripture, resolveScripturePanelCopy } from './challengePlayerModel.ts'
 
 /**
  * Shared, production-safe renderers for validated CMS-shaped Challenge content.
@@ -50,10 +50,11 @@ export type CmsContentRenderOptions = {
    */
   diagnostics?: boolean
   /**
-   * Reference of the Challenge's focus Scripture. A top-level Scripture block that names the same
-   * passage is presented as "Focus Scripture"; every other passage is shown by its citation alone.
+   * The Challenge's focus Scripture. A top-level Scripture block that carries it equivalently
+   * (same reference and translation, with the quotation when the focus passage has one) is
+   * presented as "Focus Scripture"; every other passage is shown by its citation alone.
    */
-  focusReference?: string
+  focusScripture?: CmsScripture
 }
 
 const portableTextComponents: PortableTextComponents = {
@@ -197,13 +198,13 @@ function CmsProposedBadge({ block }: { block: CmsBlock }) {
 }
 
 /** Render one of the nine CMS Content Block concepts in authored order and at full length. */
-export function CmsBlockView({ block, scriptureSave, preview = false, diagnostics = false, focusReference }: { block: CmsBlock } & CmsContentRenderOptions) {
+export function CmsBlockView({ block, scriptureSave, preview = false, diagnostics = false, focusScripture }: { block: CmsBlock } & CmsContentRenderOptions) {
   switch (block.type) {
     case 'scripture':
       return (
         <CmsScripturePanel
           scripture={block.scripture}
-          primary={focusReference !== undefined && isSameScriptureReference(block.scripture.reference, focusReference)}
+          primary={focusScripture !== undefined && isEquivalentFocusScripture(block.scripture, focusScripture)}
           scriptureSave={scriptureSave}
           preview={preview}
           diagnostics={diagnostics}

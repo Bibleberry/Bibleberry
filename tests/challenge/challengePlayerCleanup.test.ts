@@ -4,7 +4,7 @@ import { formatCmsTeachingDate } from '../../src/cms/sanity/presentation.ts'
 import type { CmsBlock, CmsScreen, CmsScripture } from '../../src/cms/sanity/types.ts'
 import {
   isSameHeading,
-  isSameScriptureReference,
+  isEquivalentFocusScripture,
   resolveChallengePlayerCopy,
   resolveChallengeTeachingDate,
   resolveFocusScriptureFallback,
@@ -85,9 +85,55 @@ test('the focus Scripture stays reachable when nothing authored carries it', () 
   assert.equal(resolveFocusScriptureFallback(challenge(primary, [screen('a', [optional])])), primary)
 })
 
-test('Scripture references match across spacing and dash style, not across different passages', () => {
-  assert.equal(isSameScriptureReference('John 1:1–5', ' john 1:1 - 5 '), true)
-  assert.equal(isSameScriptureReference('Romans 8:28', 'Romans 8:29'), false)
+test('an authored block represents the focus Scripture only when it is equivalent, not merely the same reference', () => {
+  const focus = scripture('John 1:1–5')
+
+  // Same passage: spacing, dash style, and case do not matter.
+  assert.equal(isEquivalentFocusScripture(scripture(' john 1:1 - 5 '), focus), true)
+  assert.equal(isEquivalentFocusScripture(scripture('Romans 8:28'), scripture('Romans 8:29')), false)
+
+  // A reference-only block does not stand in for a provided primary quotation.
+  const referenceOnly: CmsScripture = { ...scripture('John 1:1–5'), textStatus: 'referenceOnly', passage: undefined }
+  assert.equal(isEquivalentFocusScripture(referenceOnly, focus), false)
+
+  // A different translation is a different Scripture identity, in either direction.
+  const otherTranslation: CmsScripture = { ...scripture('John 1:1–5'), translation: 'WEB' }
+  assert.equal(isEquivalentFocusScripture(otherTranslation, focus), false)
+  assert.equal(isEquivalentFocusScripture(focus, otherTranslation), false)
+
+  // A reference-only primary is fully represented by an authored block with the same identity,
+  // whether or not that block carries the quotation.
+  const referenceOnlyFocus: CmsScripture = { ...scripture('John 1:1–5'), textStatus: 'referenceOnly', passage: undefined }
+  assert.equal(isEquivalentFocusScripture(referenceOnly, referenceOnlyFocus), true)
+  assert.equal(isEquivalentFocusScripture(scripture('John 1:1–5'), referenceOnlyFocus), true)
+  // An unconfigured translation matches only another unconfigured one.
+  const unconfigured: CmsScripture = { ...referenceOnlyFocus, translation: 'Not configured' }
+  assert.equal(isEquivalentFocusScripture(unconfigured, { ...referenceOnlyFocus, translation: '' }), true)
+  assert.equal(isEquivalentFocusScripture(unconfigured, referenceOnlyFocus), false)
+})
+
+test('the fallback keeps a provided focus quotation reachable behind a reference-only or other-translation block', () => {
+  const primary = scripture('John 1:1–5')
+  const referenceOnlyBlock: CmsBlock = {
+    id: 'ro',
+    type: 'scripture',
+    requiredForCompletion: true,
+    scripture: { ...scripture('John 1:1–5', 'ro:scripture'), textStatus: 'referenceOnly', passage: undefined },
+  }
+  const otherTranslationBlock: CmsBlock = {
+    id: 'ot',
+    type: 'scripture',
+    requiredForCompletion: true,
+    scripture: { ...scripture('John 1:1–5', 'ot:scripture'), translation: 'WEB' },
+  }
+  assert.equal(resolveFocusScriptureFallback(challenge(primary, [screen('a', [referenceOnlyBlock])])), primary)
+  assert.equal(resolveFocusScriptureFallback(challenge(primary, [screen('a', [otherTranslationBlock])])), primary)
+  // Equivalent representation anywhere still suppresses the fallback, and an equivalent block wins
+  // even when a non-equivalent one precedes it.
+  assert.equal(
+    resolveFocusScriptureFallback(challenge(primary, [screen('a', [referenceOnlyBlock]), screen('b', [scriptureBlock('John 1:1–5')])])),
+    null,
+  )
 })
 
 test('a Challenge title is treated as duplicated only when the opening heading says the same thing', () => {
