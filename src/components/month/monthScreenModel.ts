@@ -45,6 +45,7 @@ export type MonthSlotStatus =
   | 'inProgress'
   | 'available'
   | 'comingSoon'
+  | 'noChallenge'
   | 'unavailable'
 
 export interface MonthSlotPresentation {
@@ -254,6 +255,18 @@ export function deriveMonthSlotPresentations(
       }
     }
 
+    if (slot.availability === 'noChallenge') {
+      return {
+        dayOfMonth: slot.dayOfMonth,
+        date: slot.date,
+        weekdayIndex,
+        weekdayLabel,
+        status: 'noChallenge',
+        statusLabel: 'No Challenge',
+        interactive: false,
+      }
+    }
+
     if (slot.availability === 'unavailable') {
       const formerId = 'formerChallengeId' in slot ? slot.formerChallengeId : undefined
       const previouslyCompleted = Boolean(
@@ -369,10 +382,17 @@ export function groupMonthSlotsByWeek(
     currentWeekSlots = []
   }
 
+  const year = isValidYearMonth(yearMonth) ? Number(yearMonth.slice(0, 4)) : 2000
+  const month = isValidYearMonth(yearMonth) ? Number(yearMonth.slice(5, 7)) : 1
+  const firstDayWeekdayIndex = getMondayBasedWeekdayIndex(year, month, 1)
+  let currentCalendarWeekIndex: number | null = null
+
   for (const slot of presentations) {
-    if (currentWeekSlots.length > 0 && slot.weekdayIndex === 0) {
+    const calendarWeekIndex = Math.floor((slot.dayOfMonth - 1 + firstDayWeekdayIndex) / 7)
+    if (currentWeekSlots.length > 0 && currentCalendarWeekIndex !== calendarWeekIndex) {
       flushWeek()
     }
+    currentCalendarWeekIndex = calendarWeekIndex
     currentWeekSlots.push(slot)
   }
   flushWeek()

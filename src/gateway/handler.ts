@@ -21,7 +21,6 @@ import {
   validateAndProjectNewsArticle,
 } from './monthlyProjection.ts'
 import {
-  computeAdvancePreviewStartDate,
   parseYearMonth,
   resolveAuthorizedReaderDate,
 } from './localRelease.ts'
@@ -641,11 +640,7 @@ async function handleMonthPreviewRequest(
   }
 
   const diagnostics = createRouteDiagnostics('monthPreview', options.logger)
-  const { serverContext } = buildRequestReleaseContext(request, options)
-  const previewStartDate = computeAdvancePreviewStartDate(parsedYM.year, parsedYM.month)
-  if (serverContext.authorizedLocalDate < previewStartDate) {
-    return monthUnavailableResponse(diagnostics, corsHeaders, rawYearMonth, 'releaseGate', 'notYetReleased')
-  }
+  const { nowTime, serverContext } = buildRequestReleaseContext(request, options)
 
   const fetched = await fetchMonthDocument(
     rawYearMonth,
@@ -659,7 +654,7 @@ async function handleMonthPreviewRequest(
     return fetched.response
   }
 
-  const projected = validateAndProjectMonthPreview(fetched.rawDoc, rawYearMonth, serverContext)
+  const projected = validateAndProjectMonthPreview(fetched.rawDoc, rawYearMonth, serverContext, nowTime)
   if (!projected.ok) {
     return monthUnavailableResponse(diagnostics, corsHeaders, rawYearMonth, 'projection', projected.reason)
   }
@@ -680,10 +675,7 @@ async function handleMonthDetailRequest(
   }
 
   const diagnostics = createRouteDiagnostics('monthDetail', options.logger)
-  const { serverContext } = buildRequestReleaseContext(request, options)
-  if (serverContext.authorizedLocalDate < `${rawYearMonth}-01`) {
-    return monthUnavailableResponse(diagnostics, corsHeaders, rawYearMonth, 'releaseGate', 'notYetReleased')
-  }
+  const { nowTime, serverContext } = buildRequestReleaseContext(request, options)
 
   const fetched = await fetchMonthDocument(
     rawYearMonth,
@@ -697,10 +689,16 @@ async function handleMonthDetailRequest(
     return fetched.response
   }
 
-  const projected = validateAndProjectMonthDetail(fetched.rawDoc, rawYearMonth, serverContext, {
-    sanityProjectId: env.SANITY_PROJECT_ID,
-    sanityDataset: env.SANITY_DATASET,
-  })
+  const projected = validateAndProjectMonthDetail(
+    fetched.rawDoc,
+    rawYearMonth,
+    serverContext,
+    {
+      sanityProjectId: env.SANITY_PROJECT_ID,
+      sanityDataset: env.SANITY_DATASET,
+    },
+    nowTime,
+  )
   if (!projected.ok) {
     return monthUnavailableResponse(diagnostics, corsHeaders, rawYearMonth, 'projection', projected.reason)
   }
@@ -891,10 +889,7 @@ async function handleMonthProgressRequest(
   }
 
   const diagnostics = createRouteDiagnostics('monthProgress', options.logger)
-  const { serverContext } = buildRequestReleaseContext(request, options)
-  if (serverContext.authorizedLocalDate < `${rawYearMonth}-01`) {
-    return monthUnavailableResponse(diagnostics, corsHeaders, rawYearMonth, 'releaseGate', 'notYetReleased')
-  }
+  const { nowTime, serverContext } = buildRequestReleaseContext(request, options)
 
   const fetched = await fetchMonthDocument(
     rawYearMonth,
@@ -917,6 +912,7 @@ async function handleMonthProgressRequest(
       sanityProjectId: env.SANITY_PROJECT_ID,
       sanityDataset: env.SANITY_DATASET,
     },
+    nowTime,
   )
   if (!evaluated.ok) {
     return monthUnavailableResponse(diagnostics, corsHeaders, rawYearMonth, 'projection', evaluated.reason)
@@ -946,7 +942,7 @@ async function handleNewsRequest(
   }
 
   const diagnostics = createRouteDiagnostics('news', options.logger)
-  const { serverContext } = buildRequestReleaseContext(request, options)
+  const { nowTime, serverContext } = buildRequestReleaseContext(request, options)
 
   const upstreamUrl = buildSanityQueryUrl(
     env.SANITY_PROJECT_ID,
@@ -975,6 +971,7 @@ async function handleNewsRequest(
       item,
       serverContext.authorizedLocalDate,
       categoryFilter,
+      nowTime,
     )
     rejections.record(projected)
     if (projected.ok) {
@@ -1120,7 +1117,7 @@ async function handleLibraryMonthsRequest(
   }
 
   const { limit, cursor } = queryParams
-  const { serverContext } = buildRequestReleaseContext(request, options)
+  const { nowTime, serverContext } = buildRequestReleaseContext(request, options)
   const currentYearMonth = serverContext.authorizedLocalDate.slice(0, 7)
   const upperBoundYearMonth =
     cursor && cursor < currentYearMonth ? cursor : currentYearMonth
@@ -1178,6 +1175,7 @@ async function handleLibraryMonthsRequest(
         rawItem,
         serverContext,
         projectionOptions,
+        nowTime,
       )
       rejections.record(projected)
       if (!projected.ok) {

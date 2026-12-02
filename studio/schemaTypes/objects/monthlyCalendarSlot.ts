@@ -1,3 +1,4 @@
+import {parseMonthlyReleaseInstant} from '../../../src/gateway/monthlyRelease'
 import {defineField, defineType} from 'sanity'
 import {isValidCivilDate} from '../monthlyHelpers'
 
@@ -5,6 +6,8 @@ type MonthlyCalendarSlotValue = {
   dayOfMonth?: unknown
   date?: unknown
   slotStatus?: unknown
+  challenge?: unknown
+  availableAt?: unknown
   withdrawalReason?: unknown
 }
 
@@ -39,6 +42,7 @@ export const monthlyCalendarSlot = defineType({
       options: {
         list: [
           {title: 'Scheduled', value: 'scheduled'},
+          {title: 'No Challenge (planned break)', value: 'break'},
           {title: 'Withdrawn (emergency revision)', value: 'withdrawn'},
         ],
         layout: 'radio',
@@ -53,7 +57,14 @@ export const monthlyCalendarSlot = defineType({
       to: [{type: 'challenge'}],
       weak: true,
       description:
-        'Weak reference allows organizing draft Challenges within a draft month without circular publication locks.',
+        'Weak reference allows organizing draft Challenges within a draft month without circular publication locks. Omit for break slots.',
+    }),
+    defineField({
+      name: 'availableAt',
+      title: 'Optional later UTC batch release time (v2)',
+      type: 'datetime',
+      description:
+        'Optional exact UTC instant for a later batch release within a version 2 month (must be at or after the month availableAt). Omit for default month availability, break, or withdrawn slots.',
     }),
     defineField({
       name: 'withdrawalReason',
@@ -76,10 +87,40 @@ export const monthlyCalendarSlot = defineType({
           }
         }
       }
-      if (slot.slotStatus === 'withdrawn' && (typeof slot.withdrawalReason !== 'string' || !slot.withdrawalReason.trim())) {
-        return {
-          message: 'A withdrawal reason is required when a calendar slot is marked withdrawn.',
-          path: ['withdrawalReason'],
+      if (slot.slotStatus === 'break') {
+        if (Object.hasOwn(slot, 'challenge') && slot.challenge !== undefined) {
+          return {
+            message: 'A planned break slot cannot reference a Challenge.',
+            path: ['challenge'],
+          }
+        }
+        if (Object.hasOwn(slot, 'availableAt') && slot.availableAt !== undefined) {
+          return {
+            message: 'A planned break slot cannot define an availableAt override.',
+            path: ['availableAt'],
+          }
+        }
+      }
+      if (slot.slotStatus === 'withdrawn') {
+        if (Object.hasOwn(slot, 'availableAt') && slot.availableAt !== undefined) {
+          return {
+            message: 'A withdrawn slot cannot define an availableAt override.',
+            path: ['availableAt'],
+          }
+        }
+        if (typeof slot.withdrawalReason !== 'string' || !slot.withdrawalReason.trim()) {
+          return {
+            message: 'A withdrawal reason is required when a calendar slot is marked withdrawn.',
+            path: ['withdrawalReason'],
+          }
+        }
+      }
+      if (Object.hasOwn(slot, 'availableAt') && slot.availableAt !== undefined) {
+        if (parseMonthlyReleaseInstant(slot.availableAt) === undefined) {
+          return {
+            message: 'Slot availableAt must be a valid UTC ISO-8601 instant ending in Z.',
+            path: ['availableAt'],
+          }
         }
       }
       return true
@@ -96,7 +137,9 @@ export const monthlyCalendarSlot = defineType({
       const statusText =
         slotStatus === 'withdrawn'
           ? 'WITHDRAWN'
-          : challengeTitle || 'Unassigned slot'
+          : slotStatus === 'break'
+            ? 'No Challenge (break)'
+            : challengeTitle || 'Unassigned slot'
       return {
         title: `${dayLabel}${date ? ` · ${date}` : ''}`,
         subtitle: statusText,

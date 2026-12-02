@@ -127,7 +127,7 @@ test('operator can tell a rejected token, a malformed month and an unreleased mo
   assert.equal(unreleasedRes.status, 404)
   assert.equal(malformedRes.body, NEUTRAL_MONTH_404)
   assert.equal(unreleasedRes.body, NEUTRAL_MONTH_404)
-  assert.equal(unreleasedUpstreamCalls, 0, 'release gate must still answer without contacting Sanity')
+  assert.equal(unreleasedUpstreamCalls, 1, 'month route inspects Sanity so v2 UTC schedules can be evaluated')
 
   // Operator logs: one event each, clearly different.
   assert.equal(rejectedToken.events.length, 1)
@@ -166,8 +166,8 @@ test('operator can tell a rejected token, a malformed month and an unreleased mo
       event: 'contentUnavailable',
       level: 'info',
       responseStatus: 404,
-      stage: 'releaseGate',
-      reason: 'notYetReleased',
+      stage: 'projection',
+      reason: 'embargoed',
       yearMonth: '2098-04',
     },
   ])
@@ -210,8 +210,8 @@ test('month 404 paths record stage and reason on preview, detail and progress ro
       label: 'preview before advance preview window',
       path: '/api/months/2098-04/preview',
       now: '2098-03-01T12:00:00Z',
-      result: null,
-      expected: { route: 'monthPreview', stage: 'releaseGate', reason: 'notYetReleased', level: 'info' },
+      result: toDereferencedMonthlyPreviewDoc('2098-04'),
+      expected: { route: 'monthPreview', stage: 'projection', reason: 'embargoed', level: 'info' },
     },
     {
       label: 'preview with no scheduled document',
@@ -260,8 +260,8 @@ test('month 404 paths record stage and reason on preview, detail and progress ro
       path: '/api/months/2098-04/progress',
       init: progressInit,
       now: '2098-03-20T12:00:00Z',
-      result: null,
-      expected: { route: 'monthProgress', stage: 'releaseGate', reason: 'notYetReleased', level: 'info' },
+      result: toDereferencedMonthlyDetailDoc('2098-04'),
+      expected: { route: 'monthProgress', stage: 'projection', reason: 'embargoed', level: 'info' },
     },
     {
       label: 'progress on malformed month',

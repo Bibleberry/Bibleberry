@@ -101,6 +101,14 @@ export function projectMonthToMetadata(doc: Record<string, unknown>) {
     publicationStatus: doc.publicationStatus as string | undefined,
     editorialStatus: doc.editorialStatus as string | undefined,
     withdrawn: doc.withdrawn as boolean | undefined,
+    ...(doc.releaseContractVersion !== undefined && doc.releaseContractVersion !== null
+      ? {releaseContractVersion: doc.releaseContractVersion}
+      : {}),
+    releaseEvidence: {
+      ...(Object.hasOwn(doc, 'releaseContractVersion') ? {releaseContractVersion: doc.releaseContractVersion} : {}),
+      ...(Object.hasOwn(doc, 'availableAt') ? {availableAt: doc.availableAt} : {}),
+      ...(Object.hasOwn(doc, 'previewAvailableAt') ? {previewAvailableAt: doc.previewAvailableAt} : {}),
+    },
     introduction: {
       previewScreenCount: previewScreens.length,
       previewScreensMissingBlocksCount: previewScreens.filter(
@@ -128,6 +136,10 @@ export function projectMonthToMetadata(doc: Record<string, unknown>) {
           challengeRef: (s.challenge as {_ref?: string} | undefined)?._ref,
           hasWithdrawalReason:
             typeof s.withdrawalReason === 'string' && s.withdrawalReason.trim().length > 0,
+          slotReleaseEvidence: {
+            ...(Object.hasOwn(s, 'availableAt') ? {availableAt: s.availableAt} : {}),
+            ...(Object.hasOwn(s, 'challenge') ? {challenge: s.challenge} : {}),
+          },
         }))
       : [],
     rosterFinalization: doc.rosterFinalization
@@ -195,6 +207,13 @@ export function projectChallengeToMetadata(doc: Record<string, unknown>) {
     slug: (doc.slug as {current?: string} | undefined)?.current,
     challengeType: doc.challengeType as string | undefined,
     withdrawn: doc.withdrawn as boolean | undefined,
+    ...(doc.releasePolicy !== undefined && doc.releasePolicy !== null
+      ? {releasePolicy: doc.releasePolicy}
+      : {}),
+    challengeReleaseEvidence: {
+      ...(Object.hasOwn(doc, 'releasePolicy') ? {releasePolicy: doc.releasePolicy} : {}),
+      ...(Object.hasOwn(doc, 'releaseAt') ? {releaseAt: doc.releaseAt} : {}),
+    },
     hasPrimaryScripture: Boolean(doc.primaryScripture),
     scriptureReference: ps.reference as string | undefined,
     scriptureTranslation: ps.translation as string | undefined,

@@ -5,11 +5,14 @@ export const SANITY_DATASET = 'production'
 export const SANITY_API_VERSION = '2026-11-01'
 
 /**
- * Reader-safe projection: no drafts, source provenance, internal notes, or reviewer identity.
- * `body` retains the complete Portable Text arrays defined by the Studio schema.
+ * Public direct-Sanity diagnostic query.
+ * Withheld (`&& false`) because GROQ cannot distinguish explicit `releasePolicy: null` from an
+ * absent field without an ellipsis projection (`...`), which is forbidden on public queries to
+ * prevent private metadata egress. Production and staging readers use the private Release Gateway.
  */
 export const PUBLISHED_CHALLENGE_QUERY = `
   *[_type == "challenge"
+    && false
     && !(_id in path("drafts.**"))
     && !(_id in path("versions.**"))
     && withdrawn != true

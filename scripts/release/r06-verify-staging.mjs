@@ -246,8 +246,13 @@ export async function verifyServedStaticHeaders(directory, reader) {
       throw new Error('The static headers file itself is publicly served.')
     }
 
+    const upstreamUnavailable = JSON.stringify({
+      ok: false,
+      error: { kind: 'upstreamError', message: 'Upstream content service unavailable' },
+    })
     const apiCases = [
-      { path: '/api/months/2099-01', status: 404, body: neutralMonthNotFound },
+      { path: '/api/months/invalid-month', status: 404, body: neutralMonthNotFound },
+      { path: '/api/months/2099-01', status: 502, body: upstreamUnavailable },
       { path: '/api/preflight-unknown-route', status: 404, body: neutralRouteNotFound },
       { path: '/api/news', status: 204, body: '', init: { method: 'OPTIONS', headers: { Origin: 'https://r06-preflight.test' } } },
     ]

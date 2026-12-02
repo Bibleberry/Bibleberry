@@ -48,6 +48,7 @@ import {
 } from '../../src/gateway/monthlyProjection.ts'
 import {validateAndProjectChallenge} from '../../src/gateway/projection.ts'
 import * as queries from '../../src/gateway/query.ts'
+import {PUBLISHED_CHALLENGE_QUERY} from '../../src/cms/sanity/readPublishedChallenges.ts'
 import {
   CARDS_METADATA_QUERY,
   CHALLENGES_METADATA_QUERY,
@@ -1486,75 +1487,290 @@ test('D-1 regression: isolated artwork URL-only defects (with valid image asset 
   }
 })
 
-test('compatibility queries and Studio readiness agree on v2 exclusion from legacy serving', async () => {
-  const source = baseDocs()
-  const month = aprilMonth(source)
-  const refs = new Set(month.slots.map(slot => slot.challenge._ref))
-  const docs = source.filter(doc => doc === month || refs.has(doc._id))
-  const challenge = aprilChallenge(docs, 1)
-  const nowUtc = '2098-04-10T12:00:00Z'
-  const authorizedLocalDate = '2098-04-10'
-  const context = {authorizedLocalDate, effectiveTimeZone: 'UTC'}
-  const params = {
-    yearMonth: YEAR_MONTH,
-    monthDocId: MONTH_ID,
-    challengeDocumentId: challenge._id,
-    slug: challenge.slug.current,
-    authorizedLocalDate,
-    nowUtc,
-    upperBoundYearMonth: '2098-05',
-    fetchLimit: 24,
-    category: 'monthlyPreview',
+test('field-presence-preserving GROQ queries reject null-only, mixed, and unknown markers while serving positive legacy and sparse v2 months', async () => {
+  const makeDataset = () => {
+    const source = baseDocs()
+    const month = aprilMonth(source)
+    const refs = new Set(month.slots.map(slot => slot.challenge._ref))
+    const news = source.find(d => d._id === `news-preview-${YEAR_MONTH}`)
+    return source.filter(doc => doc === month || refs.has(doc._id) || doc === news)
   }
-  // groq-js requires literal slice bounds when evaluating the parameterized Sanity query.
-  const run = async (query: string) => createGroqReadOnlyTestClient(docs).client
-    .withConfig({perspective: 'published'}).fetch(query.replace('[0...$fetchLimit]', '[0...24]'), params)
 
-  const before = await run(queries.CHALLENGE_BY_SLUG_GROQ_QUERY)
-  assert.ok(validateAndProjectChallenge(before, Date.parse(nowUtc), authorizedLocalDate).ok)
-  assert.ok(validateAndProjectMonthDetail(await run(queries.MONTHLY_DETAIL_BY_ID_GROQ_QUERY), YEAR_MONTH, context).ok)
+  const runGroq = async (docs: Docs, query: string, params: Record<string, unknown>) =>
+    createGroqReadOnlyTestClient(docs).client
+      .withConfig({perspective: 'published'})
+      .fetch(query.replace('[0...$fetchLimit]', '[0...24]'), params)
 
-  Object.assign(month, {
-    releaseContractVersion: 2,
-    availableAt: '2098-05-23T13:00:00Z',
-    previewAvailableAt: '2098-05-22T13:00:00Z',
-  })
-  challenge.releasePolicy = 'monthly'
-  assert.equal(await run(queries.CHALLENGE_BY_SLUG_GROQ_QUERY), null)
-  assert.equal(await run(queries.TRUSTED_SCREEN_ORDER_CHALLENGE_GROQ_QUERY), null)
-  assert.equal((await run(queries.CATALOG_GROQ_QUERY)).some(row => row._id === challenge._id), false)
-  assert.equal((await run(queries.LIBRARY_MONTHS_GROQ_QUERY)).some(row => row._id === MONTH_ID), false)
-  for (const [query, validate] of [
-    [queries.MONTHLY_PREVIEW_BY_ID_GROQ_QUERY, validateAndProjectMonthPreview],
-    [queries.MONTHLY_DETAIL_BY_ID_GROQ_QUERY, validateAndProjectMonthDetail],
-  ]) {
-    const raw = await run(query)
-    assert.equal(raw.releaseContractVersion, 2)
-    assert.equal(validate(raw, YEAR_MONTH, context).ok, false)
+  // 1. Legacy positive control
+  {
+    const docs = makeDataset()
+    const challenge = aprilChallenge(docs, 1)
+    const nowUtc = '2098-04-10T12:00:00Z'
+    const authorizedLocalDate = '2098-04-10'
+    const context = {authorizedLocalDate, effectiveTimeZone: 'UTC'}
+    const params = {
+      yearMonth: YEAR_MONTH,
+      monthDocId: MONTH_ID,
+      challengeDocumentId: challenge._id,
+      slug: challenge.slug.current,
+      authorizedLocalDate,
+      nowUtc,
+      upperBoundYearMonth: '2098-05',
+      fetchLimit: 24,
+      category: 'monthlyPreview',
+    }
+    const ch = await runGroq(docs, queries.CHALLENGE_BY_SLUG_GROQ_QUERY, params)
+    assert.ok(validateAndProjectChallenge(ch, Date.parse(nowUtc), authorizedLocalDate).ok)
+    const detail = await runGroq(docs, queries.MONTHLY_DETAIL_BY_ID_GROQ_QUERY, params)
+    assert.ok(validateAndProjectMonthDetail(detail, YEAR_MONTH, context, PROJECTION_OPTIONS, Date.parse(nowUtc)).ok)
+    const preview = await runGroq(docs, queries.MONTHLY_PREVIEW_BY_ID_GROQ_QUERY, params)
+    assert.ok(validateAndProjectMonthPreview(preview, YEAR_MONTH, context, Date.parse(nowUtc)).ok)
+    const lib = await runGroq(docs, queries.LIBRARY_MONTHS_GROQ_QUERY, params)
+    assert.ok(lib.some(m => validateAndProjectLibraryMonthSummary(m, {authorizedLocalDate: '2098-05-01', effectiveTimeZone: 'UTC'}, PROJECTION_OPTIONS, Date.parse('2098-05-01T12:00:00Z')).ok))
+    const news = await runGroq(docs, queries.NEWS_ARTICLES_GROQ_QUERY, params)
+    assert.ok(news.some(n => validateAndProjectNewsArticle(n, authorizedLocalDate, 'monthlyPreview', Date.parse(nowUtc)).ok))
   }
-  const awardSource = await run(queries.TRUSTED_AWARD_VERIFICATION_MONTH_GROQ_QUERY)
-  assert.equal(awardSource.releaseContractVersion, 2)
 
-  const report = await inspectMonthlyReadiness({
-    client: createGroqReadOnlyTestClient(docs).client,
-    dataset: 'staging',
-    projectId: PROJECTION_OPTIONS.sanityProjectId,
-    yearMonth: YEAR_MONTH,
-    evaluatedAtIso: nowUtc,
-  })
-  assert.equal(report.overallStatus, 'blocked')
-  assert.ok(report.findings.some(finding => finding.id === 'release-version-withheld'))
+  // 2. Explicit null-only and unknown markers at month, slot, and Challenge levels must fail closed
+  const nullAndUnknownMutations: Array<[string, (docs: Docs) => void]> = [
+    ['month releaseContractVersion: null', docs => { aprilMonth(docs).releaseContractVersion = null }],
+    ['month availableAt: null', docs => { aprilMonth(docs).availableAt = null }],
+    ['month previewAvailableAt: null', docs => { aprilMonth(docs).previewAvailableAt = null }],
+    ['month unknown releaseContractVersion: 3', docs => { aprilMonth(docs).releaseContractVersion = 3 }],
+    ['slot availableAt: null', docs => { aprilMonth(docs).slots[0].availableAt = null }],
+    ['sibling slot[1] availableAt: null denies day 1 across routes', docs => { aprilMonth(docs).slots[1].availableAt = null }],
+    ['challenge releasePolicy: null', docs => { aprilChallenge(docs, 1).releasePolicy = null }],
+    ['sibling challenge day 2 releasePolicy: null denies day 1 across routes', docs => { aprilChallenge(docs, 2).releasePolicy = null }],
+    ['challenge unknown releasePolicy: "other"', docs => { aprilChallenge(docs, 1).releasePolicy = 'other' }],
+  ]
+  for (const [label, mutate] of nullAndUnknownMutations) {
+    const docs = makeDataset()
+    mutate(docs)
+    const challenge = aprilChallenge(docs, 1)
+    const nowUtc = '2098-04-10T12:00:00Z'
+    const nowTime = Date.parse(nowUtc)
+    const authorizedLocalDate = '2098-04-10'
+    const context = {authorizedLocalDate, effectiveTimeZone: 'UTC'}
+    const params = {
+      yearMonth: YEAR_MONTH,
+      monthDocId: MONTH_ID,
+      challengeDocumentId: challenge._id,
+      slug: challenge.slug.current,
+      authorizedLocalDate,
+      nowUtc,
+      upperBoundYearMonth: '2098-05',
+      fetchLimit: 24,
+      category: 'monthlyPreview',
+    }
 
-  // Remove the monthly version while retaining the managed Challenge. An unrelated slot
-  // on the same legacy-looking month must also stay out of the old serving path.
-  delete month.releaseContractVersion
-  delete month.availableAt
-  delete month.previewAvailableAt
-  const legacySibling = aprilChallenge(docs, 2)
-  assert.equal((await run(queries.CATALOG_GROQ_QUERY)).some(row => row._id === legacySibling._id), false)
+    const ch = await runGroq(docs, queries.CHALLENGE_BY_SLUG_GROQ_QUERY, params)
+    if (ch !== null) {
+      assert.equal(validateAndProjectChallenge(ch, nowTime, authorizedLocalDate).ok, false, `${label}: detail must fail closed`)
+    }
+    const trusted = await runGroq(docs, queries.TRUSTED_SCREEN_ORDER_CHALLENGE_GROQ_QUERY, params)
+    if (trusted !== null) {
+      assert.equal(validateAndProjectChallenge(trusted, nowTime, authorizedLocalDate).ok, false, `${label}: trusted screen must fail closed`)
+    }
+    const cat = await runGroq(docs, queries.CATALOG_GROQ_QUERY, params)
+    assert.equal(
+      cat.some(row => row._id === challenge._id && validateAndProjectChallenge(row, nowTime, authorizedLocalDate).ok),
+      false,
+      `${label}: catalog must fail closed`,
+    )
+    const detail = await runGroq(docs, queries.MONTHLY_DETAIL_BY_ID_GROQ_QUERY, params)
+    assert.equal(validateAndProjectMonthDetail(detail, YEAR_MONTH, context, PROJECTION_OPTIONS, nowTime).ok, false, `${label}: month detail must fail closed`)
+    const preview = await runGroq(docs, queries.MONTHLY_PREVIEW_BY_ID_GROQ_QUERY, params)
+    assert.equal(validateAndProjectMonthPreview(preview, YEAR_MONTH, context, nowTime).ok, false, `${label}: month preview must fail closed`)
+    const prog = evaluateMonthProgress(detail, YEAR_MONTH, context, [], PROJECTION_OPTIONS, nowTime)
+    assert.equal(prog.ok, false, `${label}: month progress must fail closed`)
+    const lib = await runGroq(docs, queries.LIBRARY_MONTHS_GROQ_QUERY, params)
+    assert.equal(
+      lib.some(m => validateAndProjectLibraryMonthSummary(m, {authorizedLocalDate: '2098-05-01', effectiveTimeZone: 'UTC'}, PROJECTION_OPTIONS, Date.parse('2098-05-01T12:00:00Z')).ok),
+      false,
+      `${label}: library must fail closed`,
+    )
+    const news = await runGroq(docs, queries.NEWS_ARTICLES_GROQ_QUERY, params)
+    assert.equal(
+      news.some(n => validateAndProjectNewsArticle(n, authorizedLocalDate, 'monthlyPreview', nowTime).ok),
+      false,
+      `${label}: news must fail closed`,
+    )
+    const report = await inspectMonthlyReadiness({
+      client: createGroqReadOnlyTestClient(docs).client,
+      dataset: 'staging',
+      projectId: PROJECTION_OPTIONS.sanityProjectId,
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: nowUtc,
+    })
+    assert.equal(report.overallStatus, 'blocked', `${label}: Studio readiness must block`)
+  }
 
-  // A newly managed document awaiting assignment cannot use a lingering legacy timestamp.
-  month.slots = month.slots.filter(slot => slot.challenge._ref !== challenge._id)
-  challenge.releaseAt = '2098-04-01T00:00:00Z'
-  assert.equal(await run(queries.CHALLENGE_BY_SLUG_GROQ_QUERY), null)
+  // 3. Positive sparse v2 delivery + batch boundary + Studio/Gateway parity in real groq-js
+  {
+    const docs = makeDataset()
+    const month = aprilMonth(docs)
+    for (let d = 1; d <= 30; d++) {
+      aprilChallenge(docs, d).releasePolicy = 'monthly'
+    }
+    delete month.rosterFinalization
+    delete month.discoveries
+    delete month.fullMonthCard
+    Object.assign(month, {
+      releaseContractVersion: 2,
+      availableAt: '2098-04-01T14:00:00Z',
+      previewAvailableAt: '2098-03-20T14:00:00Z',
+      slots: [
+        ...month.slots.slice(0, 10),
+        {_key: 'day-11', _type: 'monthlyCalendarSlot', dayOfMonth: 11, date: '2098-04-11', slotStatus: 'break'},
+        ...month.slots.slice(11, 20),
+        ...month.slots.slice(20, 26).map(s => ({...s, availableAt: '2098-04-15T14:00:00Z'})),
+      ],
+    })
+
+    // Studio readiness passes for valid sparse v2 month (no finalization, no Cards, no full 30-day roster)
+    const groqHarness = createGroqReadOnlyTestClient(docs)
+    const report = await inspectMonthlyReadiness({
+      client: groqHarness.client,
+      dataset: 'staging',
+      projectId: PROJECTION_OPTIONS.sanityProjectId,
+      yearMonth: YEAR_MONTH,
+      evaluatedAtIso: '2098-03-19T00:00:00Z',
+    })
+    assert.equal(report.overallStatus, 'checksPass')
+    assert.equal(groqHarness.getSerializedPayloads().includes('Synthetic passage'), false)
+
+    // Before previewAvailableAt -> preview and preview News denied
+    const beforePreviewTime = Date.parse('2098-03-20T13:59:59Z')
+    const previewDoc = await runGroq(docs, queries.MONTHLY_PREVIEW_BY_ID_GROQ_QUERY, {
+      monthDocId: MONTH_ID, yearMonth: YEAR_MONTH,
+    })
+    assert.equal(
+      validateAndProjectMonthPreview(previewDoc, YEAR_MONTH, {authorizedLocalDate: '2098-03-20', effectiveTimeZone: 'UTC'}, beforePreviewTime).ok,
+      false,
+    )
+
+    // At previewAvailableAt -> preview returns empty slots (no roster leak!)
+    const atPreviewTime = Date.parse('2098-03-20T14:00:00Z')
+    const previewAt = validateAndProjectMonthPreview(previewDoc, YEAR_MONTH, {authorizedLocalDate: '2098-03-20', effectiveTimeZone: 'UTC'}, atPreviewTime)
+    assert.equal(previewAt.ok, true)
+    if (previewAt.ok) {
+      assert.equal(previewAt.document.releaseContractVersion, 2)
+      assert.deepEqual(previewAt.document.month.slots, [])
+    }
+
+    // At month availableAt (before batch 2) -> batch 1 (19 Challenges) + break visible; batch 2 (6 Challenges) withheld
+    const batch1Time = Date.parse('2098-04-01T14:00:00Z')
+    const detailDoc = await runGroq(docs, queries.MONTHLY_DETAIL_BY_ID_GROQ_QUERY, {
+      monthDocId: MONTH_ID, yearMonth: YEAR_MONTH,
+    })
+    const detailB1 = validateAndProjectMonthDetail(
+      detailDoc, YEAR_MONTH, {authorizedLocalDate: '2098-04-01', effectiveTimeZone: 'UTC'}, PROJECTION_OPTIONS, batch1Time,
+    )
+    assert.equal(detailB1.ok, true)
+    if (detailB1.ok) {
+      assert.equal(detailB1.document.releaseContractVersion, 2)
+      assert.equal(detailB1.document.month.rosterVersion, undefined)
+      assert.equal(detailB1.document.month.totalChallenges, 19)
+      assert.deepEqual(detailB1.document.month.discoveries, [])
+      assert.ok(detailB1.document.month.slots.some(s => s.dayOfMonth === 11 && s.availability === 'noChallenge'))
+      // Future batch 2 slug/id must not appear anywhere in response
+      const day21 = aprilChallenge(docs, 21)
+      assert.equal(JSON.stringify(detailB1.document).includes(day21._id), false)
+      assert.equal(JSON.stringify(detailB1.document).includes(day21.slug.current), false)
+    }
+
+    // Direct Challenge lookup for day 15 (read-ahead on April 1!) succeeds; day 21 (batch 2) is withheld
+    const day15 = aprilChallenge(docs, 15)
+    const day21 = aprilChallenge(docs, 21)
+    const d15Res = await runGroq(docs, queries.CHALLENGE_BY_SLUG_GROQ_QUERY, {
+      slug: day15.slug.current, authorizedLocalDate: '2098-04-01', nowUtc: '2098-04-01T14:00:00Z',
+    })
+    assert.equal(validateAndProjectChallenge(d15Res, batch1Time, '2098-04-01').ok, true)
+    const d21Before = await runGroq(docs, queries.CHALLENGE_BY_SLUG_GROQ_QUERY, {
+      slug: day21.slug.current, authorizedLocalDate: '2098-04-01', nowUtc: '2098-04-01T14:00:00Z',
+    })
+    assert.equal(d21Before, null)
+
+    // At batch 2 instant -> all 25 Challenges available!
+    const batch2Time = Date.parse('2098-04-15T14:00:00Z')
+    const detailB2 = validateAndProjectMonthDetail(
+      detailDoc, YEAR_MONTH, {authorizedLocalDate: '2098-04-15', effectiveTimeZone: 'UTC'}, PROJECTION_OPTIONS, batch2Time,
+    )
+    assert.equal(detailB2.ok, true)
+    if (detailB2.ok) {
+      assert.equal(detailB2.document.month.totalChallenges, 25)
+    }
+    const d21At = await runGroq(docs, queries.CHALLENGE_BY_SLUG_GROQ_QUERY, {
+      slug: day21.slug.current, authorizedLocalDate: '2098-04-15', nowUtc: '2098-04-15T14:00:00Z',
+    })
+    assert.equal(validateAndProjectChallenge(d21At, batch2Time, '2098-04-15').ok, true)
+
+    // Unassigned managed Challenge cannot fall back to past releaseAt
+    month.slots = month.slots.filter(s => s.challenge?._ref !== day15._id)
+    day15.releaseAt = '2098-04-01T00:00:00Z'
+    assert.equal(
+      await runGroq(docs, queries.CHALLENGE_BY_SLUG_GROQ_QUERY, {
+        slug: day15.slug.current, authorizedLocalDate: '2098-04-15', nowUtc: '2098-04-15T14:00:00Z',
+      }),
+      null,
+    )
+
+    // Mixed assigned v2 Challenge with forbidden standalone releaseAt (null, elapsed, future) fails closed in real groq-js & Studio readiness
+    for (const forbiddenReleaseAt of [null, '2098-04-01T00:00:00Z', '2098-05-01T00:00:00Z']) {
+      const mixedDocs = structuredClone(docs)
+      const day1 = aprilChallenge(mixedDocs, 1)
+      day1.releaseAt = forbiddenReleaseAt
+      const directRaw = await runGroq(mixedDocs, queries.CHALLENGE_BY_SLUG_GROQ_QUERY, {
+        slug: day1.slug.current, authorizedLocalDate: '2098-04-15', nowUtc: '2098-04-15T14:00:00Z',
+      })
+      if (directRaw !== null) {
+        assert.equal(validateAndProjectChallenge(directRaw, batch2Time, '2098-04-15').ok, false)
+      }
+      const catRaw = await runGroq(mixedDocs, queries.CATALOG_GROQ_QUERY, {
+        authorizedLocalDate: '2098-04-15', nowUtc: '2098-04-15T14:00:00Z',
+      })
+      assert.equal(
+        catRaw.some(row => row._id === day1._id && validateAndProjectChallenge(row, batch2Time, '2098-04-15').ok),
+        false,
+      )
+      const detailMixed = await runGroq(mixedDocs, queries.MONTHLY_DETAIL_BY_ID_GROQ_QUERY, {
+        monthDocId: MONTH_ID, yearMonth: YEAR_MONTH,
+      })
+      const projMixed = validateAndProjectMonthDetail(
+        detailMixed, YEAR_MONTH, {authorizedLocalDate: '2098-04-15', effectiveTimeZone: 'UTC'}, PROJECTION_OPTIONS, batch2Time,
+      )
+      assert.equal(projMixed.ok, true)
+      if (projMixed.ok) {
+        assert.equal(projMixed.document.month.slots.find(s => s.dayOfMonth === 1)?.availability, 'unavailable')
+      }
+      const mixedReport = await inspectMonthlyReadiness({
+        client: createGroqReadOnlyTestClient(mixedDocs).client,
+        dataset: 'staging',
+        projectId: PROJECTION_OPTIONS.sanityProjectId,
+        yearMonth: YEAR_MONTH,
+        evaluatedAtIso: '2098-04-15T14:00:00Z',
+      })
+      assert.equal(mixedReport.overallStatus, 'blocked')
+    }
+  }
+
+  // 4. Public direct-Sanity diagnostic query is withheld in real groq-js (no null-policy bypass or private egress)
+  {
+    const standaloneDocs = [
+      {
+        ...aprilChallenge(baseDocs(), 1),
+        _id: 'diag-null-policy',
+        releasePolicy: null,
+        releaseAt: '2026-01-01T00:00:00Z',
+        importProvenance: {sourceFilename: 'secret-provenance.md'},
+      },
+      {
+        ...aprilChallenge(baseDocs(), 2),
+        _id: 'diag-legacy-standalone',
+        releaseAt: '2026-01-01T00:00:00Z',
+      },
+    ]
+    const diagRes = await runGroq(standaloneDocs, PUBLISHED_CHALLENGE_QUERY, {})
+    assert.deepEqual(diagRes, [])
+  }
 })

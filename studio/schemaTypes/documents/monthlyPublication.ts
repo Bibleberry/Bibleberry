@@ -1,4 +1,9 @@
-import {hasChallengeReleasePolicy, monthlyReleaseContract} from '../../../src/gateway/monthlyRelease'
+import {
+  hasChallengeReleasePolicy,
+  isValidMonthlyManagedChallengeMarkers,
+  monthlyReleaseContract,
+  validateMonthlySchedule,
+} from '../../../src/gateway/monthlyRelease'
 import {hasValidChallengeScreens} from '../../../src/gateway/projection'
 import {CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ, CHALLENGE_SCREENS_PROJECTION_GROQ} from '../../../src/gateway/query'
 import {isReleasedCard, isScheduledMonth} from '../../../src/gateway/publicationIntent'
@@ -280,6 +285,33 @@ export const monthlyPublication = defineType({
       description: 'Weak reference to news-preview-YYYY-MM so month scheduling and News authoring never deadlock.',
     }),
     defineField({
+      name: 'releaseContractVersion',
+      title: 'Release contract version',
+      type: 'number',
+      group: 'publishing',
+      options: {
+        list: [{title: 'Version 2 (flexible schedule & sparse calendar)', value: 2}],
+      },
+      description:
+        'Explicit opt-in for version 2 flexible UTC scheduling and sparse monthly calendars. Leave unset on legacy civil-day months.',
+    }),
+    defineField({
+      name: 'availableAt',
+      title: 'Month UTC availability instant (v2)',
+      type: 'datetime',
+      group: 'publishing',
+      description:
+        'Required on scheduled version 2 months. Exact server UTC instant (ISO-8601 ending in Z) when default month teaching becomes available.',
+    }),
+    defineField({
+      name: 'previewAvailableAt',
+      title: 'Optional preview UTC availability instant (v2)',
+      type: 'datetime',
+      group: 'publishing',
+      description:
+        'Optional exact server UTC instant (ISO-8601 ending in Z, at or before availableAt) when the version 2 advance preview becomes visible.',
+    }),
+    defineField({
       name: 'publicationStatus',
       title: 'Release intent',
       type: 'string',
@@ -393,8 +425,189 @@ export const monthlyPublication = defineType({
     Rule.custom(async (value, context) => {
       const doc = value as MonthlyPublicationValue | undefined
       if (!doc) return true
-      if (monthlyReleaseContract(doc as Record<string, unknown>) !== 'legacy') {
-        return 'Versioned monthly release is withheld until the compatible Studio and readers are accepted.'
+      const releaseContract = monthlyReleaseContract(doc as Record<string, unknown>)
+      if (releaseContract === 'invalid') {
+        return 'Invalid or mixed monthly release contract markers. Use either genuine legacy fields or a valid releaseContractVersion: 2 schedule.'
+      }
+
+      if (releaseContract === 'v2') {
+        const v2Issues: ValidationIssue[] = []
+        const parsedYM = typeof doc.yearMonth === 'string' ? parseYearMonth(doc.yearMonth) : null
+        const expectedBaseId = parsedYM && typeof doc.yearMonth === 'string' ? `month-${doc.yearMonth}` : ''
+        if (parsedYM && typeof doc.yearMonth === 'string') {
+          if (
+            typeof doc._id !== 'string'
+            || (doc._id !== expectedBaseId && doc._id !== `drafts.${expectedBaseId}`)
+          ) {
+            v2Issues.push({
+              message: `Document _id must be "${expectedBaseId}" or "drafts.${expectedBaseId}" to match yearMonth "${doc.yearMonth}".`,
+              path: ['_id'],
+            })
+          }
+          if (doc.year !== parsedYM.year) {
+            v2Issues.push({
+              message: `Year (${String(doc.year)}) must match yearMonth (${doc.yearMonth}).`,
+              path: ['year'],
+            })
+          }
+          if (doc.month !== parsedYM.month) {
+            v2Issues.push({
+              message: `Month (${String(doc.month)}) must match yearMonth (${doc.yearMonth}).`,
+              path: ['month'],
+            })
+          }
+        }
+        if (doc.coverImage?.asset && (typeof doc.coverImage.alt !== 'string' || !doc.coverImage.alt.trim())) {
+          v2Issues.push({
+            message: 'Alternative text is required when a cover image is present.',
+            path: ['coverImage', 'alt'],
+          })
+        }
+
+        const isDraftDoc = typeof doc._id === 'string' && doc._id.startsWith('drafts.')
+        const isScheduled = isScheduledMonth(doc)
+        if (!isScheduled) {
+          return v2Issues.length > 0 ? v2Issues : true
+        }
+
+        const normalizedForSchedule = {
+          ...(doc as Record<string, unknown>),
+          _id: typeof doc._id === 'string' ? stripDraftPrefix(doc._id) : doc._id,
+        }
+        const schedule = validateMonthlySchedule(normalizedForSchedule)
+        if (!schedule.ok) {
+          v2Issues.push({
+            message: `Invalid version 2 monthly schedule (${schedule.reason}).`,
+            path: schedule.slotIndex !== undefined ? ['slots', schedule.slotIndex] : ['availableAt'],
+          })
+          return v2Issues
+        }
+
+        const scheduledSlots = schedule.slots.filter(
+          (s): s is Extract<typeof s, {status: 'scheduled'}> => s.status === 'scheduled',
+        )
+        const previewScreens = Array.isArray(doc.introduction?.previewScreens) ? doc.introduction.previewScreens : []
+        const hasValidPreviewScreens =
+          previewScreens.length > 0
+          && previewScreens.every(screen => Array.isArray(screen?.blocks) && screen.blocks.length > 0)
+        const hasValidWelcome =
+          Boolean(doc.introduction?.welcomeScreen)
+          && Array.isArray(doc.introduction?.welcomeScreen?.blocks)
+          && (doc.introduction?.welcomeScreen?.blocks?.length ?? 0) > 0
+
+        if (schedule.previewAvailableAt !== undefined && !hasValidPreviewScreens) {
+          v2Issues.push({
+            message: 'A scheduled version 2 preview requires at least one non-empty introduction preview screen.',
+            path: ['introduction', 'previewScreens'],
+          })
+        }
+        if (scheduledSlots.length > 0) {
+          if (!hasValidPreviewScreens) {
+            v2Issues.push({
+              message: 'A scheduled version 2 teaching month requires non-empty introduction preview screens.',
+              path: ['introduction', 'previewScreens'],
+            })
+          }
+          if (!hasValidWelcome) {
+            v2Issues.push({
+              message: 'A scheduled version 2 teaching month requires a non-empty Welcome screen.',
+              path: ['introduction', 'welcomeScreen'],
+            })
+          }
+        }
+
+        if (scheduledSlots.length > 0 && !isDraftDoc) {
+          const baseClient = context.getClient?.({apiVersion: '2026-11-01'})
+          if (!baseClient || typeof baseClient.fetch !== 'function') {
+            v2Issues.push({
+              message: 'Fail-closed: Sanity client unavailable to verify published Challenges for scheduled version 2 month.',
+              path: ['slots'],
+            })
+          } else {
+            const publishedClient =
+              typeof baseClient.withConfig === 'function'
+                ? baseClient.withConfig({perspective: 'published'})
+                : baseClient
+            try {
+              const ids = scheduledSlots.map(s => s.challengeId)
+              const publishedChallenges = await publishedClient.fetch<RemoteChallengeProjection[]>(
+                `*[_type == "challenge" && _id in $ids]{
+                  _id,
+                  withdrawn,
+                  ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ},
+                  ${CHALLENGE_SCREENS_PROJECTION_GROQ}
+                }`,
+                {ids},
+              )
+              const byId = new Map<string, RemoteChallengeProjection>()
+              if (Array.isArray(publishedChallenges)) {
+                for (const item of publishedChallenges) {
+                  if (item && typeof item._id === 'string' && !hasNamespaceDelimiter(item._id)) {
+                    byId.set(item._id, item)
+                  }
+                }
+              }
+              for (const slot of scheduledSlots) {
+                const remote = byId.get(slot.challengeId)
+                if (!remote) {
+                  v2Issues.push({
+                    message: `Scheduled Challenge "${slot.challengeId}" was not found in the published perspective.`,
+                    path: ['slots'],
+                  })
+                  continue
+                }
+                if (!isValidMonthlyManagedChallengeMarkers(remote)) {
+                  v2Issues.push({
+                    message: `Scheduled Challenge "${slot.challengeId}" must declare releasePolicy: "monthly" without a standalone releaseAt field for version 2 delivery.`,
+                    path: ['slots'],
+                  })
+                }
+                if (remote.withdrawn === true) {
+                  v2Issues.push({
+                    message: `Scheduled Challenge "${slot.challengeId}" is marked withdrawn.`,
+                    path: ['slots'],
+                  })
+                }
+                if (!hasValidChallengeScreens(remote.screens)) {
+                  v2Issues.push({
+                    message: `Scheduled Challenge "${slot.challengeId}" does not have valid published screens.`,
+                    path: ['slots'],
+                  })
+                }
+              }
+
+              const otherMonths = await publishedClient.fetch<RemoteOtherMonthProjection[]>(
+                `*[_type == "monthlyPublication" && !(_id in [$baseId, $draftId]) && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && defined(slots)]{
+                  _id,
+                  yearMonth,
+                  "challengeRefs": slots[defined(challenge._ref)].challenge._ref
+                }`,
+                {baseId: expectedBaseId, draftId: `drafts.${expectedBaseId}`},
+              )
+              if (Array.isArray(otherMonths)) {
+                const scheduledIdSet = new Set(ids)
+                for (const other of otherMonths) {
+                  const refs = Array.isArray(other?.challengeRefs) ? other.challengeRefs : []
+                  for (const ref of refs) {
+                    if (typeof ref === 'string' && scheduledIdSet.has(stripDraftPrefix(ref))) {
+                      v2Issues.push({
+                        message: `Challenge "${stripDraftPrefix(ref)}" is already assigned to another published month (${other.yearMonth || other._id}).`,
+                        path: ['slots'],
+                      })
+                    }
+                  }
+                }
+              }
+            } catch {
+              v2Issues.push({
+                message: 'Fail-closed: Unable to reach Sanity (published perspective) to verify version 2 Challenges.',
+                path: ['slots'],
+              })
+            }
+          }
+        }
+
+        return v2Issues.length > 0 ? v2Issues : true
       }
 
       const issues: ValidationIssue[] = []

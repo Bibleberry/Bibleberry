@@ -1078,19 +1078,79 @@ test('Studio Structure deterministically creates/opens month-YYYY-MM and news-pr
   )
 })
 
-test('Studio withholds a versioned Month and an unassigned managed Challenge during compatibility staging', async () => {
-  const {doc: month} = makePopulatedScheduledMonth(2098, 4, {
+test('Studio validates positive sparse v2 monthly authoring and rejects null/mixed/standalone-fallback markers', async () => {
+  const {doc: baseMonth, publishedChallenges} = makePopulatedScheduledMonth(2098, 4)
+  // Build a valid 25-Challenge sparse v2 month with internal & trailing breaks and a later batch,
+  // without rosterFinalization, discoveries, or fullMonthCard.
+  const sparseSlots = [
+    ...baseMonth.slots.slice(0, 10),
+    {_key: 'day-11', _type: 'monthlyCalendarSlot', dayOfMonth: 11, date: '2098-04-11', slotStatus: 'break'},
+    ...baseMonth.slots.slice(11, 20),
+    ...baseMonth.slots.slice(20, 26).map(s => ({...s, availableAt: '2098-04-15T12:00:00Z'})),
+    {_key: 'day-27', _type: 'monthlyCalendarSlot', dayOfMonth: 27, date: '2098-04-27', slotStatus: 'break'},
+  ]
+  const v2Month = {
+    _id: baseMonth._id,
+    _type: 'monthlyPublication',
+    yearMonth: baseMonth.yearMonth,
+    year: baseMonth.year,
+    month: baseMonth.month,
+    title: baseMonth.title,
+    publicationStatus: 'scheduled',
+    withdrawn: false,
     releaseContractVersion: 2,
-    availableAt: '2098-04-01T00:00:00Z',
+    availableAt: '2098-04-01T12:00:00Z',
+    previewAvailableAt: '2098-03-25T12:00:00Z',
+    introduction: baseMonth.introduction,
+    slots: sparseSlots,
+  }
+  const v2Remote = publishedChallenges.map(c => ({...c, releasePolicy: 'monthly'}))
+  const v2Client = createMockClient({publishedChallenges: v2Remote})
+
+  const validMarkers = await validateDocumentWithWorkspace({
+    document: v2Month,
+    workspace: {schema, getClient: () => v2Client},
+    getDocumentExists: async () => true,
   })
-  const documents = [
-    [month, /Versioned monthly release is withheld/],
-    [{_id: 'synthetic-compatibility-challenge', _type: 'challenge', releasePolicy: 'monthly'}, /Managed monthly Challenges are withheld/],
-  ] as const
-  for (const [document, expected] of documents) {
+  assert.deepEqual(validMarkers.filter(m => m.level === 'error'), [])
+
+  // Explicit null / unknown / mixed markers must fail closed
+  const invalidCases: Array<[Record<string, unknown>, RegExp]> = [
+    [{...baseMonth, releaseContractVersion: null}, /Invalid or mixed monthly release contract/],
+    [{...baseMonth, availableAt: null}, /Invalid or mixed monthly release contract/],
+    [{...baseMonth, releaseContractVersion: 3, availableAt: '2098-04-01T12:00:00Z'}, /Invalid or mixed monthly release contract/],
+    [
+      {
+        _id: 'synthetic-v2-challenge-bad-null',
+        _type: 'challenge',
+        title: 'Bad Null Policy',
+        slug: {_type: 'slug', current: 'bad-null-policy'},
+        challengeType: 'teaching',
+        primaryScripture: v2Remote[0].primaryScripture,
+        screens: v2Remote[0].screens,
+        releasePolicy: null,
+      },
+      /releasePolicy must be "monthly"/,
+    ],
+    [
+      {
+        _id: 'synthetic-v2-challenge-standalone-fallback',
+        _type: 'challenge',
+        title: 'Managed With ReleaseAt',
+        slug: {_type: 'slug', current: 'managed-with-releaseat'},
+        challengeType: 'teaching',
+        primaryScripture: v2Remote[0].primaryScripture,
+        screens: v2Remote[0].screens,
+        releasePolicy: 'monthly',
+        releaseAt: '2098-04-01T00:00:00Z',
+      },
+      /cannot store a standalone releaseAt/,
+    ],
+  ]
+  for (const [document, expected] of invalidCases) {
     const markers = await validateDocumentWithWorkspace({
       document,
-      workspace: {schema, getClient: () => noNetworkClient},
+      workspace: {schema, getClient: () => v2Client},
       getDocumentExists: async () => true,
     })
     assert.ok(

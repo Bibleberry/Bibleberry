@@ -1,4 +1,8 @@
-import {CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ, MONTH_RELEASE_MARKERS_GROQ} from '../../src/gateway/query'
+import {
+  CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ,
+  MONTH_RELEASE_EVIDENCE_GROQ,
+  SLOT_RELEASE_EVIDENCE_GROQ,
+} from '../../src/gateway/query'
 import {
   ALLOWED_CHALLENGE_BLOCK_TYPES,
   ALLOWED_INTRO_BLOCK_TYPES,
@@ -53,7 +57,7 @@ export const MONTH_PUBLICATION_METADATA_QUERY = `*[_type == "monthlyPublication"
   publicationStatus,
   editorialStatus,
   withdrawn,
-  "hasVersionedMonthlyRelease": ${MONTH_RELEASE_MARKERS_GROQ},
+  ${MONTH_RELEASE_EVIDENCE_GROQ},
   "introduction": {
     "previewScreenCount": count(introduction.previewScreens),
     "previewScreensMissingBlocksCount": count(introduction.previewScreens[!defined(blocks) || count(blocks) == 0]),
@@ -68,7 +72,8 @@ export const MONTH_PUBLICATION_METADATA_QUERY = `*[_type == "monthlyPublication"
     date,
     slotStatus,
     "challengeRef": challenge._ref,
-    "hasWithdrawalReason": defined(withdrawalReason) && length(withdrawalReason) > 0
+    "hasWithdrawalReason": defined(withdrawalReason) && length(withdrawalReason) > 0,
+    ${SLOT_RELEASE_EVIDENCE_GROQ}
   },
   "rosterFinalization": {
     "isFinalized": rosterFinalization.isFinalized,

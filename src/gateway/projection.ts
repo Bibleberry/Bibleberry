@@ -1,5 +1,11 @@
 import { YEAR_MONTH_PATTERN, isValidCivilDate } from './localRelease.ts'
-import { hasChallengeReleasePolicy, monthlyReleaseContract } from './monthlyRelease.ts'
+import {
+  hasChallengeReleasePolicy,
+  isValidMonthlyManagedChallengeMarkers,
+  monthlyReleaseContract,
+  readChallengeReleasePolicy,
+  validateMonthlySchedule,
+} from './monthlyRelease.ts'
 import { isScheduledMonth } from './publicationIntent.ts'
 import type { GatewayCalendarSlot, GatewayCatalogSummary } from './types.ts'
 
@@ -62,7 +68,9 @@ function evaluateChallengeRelease(
     return { ok: false, reason: 'withdrawn' }
   }
 
-  if (hasChallengeReleasePolicy(doc)) {
+  const hasPolicy = hasChallengeReleasePolicy(doc)
+  const policy = hasPolicy ? readChallengeReleasePolicy(doc) : undefined
+  if (hasPolicy && policy !== 'monthly') {
     return { ok: false, reason: 'invalidCalendarAssignment' }
   }
 
@@ -80,17 +88,22 @@ function evaluateChallengeRelease(
   }
 
   if (assignments.length === 1) {
-    if (!isValidCivilDate(authorizedLocalDate)) {
+    const assignment = assignments[0]
+    if (!isPlainObject(assignment)) {
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
 
-    const assignment = assignments[0]
-    if (!isPlainObject(assignment) || monthlyReleaseContract(assignment) !== 'legacy') {
+    const contract = monthlyReleaseContract(assignment)
+    if (contract === 'invalid') {
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
 
     const monthDocId = assignment._id
-    if (typeof monthDocId !== 'string' || monthDocId.trim().length === 0 || monthDocId.startsWith('drafts.')) {
+    if (
+      typeof monthDocId !== 'string'
+      || monthDocId.trim().length === 0
+      || hasNamespaceDelimiter(monthDocId)
+    ) {
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
 
@@ -101,15 +114,6 @@ function evaluateChallengeRelease(
 
     // Require canonical deterministic month document ID (`month-YYYY-MM`).
     if (monthDocId !== `month-${yearMonth}`) {
-      return { ok: false, reason: 'invalidCalendarAssignment' }
-    }
-
-    const expectedYear = Number(yearMonth.slice(0, 4))
-    const expectedMonth = Number(yearMonth.slice(5, 7))
-    if (assignment.year !== undefined && assignment.year !== null && assignment.year !== expectedYear) {
-      return { ok: false, reason: 'invalidCalendarAssignment' }
-    }
-    if (assignment.month !== undefined && assignment.month !== null && assignment.month !== expectedMonth) {
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
 
@@ -124,6 +128,68 @@ function evaluateChallengeRelease(
 
     if (assignment.withdrawn !== undefined && assignment.withdrawn !== null && assignment.withdrawn !== false) {
       return { ok: false, reason: 'withdrawn' }
+    }
+
+    if (contract === 'v2') {
+      if (!isValidMonthlyManagedChallengeMarkers(doc)) {
+        return { ok: false, reason: 'invalidCalendarAssignment' }
+      }
+      const schedule = validateMonthlySchedule(assignment)
+      if (!schedule.ok) {
+        return {
+          ok: false,
+          reason: schedule.reason === 'duplicateSlot' ? 'duplicateSlotAssignment' : 'invalidCalendarAssignment',
+        }
+      }
+      if (!Number.isFinite(nowTime)) {
+        return { ok: false, reason: 'invalidTimestamp' }
+      }
+      if (nowTime < schedule.availableAt) {
+        return { ok: false, reason: 'embargoed' }
+      }
+      const matchingSlot = schedule.slots.find(
+        slot => (slot.status === 'scheduled' || slot.status === 'withdrawn') && slot.challengeId === challengeId,
+      )
+      if (!matchingSlot) {
+        return { ok: false, reason: 'invalidCalendarAssignment' }
+      }
+      if (matchingSlot.status === 'withdrawn') {
+        return { ok: false, reason: 'withdrawn' }
+      }
+      if (matchingSlot.status !== 'scheduled') {
+        return { ok: false, reason: 'invalidCalendarAssignment' }
+      }
+      if (nowTime < matchingSlot.availableAt) {
+        return { ok: false, reason: 'embargoed' }
+      }
+      return {
+        ok: true,
+        mode: 'slotted',
+        calendarSlot: {
+          monthId: yearMonth,
+          documentId: monthDocId,
+          monthTitle,
+          publicationDate: matchingSlot.date,
+          dayOfMonth: matchingSlot.dayOfMonth,
+        },
+      }
+    }
+
+    // Legacy monthly slotted path: must not carry a v2 releasePolicy.
+    if (hasPolicy) {
+      return { ok: false, reason: 'invalidCalendarAssignment' }
+    }
+    if (!isValidCivilDate(authorizedLocalDate)) {
+      return { ok: false, reason: 'invalidCalendarAssignment' }
+    }
+
+    const expectedYear = Number(yearMonth.slice(0, 4))
+    const expectedMonth = Number(yearMonth.slice(5, 7))
+    if (assignment.year !== undefined && assignment.year !== null && assignment.year !== expectedYear) {
+      return { ok: false, reason: 'invalidCalendarAssignment' }
+    }
+    if (assignment.month !== undefined && assignment.month !== null && assignment.month !== expectedMonth) {
+      return { ok: false, reason: 'invalidCalendarAssignment' }
     }
 
     if (!Array.isArray(assignment.slots)) {
@@ -190,6 +256,11 @@ function evaluateChallengeRelease(
         dayOfMonth: slot.dayOfMonth,
       },
     }
+  }
+
+  // Monthly-managed Challenges never fall back to standalone releaseAt.
+  if (hasPolicy) {
+    return { ok: false, reason: 'invalidCalendarAssignment' }
   }
 
   // Legacy unslotted fallback path: requires explicit UTC releaseAt timestamp.

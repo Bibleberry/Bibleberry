@@ -410,11 +410,63 @@ test('rechecking in the modeled account lock catches observable CMS changes and 
   }
 })
 
-test('compatibility reader withholds managed and versioned Challenge screens', async () => {
-  const releasedAt = '2026-12-01T12:00:00Z'
+test('trusted screen order enforces v2 UTC release, whole-roster authority, and forbids standalone releaseAt', async () => {
+  const releasedAt = '2026-12-01T14:00:00Z'
+  const beforeRelease = '2026-12-01T13:59:59Z'
+  const v2Assignment = {
+    _id: 'month-2026-12',
+    yearMonth: '2026-12',
+    year: 2026,
+    month: 12,
+    title: 'December V2',
+    publicationStatus: 'scheduled',
+    withdrawn: false,
+    releaseContractVersion: 2,
+    availableAt: releasedAt,
+    releaseEvidence: { releaseContractVersion: 2, availableAt: releasedAt },
+    slots: [{
+      _key: 'day-01',
+      dayOfMonth: 1,
+      date: '2026-12-01',
+      slotStatus: 'scheduled',
+      rawChallengeRef: DOCUMENT_ID,
+      challengeRef: DOCUMENT_ID,
+      slotReleaseEvidence: { challenge: { _ref: DOCUMENT_ID } },
+      challenge: { _id: DOCUMENT_ID, releasePolicy: 'monthly', challengeReleaseEvidence: { releasePolicy: 'monthly' } },
+    }],
+  }
+
+  // Positive v2 UTC release (no stored releaseAt in challengeReleaseEvidence)
+  const validV2 = publishedChallenge({
+    releasePolicy: 'monthly',
+    challengeReleaseEvidence: { releasePolicy: 'monthly' },
+    monthlyAssignments: [v2Assignment],
+  })
+  const found = await readerFor(validV2, releasedAt).readReleasedScreenOrder(CHALLENGE_ID)
+  assert.equal(found.status, 'found')
+
+  // Before UTC availableAt -> notFound
+  assert.deepEqual(
+    await readerFor(validV2, beforeRelease).readReleasedScreenOrder(CHALLENGE_ID),
+    { status: 'notFound' },
+  )
+
+  // Unassigned managed, mixed legacy/v2, or managed with forbidden standalone releaseAt (null or elapsed) -> notFound
   for (const document of [
-    publishedChallenge({ releasePolicy: 'monthly' }),
+    publishedChallenge({ releasePolicy: 'monthly', challengeReleaseEvidence: { releasePolicy: 'monthly' } }),
     publishedChallenge({ monthlyAssignments: [monthlyAssignment({}, { releaseContractVersion: 2 })] }),
+    publishedChallenge({
+      releasePolicy: 'monthly',
+      releaseAt: null,
+      challengeReleaseEvidence: { releasePolicy: 'monthly', releaseAt: null },
+      monthlyAssignments: [v2Assignment],
+    }),
+    publishedChallenge({
+      releasePolicy: 'monthly',
+      releaseAt: '2026-12-01T00:00:00Z',
+      challengeReleaseEvidence: { releasePolicy: 'monthly', releaseAt: '2026-12-01T00:00:00Z' },
+      monthlyAssignments: [v2Assignment],
+    }),
   ]) {
     assert.deepEqual(
       await readerFor(document, releasedAt).readReleasedScreenOrder(CHALLENGE_ID),
