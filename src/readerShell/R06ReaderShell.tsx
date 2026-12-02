@@ -6,6 +6,7 @@ import type {
 import type { AppLifecycleEventSource } from '../native/lifecycleAdapter.ts'
 import { createPlatformReaderProfileStore } from '../readerProfile/platformStore.ts'
 import type { ReaderProfileStore } from '../readerProfile/store.ts'
+import { useAppliedTheme } from './appearance/useAppliedTheme.ts'
 import { ReaderNavigation } from './chrome/ReaderNavigation.tsx'
 import { ReaderScreens } from './chrome/ReaderScreens.tsx'
 import { captureScreenRestoration, restoreScreen } from './chrome/screenRestoration.ts'
@@ -42,6 +43,7 @@ export default function R06ReaderShell({
     renderGuidedTutorial === undefined ? defaultGuidedTutorial : renderGuidedTutorial
   const [defaultProfileStore] = useState(() => injectedProfileStore ?? createPlatformReaderProfileStore())
   const profileStore = injectedProfileStore ?? defaultProfileStore
+  useAppliedTheme(profileStore)
   const viewport = useRef<HTMLDivElement>(null)
   const replayRestoration = useRef<RouteRestoration | undefined>(undefined)
   const stopReplayRestoration = useRef<(() => void) | undefined>(undefined)

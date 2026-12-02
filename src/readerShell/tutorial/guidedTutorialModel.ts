@@ -43,11 +43,11 @@ export const GUIDED_TUTORIAL_STEPS: readonly GuidedTutorialStep[] = [
     destinationLabel: 'Today',
     heading: 'Today',
     summary:
-      'Start here for today’s Challenge, a quick link to the current Month Screen, and recent ministry updates.',
+      'Start here for today’s teaching, the current month, and Ministry News.',
     controlsSummary:
-      'Use Today to open or resume today’s reading, visit the current Month Screen, and check recent updates.',
+      'Use Today to open or resume today’s reading, open the current month, and read Ministry News.',
     nonvisualGuidance:
-      'In the primary navigation bar, select the Today tab to return to your daily reading and current Month Screen.',
+      'In the primary navigation bar, select the Today tab to return to today’s reading and the current month.',
   },
   {
     tab: 'library',
@@ -55,11 +55,11 @@ export const GUIDED_TUTORIAL_STEPS: readonly GuidedTutorialStep[] = [
     destinationLabel: 'Library',
     heading: 'Library',
     summary:
-      'Keep up to three historical months on your Shelf, open Browse All Months for the full catalogue, or visit Foundations.',
+      'Open Foundations, Resources, and past months.',
     controlsSummary:
-      'Use Library to manage your Shelf, browse all released months, and open Foundations.',
+      'Use Library to open Foundations, Resources, and past months.',
     nonvisualGuidance:
-      'In the primary navigation bar, select the Library tab to open your Shelf, Browse All Months, or Foundations.',
+      'In the primary navigation bar, select the Library tab for Foundations, Resources, and past months.',
   },
   {
     tab: 'collections',
@@ -67,7 +67,7 @@ export const GUIDED_TUTORIAL_STEPS: readonly GuidedTutorialStep[] = [
     destinationLabel: 'Collections',
     heading: 'Collections',
     summary:
-      'Open Field Notebook to review earned Scripture Cards and lifetime progress, or open Saved Scripture to revisit saved passages.',
+      'See the Scripture Cards you have earned and the passages you have saved.',
     controlsSummary:
       'Use Collections to open Field Notebook and Saved Scripture.',
     nonvisualGuidance:
@@ -79,11 +79,11 @@ export const GUIDED_TUTORIAL_STEPS: readonly GuidedTutorialStep[] = [
     destinationLabel: 'More',
     heading: 'More',
     summary:
-      'Read ministry news, check Account & Progress, adjust announcement preferences, or replay the Introduction and App Tutorial anytime.',
+      'Read Ministry News, check Account & Progress, choose an appearance, or replay the Introduction and App Tutorial.',
     controlsSummary:
-      'Use More for View All News, About Bibleberry, Account & Progress, announcement preferences, Review Introduction, and App Tutorial.',
+      'Use More for Ministry News, Account & Progress, About Bibleberry, Review Introduction, App Tutorial, and appearance.',
     nonvisualGuidance:
-      'In the primary navigation bar, select the More tab for ministry news, preferences, Account & Progress, and replaying the Introduction or App Tutorial.',
+      'In the primary navigation bar, select the More tab for Ministry News, Account & Progress, appearance, and replaying the Introduction or App Tutorial.',
   },
 ] as const
 

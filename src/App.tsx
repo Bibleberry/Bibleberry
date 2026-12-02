@@ -20,7 +20,6 @@ import {
   type ChallengeOrigin,
 } from './cms/reader/challengeOrigin'
 import { defaultGuestParticipationStore } from './participation/defaultGuestStore'
-import { formatCanonicalChallengeId } from './participation/identity'
 import { selectNewDiscoveryAwardIds } from './participation/model'
 import { useReaderParticipation } from './participation/useReaderParticipation'
 import { SaveScriptureControl } from './components/scriptureCapture/SaveScriptureControl'
@@ -34,10 +33,6 @@ import {
   NOTEBOOK_ROUTE_ALIASES,
   SAVED_SCRIPTURE_ROUTE_HASH,
   SAVED_SCRIPTURE_ROUTE_ALIASES,
-  LIBRARY_ROUTE_HASH,
-  LIBRARY_ROUTE_ALIASES,
-  SHELF_ROUTE_HASH,
-  SHELF_ROUTE_ALIASES,
   NEWS_ROUTE_HASH,
   NEWS_ROUTE_ALIASES,
   isFieldNotebookRouteEnabled,
@@ -47,9 +42,7 @@ import {
   parseNewsCategoryQuery,
   buildNewsRoute,
 } from './appIntegration'
-import type { LibraryShelfSurface, OpenMonthContext } from './components/libraryShelf/libraryShelfModel'
 import type { NewsFilterCategory } from './components/news/newsModel'
-import type { HubContinueSuggestion } from './hubContinue/types'
 import { parseInternalDestination } from './native/internalDestination'
 import './App.css'
 import './legacyApp.css'
@@ -73,9 +66,8 @@ type Detail =
   | { type: 'challengePilot' }
   | { type: 'participationPilot' }
   // `entry: 'external'`: opened without an in-session origin (cold/typed/external link); Exit/Finish go to Today.
-  | { type: 'releasedChallenge'; slug: string; origin: ChallengeOrigin; entry?: 'external'; expectedDocumentId?: string; monthReturnTo?: 'shelf' | 'library' | 'news'; monthNewsCategory?: NewsFilterCategory }
-  | { type: 'month'; yearMonth: string; returnTo?: 'shelf' | 'library' | 'news'; newsCategory?: NewsFilterCategory }
-  | { type: 'library'; surface?: LibraryShelfSurface }
+  | { type: 'releasedChallenge'; slug: string; origin: ChallengeOrigin; entry?: 'external'; monthReturnTo?: 'news'; monthNewsCategory?: NewsFilterCategory }
+  | { type: 'month'; yearMonth: string; returnTo?: 'news'; newsCategory?: NewsFilterCategory }
   | { type: 'news'; initialCategory?: NewsFilterCategory }
   | { type: 'notebook' }
   | { type: 'savedScripture' }
@@ -119,12 +111,8 @@ const releasedChallengeRouteEnabled = import.meta.env.VITE_ENABLE_RELEASED_CHALL
 const monthScreenEnabled = import.meta.env.VITE_ENABLE_MONTH_SCREEN === 'true'
 const fieldNotebookEnabled = isFieldNotebookRouteEnabled()
 const savedScriptureEnabled = isSavedScriptureRouteEnabled()
-const historicalLibraryEnabled = import.meta.env.VITE_ENABLE_HISTORICAL_LIBRARY === 'true'
 const newsReaderEnabled = import.meta.env.VITE_ENABLE_NEWS_READER === 'true'
 const hubCardAnnouncementsEnabled = isHubCardAnnouncementsEnabled(fieldNotebookEnabled)
-const hubContinueEnabled =
-  import.meta.env.VITE_ENABLE_HUB_CONTINUE === 'true' &&
-  (releasedChallengeRouteEnabled || monthScreenEnabled)
 
 const ReleasedChallengeHost = releasedChallengeRouteEnabled || monthScreenEnabled
   ? lazy(() => import('./cms/reader/ReleasedChallengeHost').then(module => ({ default: module.ReleasedChallengeHost })))
@@ -153,23 +141,11 @@ const CardAnnouncementPreferenceControl = hubCardAnnouncementsEnabled
 const ProvisionalCollectionsEntryBar = (fieldNotebookEnabled || savedScriptureEnabled)
   ? lazy(() => import('./appIntegration/ProvisionalCollectionsEntryBar').then(module => ({ default: module.ProvisionalCollectionsEntryBar })))
   : null
-const AppLibraryShelfHost = historicalLibraryEnabled
-  ? lazy(() => import('./appIntegration/AppLibraryShelfHost').then(module => ({ default: module.AppLibraryShelfHost })))
-  : null
-const ProvisionalLibraryEntryBar = historicalLibraryEnabled
-  ? lazy(() => import('./appIntegration/ProvisionalLibraryEntryBar').then(module => ({ default: module.ProvisionalLibraryEntryBar })))
-  : null
 const NewsReaderHost = newsReaderEnabled
   ? lazy(() => import('./components/news/NewsReaderHost').then(module => ({ default: module.NewsReaderHost })))
   : null
 const ProvisionalNewsEntryBar = newsReaderEnabled
   ? lazy(() => import('./appIntegration/ProvisionalNewsEntryBar').then(module => ({ default: module.ProvisionalNewsEntryBar })))
-  : null
-const AppHubContinueHost = hubContinueEnabled
-  ? lazy(() => import('./appIntegration/AppHubContinueHost').then(module => ({ default: module.AppHubContinueHost })))
-  : null
-const HubContinueChallengeHost = hubContinueEnabled
-  ? lazy(() => import('./appIntegration/AppHubContinueHost').then(module => ({ default: module.HubContinueChallengeHost })))
   : null
 const initialState: PrototypeState = {
   onboarded: false,
@@ -747,10 +723,9 @@ function parseInternalReaderDestination(hash: string) {
   })
 }
 
-function readHistoryMonthReturnTo(): 'shelf' | 'library' | 'news' | undefined {
+function readHistoryMonthReturnTo(): 'news' | undefined {
   if (typeof window === 'undefined') return undefined
   const value = window.history.state?.monthReturnTo
-  if ((value === 'shelf' || value === 'library') && historicalLibraryEnabled) return value
   if (value === 'news' && newsReaderEnabled) return 'news'
   return undefined
 }
@@ -761,13 +736,6 @@ function readHistoryMonthNewsCategory(): NewsFilterCategory | undefined {
   if (typeof value !== 'string') return undefined
   const parsed = parseNewsCategoryQuery(`#/news?category=${encodeURIComponent(value)}`)
   return parsed !== 'all' ? parsed : undefined
-}
-
-function readHistoryHubContinueDocumentId(): string | undefined {
-  if (typeof window === 'undefined' || !hubContinueEnabled) return undefined
-  const value = window.history.state?.hubContinueDocumentId
-  if (typeof value !== 'string') return undefined
-  return formatCanonicalChallengeId('cms', value) ? value : undefined
 }
 
 function parseMonthHash(hash: string): { yearMonth: string } | null {
@@ -846,9 +814,6 @@ function parseInitialRoute(): {
       const originView = typeof window !== 'undefined' && isPrimaryView(window.history.state?.originView)
         ? window.history.state.originView
         : 'today'
-      const expectedDocumentId = parsedChallenge.origin.kind === 'hub'
-        ? readHistoryHubContinueDocumentId()
-        : undefined
       const monthReturnTo = readHistoryMonthReturnTo()
       const monthNewsCategory = monthReturnTo === 'news' ? readHistoryMonthNewsCategory() : undefined
       return {
@@ -857,28 +822,9 @@ function parseInitialRoute(): {
           type: 'releasedChallenge',
           slug: parsedChallenge.slug,
           origin: parsedChallenge.origin,
-          ...(expectedDocumentId ? { expectedDocumentId } : {}),
           ...(monthReturnTo ? { monthReturnTo } : {}),
           ...(monthNewsCategory ? { monthNewsCategory } : {}),
         },
-        developmentCollection: 'ordinary',
-        previewDate: '',
-      }
-    }
-  }
-  if (historicalLibraryEnabled) {
-    const parsedAppRoute = parseAppIntegrationRoute(hash, {
-      fieldNotebookEnabled: false,
-      savedScriptureEnabled: false,
-      historicalLibraryEnabled,
-    })
-    if (parsedAppRoute === 'library' || parsedAppRoute === 'shelf') {
-      const originView = typeof window !== 'undefined' && isPrimaryView(window.history.state?.originView)
-        ? window.history.state.originView
-        : 'archive'
-      return {
-        view: originView,
-        detail: { type: 'library', surface: parsedAppRoute === 'shelf' ? 'shelf' : 'library' },
         developmentCollection: 'ordinary',
         previewDate: '',
       }
@@ -970,7 +916,7 @@ function parseInitialRoute(): {
 }
 
 export type AppProps = {
-  /** Optional typed return adapter for R08A-6 / Phase 05 Month, Shelf, and Library surfaces. */
+  /** Optional typed return adapter for R08A-6 / Phase 05 Month surfaces. */
   onReleasedChallengeReturn?: (origin: ChallengeOrigin) => void
 }
 
@@ -1038,10 +984,6 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
       || (monthScreenEnabled && (window.location.hash === '#/month' || window.location.hash.startsWith('#/month/')))
       || (fieldNotebookEnabled && NOTEBOOK_ROUTE_ALIASES.some(alias => window.location.hash.startsWith(alias)))
       || (savedScriptureEnabled && SAVED_SCRIPTURE_ROUTE_ALIASES.some(alias => window.location.hash.startsWith(alias)))
-      || (historicalLibraryEnabled && (
-        LIBRARY_ROUTE_ALIASES.some(alias => window.location.hash.startsWith(alias))
-        || SHELF_ROUTE_ALIASES.some(alias => window.location.hash.startsWith(alias))
-      ))
       || (newsReaderEnabled && NEWS_ROUTE_ALIASES.some(alias => window.location.hash.startsWith(alias)))
     ) {
       window.history.pushState({ bibleberryView: destination }, '', window.location.pathname)
@@ -1059,7 +1001,6 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
         !monthScreenEnabled &&
         !fieldNotebookEnabled &&
         !savedScriptureEnabled &&
-        !historicalLibraryEnabled &&
         !newsReaderEnabled) ||
       !state.onboarded
     )
@@ -1115,37 +1056,16 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
           const originView = isPrimaryView(window.history.state?.originView)
             ? window.history.state.originView
             : undefined
-          const expectedDocumentId = parsedChallenge.origin.kind === 'hub'
-            ? readHistoryHubContinueDocumentId()
-            : undefined
           const monthReturnTo = readHistoryMonthReturnTo()
           const monthNewsCategory = monthReturnTo === 'news' ? readHistoryMonthNewsCategory() : undefined
           if (originView) setView(originView)
-          else if (hubContinueEnabled && parsedChallenge.origin.kind === 'hub') setView('today')
           setDetail({
             type: 'releasedChallenge',
             slug: parsedChallenge.slug,
             origin: parsedChallenge.origin,
-            ...(expectedDocumentId ? { expectedDocumentId } : {}),
             ...(monthReturnTo ? { monthReturnTo } : {}),
             ...(monthNewsCategory ? { monthNewsCategory } : {}),
           })
-          scrollTop()
-          return
-        }
-      }
-      if (historicalLibraryEnabled) {
-        const parsedRoute = parseAppIntegrationRoute(currentHash, {
-          fieldNotebookEnabled: false,
-          savedScriptureEnabled: false,
-          historicalLibraryEnabled,
-        })
-        if (parsedRoute === 'library' || parsedRoute === 'shelf') {
-          const originView = isPrimaryView(window.history.state?.originView)
-            ? window.history.state.originView
-            : undefined
-          if (originView) setView(originView)
-          setDetail({ type: 'library', surface: parsedRoute === 'shelf' ? 'shelf' : 'library' })
           scrollTop()
           return
         }
@@ -1215,7 +1135,6 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
         previous?.type === 'participationPilot' ||
         previous?.type === 'releasedChallenge' ||
         previous?.type === 'month' ||
-        previous?.type === 'library' ||
         previous?.type === 'news' ||
         previous?.type === 'notebook' ||
         previous?.type === 'savedScripture'
@@ -1299,15 +1218,8 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
         setView('today')
         setDetail({ type: 'releasedChallenge', slug: parsedChallenge.slug, origin: parsedChallenge.origin, entry: 'external' })
       } else if (parsedChallenge) {
-        const expectedDocumentId = parsedChallenge.origin.kind === 'hub'
-          ? readHistoryHubContinueDocumentId()
-          : undefined
         window.history.replaceState(
-          {
-            originView: destination,
-            challengeOrigin: parsedChallenge.origin,
-            ...(expectedDocumentId ? { hubContinueDocumentId: expectedDocumentId } : {}),
-          },
+          { originView: destination, challengeOrigin: parsedChallenge.origin },
           '',
           hash,
         )
@@ -1315,7 +1227,6 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
           type: 'releasedChallenge',
           slug: parsedChallenge.slug,
           origin: parsedChallenge.origin,
-          ...(expectedDocumentId ? { expectedDocumentId } : {}),
         })
       }
     } else if (fieldNotebookEnabled && NOTEBOOK_ROUTE_ALIASES.some(alias => hash.startsWith(alias))) {
@@ -1324,12 +1235,6 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
     } else if (savedScriptureEnabled && SAVED_SCRIPTURE_ROUTE_ALIASES.some(alias => hash.startsWith(alias))) {
       window.history.replaceState({ originView: destination }, '', SAVED_SCRIPTURE_ROUTE_HASH)
       setDetail({ type: 'savedScripture' })
-    } else if (historicalLibraryEnabled && LIBRARY_ROUTE_ALIASES.some(alias => hash.startsWith(alias))) {
-      window.history.replaceState({ originView: destination }, '', LIBRARY_ROUTE_HASH)
-      setDetail({ type: 'library', surface: 'library' })
-    } else if (historicalLibraryEnabled && SHELF_ROUTE_ALIASES.some(alias => hash.startsWith(alias))) {
-      window.history.replaceState({ originView: destination }, '', SHELF_ROUTE_HASH)
-      setDetail({ type: 'library', surface: 'shelf' })
     } else if (newsReaderEnabled && NEWS_ROUTE_ALIASES.some(alias => hash.startsWith(alias))) {
       const initialCategory = parseNewsCategoryQuery(hash)
       window.history.replaceState({ originView: destination }, '', buildNewsRoute(initialCategory))
@@ -1382,16 +1287,6 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
         monthIntroCleared = false
       }
     }
-    let shelfCleared = true
-    if (historicalLibraryEnabled || hubContinueEnabled) {
-      try {
-        const shelfStoreModule = await import('./shelfPersistence/defaultGuestShelfStore')
-        await shelfStoreModule.defaultGuestShelfStore.clearLocalData()
-        shelfCleared = shelfStoreModule.defaultGuestShelfStore.getSnapshot().health === 'ok'
-      } catch {
-        shelfCleared = false
-      }
-    }
     setState({ ...initialState })
     setDetail(null)
     setPreviewDate('')
@@ -1405,13 +1300,9 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
     window.history.replaceState(null, '', window.location.pathname)
     scrollTop()
     notify(
-      !monthIntroCleared && !shelfCleared
-        ? 'App and participation data cleared, but monthly introduction storage and Shelf storage could not be cleared (storage unavailable).'
-        : !monthIntroCleared
-          ? 'App and participation data cleared, but monthly introduction storage could not be cleared (storage unavailable).'
-          : !shelfCleared
-            ? 'App and participation data cleared, but Shelf storage could not be cleared (storage unavailable).'
-            : 'Local app data cleared. Welcome restored.',
+      !monthIntroCleared
+        ? 'App and participation data cleared, but monthly introduction storage could not be cleared (storage unavailable).'
+        : 'Local app data cleared. Welcome restored.',
     )
   }
 
@@ -1594,21 +1485,13 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
     }
     scrollTop()
   }
-  const openMonthScreen = (yearMonth: string, explicitOrigin?: OpenMonthContext['origin']) => {
+  const openMonthScreen = (yearMonth: string) => {
     if (!monthScreenEnabled) return
-    const returnTo: 'shelf' | 'library' | 'news' | undefined =
-      historicalLibraryEnabled && explicitOrigin
-        ? explicitOrigin
-        : historicalLibraryEnabled && detail?.type === 'library'
-          ? (detail.surface === 'shelf' ? 'shelf' : 'library')
-          : historicalLibraryEnabled &&
-            detail?.type === 'month' &&
-            (detail.returnTo === 'shelf' || detail.returnTo === 'library')
-            ? detail.returnTo
-            : newsReaderEnabled &&
-              (detail?.type === 'news' || (detail?.type === 'month' && detail.returnTo === 'news'))
-              ? 'news'
-              : undefined
+    const returnTo: 'news' | undefined =
+      newsReaderEnabled &&
+      (detail?.type === 'news' || (detail?.type === 'month' && detail.returnTo === 'news'))
+        ? 'news'
+        : undefined
     const newsCategory: NewsFilterCategory | undefined =
       returnTo === 'news'
         ? detail?.type === 'news'
@@ -1637,40 +1520,11 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
     })
     scrollTop()
   }
-  const openHubContinueChallenge = (suggestion: HubContinueSuggestion) => {
-    if (!hubContinueEnabled) return
-    const slug = suggestion.challengeSlug.trim()
-    const expectedDocumentId = suggestion.challengeDocumentId
-    if (!slug || !formatCanonicalChallengeId('cms', expectedDocumentId)) return
-    const origin: ChallengeOrigin = { kind: 'hub' }
-    const targetHash = `#/challenge/${encodeURIComponent(slug)}?origin=hub`
-    window.history.replaceState({ ...(window.history.state ?? {}), bibleberryView: view }, '', window.location.href)
-    window.history.pushState(
-      {
-        originView: 'today',
-        challengeOrigin: origin,
-        hubContinueDocumentId: expectedDocumentId,
-      },
-      '',
-      targetHash,
-    )
-    setView('today')
-    setDetail({
-      type: 'releasedChallenge',
-      slug,
-      origin,
-      expectedDocumentId,
-    })
-    scrollTop()
-  }
   const openMonthChallenge = (slug: string, yearMonth: string) => {
     if (!monthScreenEnabled) return
     const origin: ChallengeOrigin = { kind: 'month', yearMonth }
-    const monthReturnTo: 'shelf' | 'library' | 'news' | undefined =
-      detail?.type === 'month' &&
-      ((historicalLibraryEnabled &&
-        (detail.returnTo === 'shelf' || detail.returnTo === 'library')) ||
-        (newsReaderEnabled && detail.returnTo === 'news'))
+    const monthReturnTo: 'news' | undefined =
+      detail?.type === 'month' && newsReaderEnabled && detail.returnTo === 'news'
         ? detail.returnTo
         : undefined
     const monthNewsCategory: NewsFilterCategory | undefined =
@@ -1697,21 +1551,6 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
   }
   const exitMonthScreen = () => {
     if (!monthScreenEnabled) return
-    if (
-      historicalLibraryEnabled &&
-      detail?.type === 'month' &&
-      (detail.returnTo === 'shelf' || detail.returnTo === 'library')
-    ) {
-      const targetSurface: LibraryShelfSurface = detail.returnTo
-      setDetail({ type: 'library', surface: targetSurface })
-      window.history.pushState(
-        { originView: view },
-        '',
-        targetSurface === 'shelf' ? SHELF_ROUTE_HASH : LIBRARY_ROUTE_HASH,
-      )
-      scrollTop()
-      return
-    }
     if (newsReaderEnabled && detail?.type === 'month' && detail.returnTo === 'news') {
       const newsCategory = detail.newsCategory
       setDetail({
@@ -1736,11 +1575,8 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
     if (externalEntry) setView('today')
     if (monthScreenEnabled && normalizedOrigin.kind === 'month') {
       const targetYearMonth = normalizedOrigin.yearMonth
-      const returnTo: 'shelf' | 'library' | 'news' | undefined =
-        detail?.type === 'releasedChallenge' &&
-        ((historicalLibraryEnabled &&
-          (detail.monthReturnTo === 'shelf' || detail.monthReturnTo === 'library')) ||
-          (newsReaderEnabled && detail.monthReturnTo === 'news'))
+      const returnTo: 'news' | undefined =
+        detail?.type === 'releasedChallenge' && newsReaderEnabled && detail.monthReturnTo === 'news'
           ? detail.monthReturnTo
           : undefined
       const newsCategory: NewsFilterCategory | undefined =
@@ -1775,42 +1611,6 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
       )
     }
     onReleasedChallengeReturn?.(normalizedOrigin)
-    scrollTop()
-  }
-
-  const openHistoricalLibrary = () => {
-    if (!historicalLibraryEnabled) return
-    window.history.replaceState({ ...(window.history.state ?? {}), bibleberryView: view }, '', window.location.href)
-    window.history.pushState({ originView: view }, '', LIBRARY_ROUTE_HASH)
-    setDetail({ type: 'library', surface: 'library' })
-    scrollTop()
-  }
-
-  const openShelf = () => {
-    if (!historicalLibraryEnabled) return
-    window.history.replaceState({ ...(window.history.state ?? {}), bibleberryView: view }, '', window.location.href)
-    window.history.pushState({ originView: view }, '', SHELF_ROUTE_HASH)
-    setDetail({ type: 'library', surface: 'shelf' })
-    scrollTop()
-  }
-
-  const handleLibraryShelfSurfaceChange = (surface: LibraryShelfSurface) => {
-    if (!historicalLibraryEnabled) return
-    const targetHash = surface === 'shelf' ? SHELF_ROUTE_HASH : LIBRARY_ROUTE_HASH
-    window.history.pushState({ originView: view }, '', targetHash)
-    setDetail({ type: 'library', surface })
-    scrollTop()
-  }
-
-  const exitHistoricalLibrary = () => {
-    if (!historicalLibraryEnabled) return
-    setDetail(null)
-    if (
-      LIBRARY_ROUTE_ALIASES.some(alias => window.location.hash.startsWith(alias)) ||
-      SHELF_ROUTE_ALIASES.some(alias => window.location.hash.startsWith(alias))
-    ) {
-      window.history.pushState({ bibleberryView: view }, '', window.location.pathname)
-    }
     scrollTop()
   }
 
@@ -1963,26 +1763,12 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
         onSelectYearMonth={openMonthScreen}
         onExit={exitMonthScreen}
         exitLabel={
-          (detail.returnTo === 'shelf' || detail.returnTo === 'library') && historicalLibraryEnabled
-            ? formatChallengeOriginLabel({ kind: detail.returnTo })
-            : detail.returnTo === 'news' && newsReaderEnabled
+          detail.returnTo === 'news' && newsReaderEnabled
               ? 'Return to Ministry News'
               : `Return to ${primaryViewLabel(view)}`
         }
       />
     </Suspense>
-  } else if (detail?.type === 'library' && historicalLibraryEnabled && AppLibraryShelfHost) {
-    content = (
-      <Suspense fallback={<div className="standard-page library-page"><p role="status" aria-live="polite">Loading Shelf and Library…</p></div>}>
-        <AppLibraryShelfHost
-          surface={detail.surface ?? 'library'}
-          onSurfaceChange={handleLibraryShelfSurfaceChange}
-          onOpenMonth={(yearMonth, context) => openMonthScreen(yearMonth, context.origin)}
-          onExit={exitHistoricalLibrary}
-          exitLabel={`Return to ${primaryViewLabel(view)}`}
-        />
-      </Suspense>
-    )
   } else if (detail?.type === 'releasedChallenge' && (releasedChallengeRouteEnabled || monthScreenEnabled) && ReleasedChallengeHost) {
     const externalEntry = detail.entry === 'external'
     const returnLabel = externalEntry
@@ -1991,25 +1777,15 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
         ? `Return to ${primaryViewLabel(view)}`
         : formatChallengeOriginLabel(detail.origin)
     content = <Suspense fallback={<div className="standard-page"><p role="status" aria-live="polite">Loading Challenge…</p></div>}>
-      {hubContinueEnabled && detail.origin.kind === 'hub' && !externalEntry && HubContinueChallengeHost ? (
-        <HubContinueChallengeHost
-          slug={detail.slug}
-          expectedDocumentId={detail.expectedDocumentId}
-          origin={detail.origin}
-          returnLabel={returnLabel}
-          onReturn={exitReleasedChallenge}
-        />
-      ) : (
-        <ReleasedChallengeHost
-          slug={detail.slug}
-          origin={detail.origin}
-          returnLabel={returnLabel}
-          onReturn={exitReleasedChallenge}
-          // Every external entry is authorized by the release gateway (server clock), in every
-          // build configuration; never by direct published-Sanity catalog reads (R06 §5.3).
-          requireGatewayAuthorization={externalEntry}
-        />
-      )}
+      <ReleasedChallengeHost
+        slug={detail.slug}
+        origin={detail.origin}
+        returnLabel={returnLabel}
+        onReturn={exitReleasedChallenge}
+        // Every external entry is authorized by the release gateway (server clock), in every
+        // build configuration; never by direct published-Sanity catalog reads (R06 §5.3).
+        requireGatewayAuthorization={externalEntry}
+      />
     </Suspense>
   } else if (detail?.type === 'notebook' && fieldNotebookEnabled && FieldNotebookHost) {
     content = (
@@ -2081,16 +1857,7 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
       : null
     content = <>
       <AnnouncementBar onInternalRoute={openAnnouncementRoute} onAction={addActivity} nowOverride={simulatedDate ? new Date(`${simulatedDate}T12:00:00`).getTime() : undefined} />
-      {hubContinueEnabled && AppHubContinueHost && !previewDate && !simulatedDate ? (
-        <Suspense fallback={legacyResumeCard}>
-          <AppHubContinueHost
-            participationSnapshot={participationSnapshot}
-            onContinueChallenge={openHubContinueChallenge}
-            onOpenMonth={monthScreenEnabled ? openMonthScreen : undefined}
-            legacyFallback={legacyResumeCard}
-          />
-        </Suspense>
-      ) : legacyResumeCard}
+      {legacyResumeCard}
       {todayEntry
         ? todayEntry.entryType === 'teaching'
           ? <TeachingView teaching={todayEntry} onShare={() => shareTeaching(todayEntry)} onMedia={addActivity} showMedia={todayEntry.id === novemberTeaching.id} previous={previous} next={next} onNavigateTeaching={target => previewDate ? previewDevelopmentDate(target.date) : openEntry(target.id)} />
@@ -2122,14 +1889,6 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
         {monthScreenEnabled && !detail && (view === 'today' || view === 'archive') && MonthScreenEntryBar && (
           <Suspense fallback={null}>
             <MonthScreenEntryBar onOpenMonth={openMonthScreen} />
-          </Suspense>
-        )}
-        {historicalLibraryEnabled && !detail && view === 'archive' && ProvisionalLibraryEntryBar && (
-          <Suspense fallback={null}>
-            <ProvisionalLibraryEntryBar
-              onOpenLibrary={openHistoricalLibrary}
-              onOpenShelf={openShelf}
-            />
           </Suspense>
         )}
         {newsReaderEnabled && !detail && (view === 'today' || view === 'more') && ProvisionalNewsEntryBar && (

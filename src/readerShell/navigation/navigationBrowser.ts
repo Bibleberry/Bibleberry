@@ -20,7 +20,9 @@ import {
   type NavigationState,
 } from './navigationModel.ts'
 
-const version = 1
+// Version 2 (launch scope simplification): sessions from version 1 can hold retired Shelf,
+// Browse All Months and Appearance screens, so they start fresh instead.
+const version = 2
 const navigationId = z.int().positive()
 const receiptSchema = z.object({ version: z.literal(version), sessionId: z.string().min(1), navId: navigationId })
 const historyStateSchema = z.object({ r06Navigation: receiptSchema })

@@ -7,7 +7,6 @@ import type {
 } from '../accountSync/types.ts'
 import { buildNotebookCollectionProjection } from '../components/notebook/fieldNotebookModel.ts'
 import { projectSavedScripturesFromCandidates } from '../components/savedScripture/savedScriptureCollectionModel.ts'
-import { projectShelfViewModel } from '../components/shelf/shelfModel.ts'
 import {
   normalizeSavedScriptureInput,
   parseLocalCalendarDate,
@@ -23,7 +22,6 @@ import type {
   LastOpenedChallengePointer,
   PublicationYearMonth,
 } from '../participation/types.ts'
-import { validateShelfState } from '../shelf/validation.ts'
 
 /** A host supplies only reader-released data from its trusted content boundary.
  * Account records, Sanity publication alone, and the device date cannot grant release.
@@ -160,26 +158,12 @@ export function projectAccountRecovery(
       !isRecord(envelope.data)) return null
 
   const { completedChallenges, inProgressChallenges, savedChallenges, savedScriptures,
-    lastOpenedChallenge, earnedAwards, shelf } = envelope.data
+    lastOpenedChallenge, earnedAwards } = envelope.data
   if (!isRecord(completedChallenges) || !isRecord(inProgressChallenges) || !isRecord(savedChallenges) ||
       !Array.isArray(savedScriptures) || !(lastOpenedChallenge === null || isRecord(lastOpenedChallenge)) ||
       !isRecord(earnedAwards)) return null
 
-  const shelfValidation = shelf === undefined ? null
-    : validateShelfState(shelf, { referenceCurrentMonth: catalog.currentMonth })
-  if (shelfValidation && !shelfValidation.valid) return null
-
-  const accountShelf = shelfValidation?.normalizedState
-  const visibleMonths = accountShelf?.months.filter(entry => catalog.releasedMonths.has(entry.yearMonth))
-  const focus = accountShelf?.activeFocusMonth
-  const visibleFocus = focus && (focus > catalog.currentMonth || !catalog.releasedMonths.has(focus))
-    ? undefined : focus
-  const visibleShelf = accountShelf && visibleMonths ? {
-    months: visibleMonths,
-    activeFocusMonth: visibleFocus,
-    updatedOn: accountShelf.updatedOn,
-  } : null
-
+  // Retired Shelf state stays stored on the account but is no longer projected.
   const completions = projectCompletions(completedChallenges, catalog)
   const awards = projectAwards(earnedAwards, catalog)
   const positions = projectPositions(inProgressChallenges, completions, catalog)
@@ -192,9 +176,6 @@ export function projectAccountRecovery(
     ...emptyReaderParticipationData(),
     completedChallenges: completions,
     earnedAwards: awards,
-  }, {
-    referenceYearMonth: catalog.currentMonth,
-    publishedYearMonths: catalog.releasedMonths,
   })
 
   return {
@@ -210,11 +191,6 @@ export function projectAccountRecovery(
     lastOpened: projectLastOpened(lastOpenedChallenge, catalog),
     citations: projectCitations(savedScriptures, catalog),
     notebook,
-    shelf: visibleShelf ? {
-      model: projectShelfViewModel(visibleShelf, catalog.currentMonth),
-      filtered: visibleShelf.months.length !== accountShelf?.months.length,
-      updatedOn: visibleShelf.updatedOn,
-    } : null,
   }
 }
 

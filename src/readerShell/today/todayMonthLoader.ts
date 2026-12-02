@@ -7,7 +7,9 @@ import {
 import { formatCivilYearMonthFromDate } from '../../components/month/monthScreenModel.ts'
 import { parseLocalCalendarDate, parsePublicationYearMonth } from '../../participation/identity.ts'
 import type { PublicationYearMonth } from '../../participation/types.ts'
-import type { TodayRolloverContext } from './todayShelfRollover.ts'
+import type { TodayAuthorizedContext } from './primaryActionModel.ts'
+
+type AuthorizedDateContext = Pick<TodayAuthorizedContext, 'yearMonth' | 'authorizedLocalDate' | 'effectiveTimeZone'>
 
 /**
  * Opal Lantern (Issue #307): Bounded, fail-closed current-Month bootstrap and recovery
@@ -37,15 +39,13 @@ export interface LoadAuthorizedTodayMonthOptions {
   readonly timeZone?: string
   readonly bootstrapYearMonth?: string
   readonly getNow?: () => Date
-  /** A gateway-confirmed date for rollover when the current publication is absent. */
-  readonly onUnpublishedMonthDate?: (context: TodayRolloverContext) => void
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function extractAuthorizedDateContext(serverContext: unknown): TodayRolloverContext | null {
+function extractAuthorizedDateContext(serverContext: unknown): AuthorizedDateContext | null {
   if (!isPlainObject(serverContext)) return null
   const authorizedLocalDate = parseLocalCalendarDate(serverContext.authorizedLocalDate)
   const effectiveTimeZone =
@@ -186,7 +186,6 @@ export async function loadAuthorizedTodayMonth(
     }
 
     if (retryResult.status === 'notFound') {
-      options.onUnpublishedMonthDate?.(initialContext)
       return retryResult
     }
     if (retryResult.status === 'requestError' || retryResult.status === 'validationError') {
@@ -237,7 +236,6 @@ export async function loadAuthorizedTodayMonth(
 
     const { yearMonth: authoritativeYearMonth } = newsContext
     if (authoritativeYearMonth === bootstrapYearMonth) {
-      options.onUnpublishedMonthDate?.(newsContext)
       // Genuine unpublished Month: News reports the same unavailable YYYY-MM -> leave unavailable, no retry loop.
       return initialResult
     }
@@ -264,7 +262,6 @@ export async function loadAuthorizedTodayMonth(
     }
 
     if (retryResult.status === 'notFound') {
-      options.onUnpublishedMonthDate?.(newsContext)
       return retryResult
     }
     if (retryResult.status === 'requestError' || retryResult.status === 'validationError') {

@@ -282,12 +282,12 @@ export function ChallengePlayer({
           </button>
         )}
       </nav>
-      {!diagnostics && position.total > 1 && (
+      {/* Start from Beginning is a secondary action on the final screen only. */}
+      {!diagnostics && position.total > 1 && position.isLast && (
         <div className="challenge-player__secondary-controls">
           <button
             type="button"
             className="button button--text challenge-player__restart"
-            disabled={!canRestartFromBeginning}
             onClick={restartFromBeginning}
           >
             <RotateCcw size={15} aria-hidden="true" /> {copy.startFromBeginningButton}

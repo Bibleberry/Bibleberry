@@ -3,8 +3,6 @@ import { EarnedScriptureCardViewer } from '../components/cards/EarnedScriptureCa
 import { EarnedCardThumbnail } from '../components/notebook/EarnedCardThumbnail.tsx'
 import type { NotebookEarnedCardItem } from '../components/notebook/fieldNotebookModel.ts'
 import { SavedScriptureCollectionView } from '../components/savedScripture/SavedScriptureCollectionView.tsx'
-import { ShelfView } from '../components/shelf/ShelfView.tsx'
-import '../components/shelf/shelf.css'
 import type { AccountRecoveryProjection } from './projection.ts'
 import type { AccountRecoveryReader, RecoveryState } from './reader.ts'
 import './accountRecovery.css'
@@ -18,13 +16,10 @@ const statusMessages: Record<Exclude<RecoveryState['status'], 'ready'>, string> 
   cancelled: 'The account read was cancelled.',
 }
 
-// The shared Shelf contract requires handlers even when every control is disabled.
-function ignoreShelfAction() {}
-
 function RecoveredRecords({ projection }: { readonly projection: AccountRecoveryProjection }) {
   const cardTrigger = useRef<HTMLButtonElement | null>(null)
   const [activeCard, setActiveCard] = useState<NotebookEarnedCardItem | null>(null)
-  const { completed, positions, citations, notebook, shelf } = projection
+  const { completed, positions, citations, notebook } = projection
 
   return (
     <>
@@ -76,26 +71,6 @@ function RecoveredRecords({ projection }: { readonly projection: AccountRecovery
         )}
       </section>
 
-      {shelf ? (
-        shelf.filtered && shelf.model.slotCount === 0 ? (
-          <section aria-label="Shelf"><p>The account Shelf is unavailable in this view.</p></section>
-        ) : (
-          <fieldset disabled className="account-recovery__shelf">
-            <legend>Read-only Shelf</legend>
-            {shelf.filtered && <p>Showing available Shelf records.</p>}
-            <ShelfView
-              viewModel={shelf.model}
-              onOpenMonth={ignoreShelfAction}
-              onSetProtection={ignoreShelfAction}
-              onPutAway={ignoreShelfAction}
-              onSetFocus={ignoreShelfAction}
-              onClearFocus={ignoreShelfAction}
-            />
-          </fieldset>
-        )
-      ) : (
-        <section aria-label="Shelf"><p>No account Shelf state was recorded.</p></section>
-      )}
     </>
   )
 }
@@ -107,7 +82,7 @@ export function AccountRecoveryView({ reader }: { readonly reader: AccountRecove
   return (
     <div className="account-recovery standard-page">
       <h1>Account recovery</h1>
-      <p>Read only. Editing, opening Challenges and Shelf months, and sharing Cards are unavailable.</p>
+      <p>Read only. Editing, opening Challenges, and sharing Cards are unavailable.</p>
       {state.status === 'ready'
         ? <RecoveredRecords key={state.presentationKey} projection={state.projection} />
         : <p role="status">{statusMessages[state.status]}</p>}

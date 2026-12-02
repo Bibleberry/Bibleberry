@@ -1,9 +1,7 @@
 import type { KeyValueStorageDriver } from '../participation/persistence.ts'
 import {
   applyReaderProfilePatch,
-  chooseColorsAppearance,
   createDefaultReaderProfile,
-  followSeasonsAppearance,
   mapLegacyPrototypeState,
   parseReaderProfileEnvelope,
   serializeReaderProfileEnvelope,
@@ -52,12 +50,6 @@ export interface ReaderProfileStore {
   update(updater: ProfileUpdater): Promise<ReaderProfileUpdateResult>
   setIntroStatus(status: OnboardingStepStatus): Promise<ReaderProfileUpdateResult>
   setTutorialStatus(status: OnboardingStepStatus): Promise<ReaderProfileUpdateResult>
-  /** Permanent. There is intentionally no way to un-dismiss. */
-  dismissGuestInvite(): Promise<ReaderProfileUpdateResult>
-  /** Return to `Follow Bibleberry Seasons`, retaining the prior manual palette id. */
-  followSeasons(): Promise<ReaderProfileUpdateResult>
-  /** `Choose My Colors` with an opaque palette id; kept year-round until switched back. */
-  chooseColors(paletteId: string): Promise<ReaderProfileUpdateResult>
   setContrastMode(mode: ContrastMode): Promise<ReaderProfileUpdateResult>
   setTextScale(scale: TextScale): Promise<ReaderProfileUpdateResult>
   setReminder(reminder: ReminderPreference): Promise<ReaderProfileUpdateResult>
@@ -391,9 +383,6 @@ export function createReaderProfileStore(options: ReaderProfileStoreOptions): Re
     update,
     setIntroStatus: status => update({ introStatus: status }),
     setTutorialStatus: status => update({ tutorialStatus: status }),
-    dismissGuestInvite: () => update({ guestInviteDismissed: true }),
-    followSeasons: () => update(current => ({ appearance: followSeasonsAppearance(current.appearance) })),
-    chooseColors: paletteId => update({ appearance: chooseColorsAppearance(paletteId) }),
     setContrastMode: mode => update({ contrastMode: mode }),
     setTextScale: scale => update({ textScale: scale }),
     setReminder: reminder => update({ reminder }),

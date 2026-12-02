@@ -469,7 +469,10 @@ export function createGatewayLibraryMonthIndexProvider(
       }
     }
 
-    const allowCrossOrigin = options?.allowCrossOrigin ?? config?.allowCrossOrigin ?? false
+    // The build-configured gateway origin is trusted like the Month and Challenge providers.
+    // A per-call base URL must be same-origin unless explicitly allowed.
+    const allowCrossOrigin = options?.allowCrossOrigin ?? config?.allowCrossOrigin
+      ?? (options?.baseUrl === undefined && config?.baseUrl === undefined)
     const rawBase = options?.baseUrl ?? configuredBaseUrl
     const baseCheck = validateBaseUrl(rawBase, allowCrossOrigin)
     if (!baseCheck.ok) {
