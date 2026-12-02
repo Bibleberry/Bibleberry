@@ -5,9 +5,19 @@ import { crc32 } from 'node:zlib'
 import { isPlainObject } from '../../src/gateway/projection.ts'
 import { contractVersion, isReservedDate, isReservedIdentity, manifestSchema, schemaErrors, stagingTarget, stripDraftPrefix } from './contract.ts'
 import type { Manifest, ReportIssue } from './contract.ts'
+import { derivePublicationIntent, legacyDeliveryAdapter } from './deliveryAdapter.ts'
+import type { DeliveryContractAdapter, DeliveryEvaluationClock } from './deliveryAdapter.ts'
 import { inspectDocument } from './documents.ts'
 import type { InspectedDocument } from './documents.ts'
 import { decodeUtf8, InputError, parseDocuments, parseJson, readPackageFile, sha256 } from './packageFiles.ts'
+
+export const PENDING_LIVE_INTERFACE =
+  'SanityRawStagingTransport (separately authorized live adapter pending #504/#514/#515)'
+
+export interface PlanImportOptions {
+  readonly deliveryAdapter?: DeliveryContractAdapter
+  readonly evaluationClock?: DeliveryEvaluationClock
+}
 
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
 const pngIntegerMax = 0x7fffffff
@@ -61,25 +71,32 @@ function referenceValue(value: unknown): unknown {
   return isPlainObject(value) ? value._ref : undefined
 }
 
-function sortedJson(value: unknown): string {
+export function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, entry: unknown) =>
     isPlainObject(entry) ? Object.fromEntries(Object.entries(entry).sort(([left], [right]) =>
       left < right ? -1 : left === right ? 0 : 1)) : entry)
 }
 
+export function canonicalDocumentSha256(document: Record<string, unknown>): string {
+  return sha256(Buffer.from(canonicalJson(document)))
+}
+
 export async function planImport(directory: string, env: {
   SANITY_PROJECT_ID?: string
   SANITY_DATASET?: string
-} = {}) {
+} = {}, options: PlanImportOptions = {}) {
+  const adapter = options.deliveryAdapter ?? legacyDeliveryAdapter
   const issues: ReportIssue[] = []
   const report = (path: string, message: string) => issues.push({ path, message })
   const base = {
     contractVersion,
     mode: 'offline-dry-run',
     target: stagingTarget,
+    deliveryContract: adapter.contractId,
     importReady: false,
     servicePreflight: 'not-run',
     delivery: 'not-run',
+    pendingLiveInterface: PENDING_LIVE_INTERFACE,
   } as const
   const invalid = () => ({ ...base, packageValidation: 'failed' as const, issues })
   if (!validateStagingTarget(env).valid) {
@@ -260,10 +277,20 @@ export async function planImport(directory: string, env: {
   })
 
   if (issues.length) return invalid()
+  const inspectedByBaseId = new Map<string, InspectedDocument>(
+    [...documents.entries()].map(([baseId, entry]) => [baseId, entry.document]),
+  )
+  const deliveryAssessment = adapter.evaluateTranche(inspectedByBaseId, stagingTarget, options.evaluationClock)
   return {
     ...base,
     packageValidation: 'passed' as const,
-    pendingValidation: ['technical-publication-eligibility (#512)', 'pinned-WEBP (#514)', 'month-and-delivery-contract (#515)'],
+    pendingValidation: [
+      'pinned-WEBP (#514)',
+      'v2-month-and-delivery-contract (#515)',
+      'asset-legal-rights-and-pixel-decoding',
+      'live-staging-authorization-and-service-adapter',
+    ],
+    deliveryAssessment,
     issues,
     plan: {
       packageId: manifest.packageId,
@@ -275,19 +302,21 @@ export async function planImport(directory: string, env: {
         const { document } = documents.get(baseId)!
         const { entry } = inventory.get(document.id)!
         return {
-          action: 'propose-create',
+          action: 'propose-create' as const,
           id: document.id,
           type: document.type,
           slug: document.slug,
+          publicationIntent: derivePublicationIntent(document),
           conflictIds: [baseId, `drafts.${baseId}`],
           intendedMonth: entry.intendedMonth,
           slotDates: [...entry.slotDates].sort(),
           references: [...entry.references].sort(),
+          strongReferences: [...new Set(document.references.filter(ref => !ref.asset && !ref.weak).map(ref => ref.id))].sort(),
           assets: [...new Set(document.references.filter(ref => ref.asset).map(ref => ref.id))].sort(),
-          documentSha256: sha256(Buffer.from(sortedJson(document.raw))),
+          documentSha256: canonicalDocumentSha256(document.raw),
         }
       }),
-      assets: [...assets.keys()].sort().map(id => ({ id, sha256: assets.get(id)!.sha256, action: 'inventory-only' })),
+      assets: [...assets.keys()].sort().map(id => ({ id, sha256: assets.get(id)!.sha256, action: 'inventory-only' as const })),
       cleanup: {
         owner: manifest.cleanup.owner,
         documentIds: [...manifest.cleanup.documentIds].sort(),
@@ -297,3 +326,6 @@ export async function planImport(directory: string, env: {
     },
   }
 }
+
+export type PlanImportResult = Awaited<ReturnType<typeof planImport>>
+export type PassedPlanImportResult = Extract<PlanImportResult, { packageValidation: 'passed' }>

@@ -27,14 +27,15 @@ async function makePackage(t: TestContext, format = 'json', assetBytes = png) {
       _id: news, _type: 'newsArticle', title: 'Synthetic QA preview', slug: slug('qa-quartz-preview'),
       summary: 'Generated test material.', category: 'monthlyPreview', publishOnDate: '2026-11-28',
       body: [{
-        _key: 'paragraph', _type: 'block', style: 'normal',
-        children: [{ _key: 'span', _type: 'span', text: 'Synthetic check.' }],
+        _key: 'paragraph', _type: 'block', style: 'normal', markDefs: [],
+        children: [{ _key: 'span', _type: 'span', text: 'Synthetic check.', marks: [] }],
       }],
       coverImage: { _type: 'image', asset: reference(assetId), alt: 'Single pixel' },
       relatedMonth: reference(publication),
     },
     {
       _id: challenge, _type: 'challenge', title: 'Synthetic QA Challenge', slug: slug(challenge),
+      challengeType: 'teaching',
       primaryScripture: {
         _type: 'scriptureReference', reference: 'Psalm 19:1', translation: 'Not configured',
         textStatus: 'referenceOnly', practiceStatus: 'notConfigured',
@@ -46,6 +47,7 @@ async function makePackage(t: TestContext, format = 'json', assetBytes = png) {
     },
     {
       _id: publication, _type: 'monthlyPublication', yearMonth: '2026-12', title: 'Synthetic QA Month',
+      publicationStatus: 'scheduled',
       previewNews: reference(news),
       slots: [{
         _key: 'day-one', _type: 'monthlyCalendarSlot', date: '2026-12-01', dayOfMonth: 1,
@@ -94,7 +96,16 @@ test('plans one closed, source-independent tranche reproducibly as JSON and NDJS
     assert.equal(first.importReady, false)
     assert.equal(first.servicePreflight, 'not-run')
     assert.equal(first.delivery, 'not-run')
-    assert.equal(first.pendingValidation.length, 3)
+    assert.equal(first.deliveryContract, 'legacy-v1')
+    assert.ok(first.pendingLiveInterface.includes('SanityRawStagingTransport'))
+    assert.deepEqual(first.pendingValidation, [
+      'pinned-WEBP (#514)',
+      'v2-month-and-delivery-contract (#515)',
+      'asset-legal-rights-and-pixel-decoding',
+      'live-staging-authorization-and-service-adapter',
+    ])
+    assert.equal(first.deliveryAssessment.evaluationDate, null)
+    assert.ok(first.deliveryAssessment.documents.every(entry => entry.preparedValid && entry.currentlyReleased === 'not-evaluated'))
     assert.deepEqual(first.plan.documents.map(entry => entry.id), [publication, news, challenge])
     assert.deepEqual(first.plan.documents[1].assets, [pngAssetId(png)])
     assert.deepEqual(first.plan.documents[2].conflictIds, [challenge, `drafts.${challenge}`])
