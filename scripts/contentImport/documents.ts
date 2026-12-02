@@ -1,5 +1,15 @@
 import { z } from 'zod'
-import { isPlainObject, sanitizeBlock } from '../../src/gateway/projection.ts'
+import { computeAdvancePreviewStartDate, parseYearMonth } from '../../src/gateway/localRelease.ts'
+import { hasChallengeReleasePolicy, monthlyReleaseContract } from '../../src/gateway/monthlyRelease.ts'
+import {
+  hasValidChallengeScreens,
+  hasValidCompanionLinks,
+  hasValidIntroductionScreen,
+  hasValidPortableText,
+  isPlainObject,
+  sanitizeBlock,
+  sanitizeScripture,
+} from '../../src/gateway/projection.ts'
 import { assetId, date, documentType, id, month, schemaErrors, slug, stripDraftPrefix, text, token, untrustedField } from './contract.ts'
 import type { ReportError } from './contract.ts'
 
@@ -31,29 +41,32 @@ const span = z.strictObject({
   _key: token,
   _type: z.literal('span'),
   text: z.string(),
-  marks: z.array(token).optional(),
+  marks: z.array(token),
 })
 const paragraph = z.strictObject({
   _key: token,
   _type: z.literal('block'),
   children: z.array(span).min(1),
-  style: z.enum(['normal', 'h2', 'h3', 'blockquote']).optional(),
+  style: z.enum(['normal', 'h2', 'h3', 'blockquote']),
   listItem: z.enum(['bullet', 'number']).optional(),
   level: positiveInteger.optional(),
-  markDefs: z.array(annotation).optional(),
+  markDefs: z.array(annotation),
 })
 const body = z.array(paragraph).min(1).superRefine((items, context) => {
   if (!items.some(item => item.children.some(child => child.text.trim()))) {
     context.addIssue({ code: 'custom', message: 'expected article text' })
   }
   items.forEach((item, blockIndex) => {
-    const allowed = new Set(['strong', 'em', ...(item.markDefs ?? []).map(mark => mark._key)])
+    const allowed = new Set(['strong', 'em', ...item.markDefs.map(mark => mark._key)])
     item.children.forEach((child, childIndex) => {
-      if (child.marks?.some(mark => !allowed.has(mark))) {
+      if (child.marks.some(mark => !allowed.has(mark))) {
         context.addIssue({ code: 'custom', message: 'unresolved mark', path: [blockIndex, 'children', childIndex, 'marks'] })
       }
     })
   })
+  if (!hasValidPortableText(items)) {
+    context.addIssue({ code: 'custom', message: 'portable text did not pass accepted gateway validation' })
+  }
 })
 
 const referenceOnly = z.strictObject({
@@ -103,7 +116,8 @@ const schemas = {
   }),
   challenge: z.strictObject({
     ...common, ...withdrawable, slug: slugField,
-    challengeType: text.optional(), series: typedReference.optional(), sequence: positiveInteger.optional(),
+    challengeType: z.enum(['teaching', 'discipline', 'reflection', 'memorization']),
+    series: typedReference.optional(), sequence: positiveInteger.optional(),
     releaseAt: z.iso.datetime({ offset: true }).optional(),
     keywords: z.array(z.string()).optional(), supersedesChallengeIds: z.array(id).optional(),
     primaryScripture: referenceOnly, screens: z.array(screen).min(1),
@@ -114,6 +128,13 @@ const schemas = {
     year: positiveInteger.optional(), month: z.number().int().min(1).max(12).optional(),
     subtitle: text.optional(), coverImage, defaultSeries: typedReference.optional(),
     previewNews: typedReference.optional(),
+    publicationStatus: z.enum(['held', 'scheduled']).optional(),
+    rosterFinalization: z.strictObject({
+      _type: z.literal('object').optional(),
+      isFinalized: z.boolean(),
+      rosterVersion: positiveInteger,
+      finalizedChallengeIds: z.array(id),
+    }).optional(),
     introduction: z.strictObject({
       _type: z.literal('monthlyIntroduction').optional(),
       previewScreens: z.array(introScreen).optional(),
@@ -146,6 +167,7 @@ const schemas = {
     }),
     cardCategory: z.enum(['monthlyThematic', 'monthlyFull', 'foundation', 'tutorial', 'specialExperience']), plannedYearMonth: month.optional(),
     plannedCollection: text.optional(), sortOrder: positiveInteger.optional(), shareEligible: z.literal(false).optional(),
+    publicationStatus: z.enum(['held', 'released']).optional(),
   }),
   newsArticle: z.strictObject({
     ...common, ...withdrawable, slug: slugField,
@@ -250,20 +272,61 @@ export function inspectDocument(
   const parsedSlug = slugField.safeParse(raw.slug)
   if (parsedSlug.success) document.slug = parsedSlug.data.current
   const baseId = stripDraftPrefix(_id)
-  if (_type === 'monthlyPublication' && baseId !== `month-${raw.yearMonth}`) {
-    report(`${path}._id`, 'expected month-YYYY-MM matching yearMonth')
+  if (_type === 'monthlyPublication') {
+    if (baseId !== `month-${raw.yearMonth}`) {
+      report(`${path}._id`, 'expected month-YYYY-MM matching yearMonth')
+    }
+    if (monthlyReleaseContract(raw) !== 'legacy') {
+      report(path, 'version 1 offline package supports legacy monthly release contract only; version 2 fields are not active')
+    }
+    if (isPlainObject(raw.rosterFinalization) && Array.isArray(raw.rosterFinalization.finalizedChallengeIds)) {
+      raw.rosterFinalization.finalizedChallengeIds.forEach((entry, index) => {
+        if (typeof entry !== 'string') return
+        const entryPath = `${path}.rosterFinalization.finalizedChallengeIds[${index}]`
+        if (entry.startsWith('drafts.')) report(entryPath, 'finalized challenge IDs must use base IDs')
+        if (reserved(entry)) report(entryPath, 'identity is reserved for an existing staging rehearsal')
+      })
+    }
   }
-  if (_type === 'scriptureCard' && document.slug && baseId !== `card-${document.slug}`) {
-    report(`${path}._id`, 'expected card ID derived from its stable slug')
+  if (_type === 'challenge') {
+    if (hasChallengeReleasePolicy(raw)) {
+      report(`${path}.releasePolicy`, 'version 2 releasePolicy is not active in the version 1 offline contract')
+    }
+    if (parsed.success && !sanitizeScripture(raw.primaryScripture)) {
+      report(`${path}.primaryScripture`, 'primaryScripture did not pass accepted gateway validation')
+    }
+    if (parsed.success && !hasValidCompanionLinks(raw.companionLinks)) {
+      report(`${path}.companionLinks`, 'companionLinks did not pass accepted gateway validation')
+    }
+  }
+  if (_type === 'scriptureCard') {
+    if (document.slug && baseId !== `card-${document.slug}`) {
+      report(`${path}._id`, 'expected card ID derived from its stable slug')
+    }
+    if (typeof raw.illustrationAlt === 'string' && typeof raw.accessibleTranscription === 'string'
+      && raw.illustrationAlt.trim().toLowerCase() === raw.accessibleTranscription.trim().toLowerCase()) {
+      report(`${path}.accessibleTranscription`, 'accessibleTranscription must be distinct from illustrationAlt')
+    }
   }
   if (_type === 'newsArticle') {
     if (raw.category === 'monthlyPreview') {
       const relatedMonth = ref(raw.relatedMonth)
       if (typeof relatedMonth !== 'string' || baseId !== `news-preview-${relatedMonth.slice(6)}` || !relatedMonth.startsWith('month-')) {
         report(`${path}.relatedMonth`, 'monthly preview requires the matching month reference and news-preview-YYYY-MM ID')
+      } else {
+        const parsedYM = parseYearMonth(relatedMonth.slice(6))
+        if (parsedYM && typeof raw.publishOnDate === 'string') {
+          const minPreviewDate = computeAdvancePreviewStartDate(parsedYM.year, parsedYM.month)
+          if (raw.publishOnDate < minPreviewDate) {
+            report(`${path}.publishOnDate`, 'monthly preview publishOnDate precedes the advance preview start date')
+          }
+        }
       }
     } else if (baseId.startsWith('news-preview-')) {
       report(`${path}.category`, 'reserved preview identity requires monthlyPreview category')
+    }
+    if (parsed.success && !hasValidPortableText(raw.body)) {
+      report(`${path}.body`, 'news body did not pass accepted gateway validation')
     }
   }
   if (_type === 'challenge' || _type === 'monthlyPublication') {
@@ -288,15 +351,24 @@ export function inspectDocument(
       raw.screens.forEach((item, index) => {
         if (isPlainObject(item)) checkBlocks(item.blocks, `${path}.screens[${index}].blocks`)
       })
+      if (parsed.success && !hasValidChallengeScreens(raw.screens)) {
+        report(`${path}.screens`, 'screens did not pass accepted gateway validation')
+      }
     }
     if (isPlainObject(raw.introduction)) {
       if (Array.isArray(raw.introduction.previewScreens)) {
         raw.introduction.previewScreens.forEach((item, index) => {
           if (isPlainObject(item)) checkBlocks(item.blocks, `${path}.introduction.previewScreens[${index}].blocks`, true)
+          if (parsed.success && !hasValidIntroductionScreen(item)) {
+            report(`${path}.introduction.previewScreens[${index}]`, 'preview screen did not pass accepted gateway validation')
+          }
         })
       }
       if (isPlainObject(raw.introduction.welcomeScreen)) {
         checkBlocks(raw.introduction.welcomeScreen.blocks, `${path}.introduction.welcomeScreen.blocks`, true)
+        if (parsed.success && !hasValidIntroductionScreen(raw.introduction.welcomeScreen)) {
+          report(`${path}.introduction.welcomeScreen`, 'welcome screen did not pass accepted gateway validation')
+        }
       }
     }
   }
