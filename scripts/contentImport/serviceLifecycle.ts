@@ -12,6 +12,11 @@ import type { PassedPlanImportResult } from './plan.ts'
  */
 export const REQUIRED_RESERVED_POSITIVE_CONTROLS = [SYNTHETIC_SERIES_ID, 'month-2027-01'] as const
 
+const FIXED_RESERVED_CONTROL_TYPES: Readonly<Record<string, string>> = {
+  [SYNTHETIC_SERIES_ID]: 'challengeSeries',
+  'month-2027-01': 'monthlyPublication',
+}
+
 const DOCUMENTED_SERVER_FIELDS = new Set(['_rev', '_createdAt', '_updatedAt'])
 
 export interface RawDocumentRecord {
@@ -466,7 +471,10 @@ function inspectRawReadbackBatch(
   const byId = new Map<string, RawDocumentRecord>()
   const reasons: string[] = []
   for (const record of readback) {
-    if (!isPlainObject(record) || !isNonEmptyString(record._id) || !isNonEmptyString(record._type)) {
+    if (!isPlainObject(record)
+      || !isNonEmptyString(record._id)
+      || !isNonEmptyString(record._type)
+      || !isNonEmptyString(record._rev)) {
       reasons.push('malformed-readback-record')
       continue
     }
@@ -978,19 +986,49 @@ export async function planAndVerifyOfflineCleanup(
       preservedReservedIds: [],
     }
   }
-  const preMissingReserved = requiredReservedIds.filter(id => !prePreservation.byId.has(id))
-  const preMissingAssets = requestedRetainedAssetIds.filter(id => !prePreservation.byId.has(id))
-  if (preMissingReserved.length > 0 || preMissingAssets.length > 0) {
+  const prePreservationReasons: string[] = []
+  const prePreservationSnapshots = new Map<string, { readonly type: string; readonly rev: string; readonly digest: string }>()
+  for (const id of requiredReservedIds) {
+    const record = prePreservation.byId.get(id)
+    if (!record) {
+      prePreservationReasons.push(`pre-cleanup-reserved-control-missing:${id}`)
+      continue
+    }
+    const expectedType = FIXED_RESERVED_CONTROL_TYPES[id]
+    if (expectedType && record._type !== expectedType) {
+      prePreservationReasons.push(`pre-cleanup-reserved-control-type-mismatch:${id}`)
+      continue
+    }
+    prePreservationSnapshots.set(id, {
+      type: record._type,
+      rev: record._rev,
+      digest: canonicalDocumentSha256(stripDocumentedServerMetadata(record)),
+    })
+  }
+  for (const id of requestedRetainedAssetIds) {
+    const record = prePreservation.byId.get(id)
+    if (!record) {
+      prePreservationReasons.push(`pre-cleanup-shared-asset-missing:${id}`)
+      continue
+    }
+    if (record._type !== 'sanity.imageAsset') {
+      prePreservationReasons.push(`pre-cleanup-shared-asset-type-mismatch:${id}`)
+      continue
+    }
+    prePreservationSnapshots.set(id, {
+      type: record._type,
+      rev: record._rev,
+      digest: canonicalDocumentSha256(stripDocumentedServerMetadata(record)),
+    })
+  }
+  if (prePreservationReasons.length > 0) {
     return {
       ...base,
       status: 'held',
-      holdReasons: [
-        ...preMissingReserved.map(id => `pre-cleanup-reserved-control-missing:${id}`),
-        ...preMissingAssets.map(id => `pre-cleanup-shared-asset-missing:${id}`),
-      ],
+      holdReasons: prePreservationReasons,
       deletedDocumentIds: [],
-      verifiedRetainedAssetIds: requestedRetainedAssetIds.filter(id => prePreservation.byId.has(id)),
-      preservedReservedIds: requiredReservedIds.filter(id => prePreservation.byId.has(id)),
+      verifiedRetainedAssetIds: requestedRetainedAssetIds.filter(id => prePreservationSnapshots.has(id)),
+      preservedReservedIds: requiredReservedIds.filter(id => prePreservationSnapshots.has(id)),
     }
   }
 
@@ -1069,11 +1107,11 @@ export async function planAndVerifyOfflineCleanup(
     }
   }
 
-  if (!cleanupResponse.revisionGuardSupported || cleanupResponse.outcome !== 'deleted') {
+  if (cleanupResponse.revisionGuardSupported !== true || cleanupResponse.outcome !== 'deleted') {
     return {
       ...base,
       status: 'held',
-      holdReasons: [cleanupResponse.outcome === 'unsupported-revision-guard'
+      holdReasons: [cleanupResponse.revisionGuardSupported !== true || cleanupResponse.outcome === 'unsupported-revision-guard'
         ? 'revision-guard-unsupported'
         : 'cleanup-revision-conflict'],
       deletedDocumentIds: [],
@@ -1123,16 +1161,52 @@ export async function planAndVerifyOfflineCleanup(
   }
 
   const remainingOwned = conflictIds.filter(id => postBatch.byId.has(id))
-  const missingReserved = requiredReservedIds.filter(id => !postBatch.byId.has(id))
-  const missingAssets = requestedRetainedAssetIds.filter(id => !postBatch.byId.has(id))
-  const verifiedRetainedAssetIds = requestedRetainedAssetIds.filter(id => postBatch.byId.has(id))
-  const verifiedReservedIds = requiredReservedIds.filter(id => postBatch.byId.has(id))
+  const postPreservationReasons: string[] = []
+  const verifiedReservedIds: string[] = []
+  const verifiedRetainedAssetIds: string[] = []
+
+  for (const id of requiredReservedIds) {
+    const record = postBatch.byId.get(id)
+    const before = prePreservationSnapshots.get(id)!
+    if (!record) {
+      postPreservationReasons.push(`reserved-fixture-missing:${id}`)
+      continue
+    }
+    if (record._type !== before.type) {
+      postPreservationReasons.push(`reserved-fixture-type-mismatch:${id}`)
+      continue
+    }
+    if (record._rev !== before.rev
+      || canonicalDocumentSha256(stripDocumentedServerMetadata(record)) !== before.digest) {
+      postPreservationReasons.push(`reserved-fixture-changed:${id}`)
+      continue
+    }
+    verifiedReservedIds.push(id)
+  }
+
+  for (const id of requestedRetainedAssetIds) {
+    const record = postBatch.byId.get(id)
+    const before = prePreservationSnapshots.get(id)!
+    if (!record) {
+      postPreservationReasons.push(`retained-asset-missing:${id}`)
+      continue
+    }
+    if (record._type !== 'sanity.imageAsset' || record._type !== before.type) {
+      postPreservationReasons.push(`retained-asset-type-mismatch:${id}`)
+      continue
+    }
+    if (record._rev !== before.rev
+      || canonicalDocumentSha256(stripDocumentedServerMetadata(record)) !== before.digest) {
+      postPreservationReasons.push(`retained-asset-changed:${id}`)
+      continue
+    }
+    verifiedRetainedAssetIds.push(id)
+  }
 
   const postReasons = [
     ...receiptReasons,
     ...remainingOwned.map(id => `owned-document-not-removed:${id}`),
-    ...missingReserved.map(id => `reserved-fixture-missing:${id}`),
-    ...missingAssets.map(id => `retained-asset-missing:${id}`),
+    ...postPreservationReasons,
   ]
 
   if (postReasons.length > 0) {

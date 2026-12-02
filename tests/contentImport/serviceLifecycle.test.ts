@@ -651,3 +651,166 @@ test('cleanup holds without deleting on missing pre-cleanup controls/assets, rej
   })
   assert.equal(clCycleAtomic.status, 'verified')
 })
+
+test('retains ambiguous exact-without-receipt, partial-write, cleanup revision-mismatch, and unsupported-revision-guard regressions', async t => {
+  const { planResult, rawDocuments } = await makePassedPlan(t)
+  const planDigest = computePlanDigest(planResult)
+  const createAuth: CreateAuthorization = {
+    action: 'strict-create',
+    owner: 'test-operator',
+    planDigest,
+    target: { projectId: '80016lrq', dataset: 'staging' },
+    documentIds: planResult.plan.cleanup.documentIds,
+  }
+
+  // 1. Ambiguous exact docs present WITHOUT receipt => held (unprovable ownership)
+  const noReceiptDouble = makeInMemoryTransport({ createMode: 'ambiguous-no-receipt' })
+  const pfNoReceipt = await runOfflineServicePreflight(planResult, noReceiptDouble.transport)
+  const crNoReceipt = await runOfflineStrictCreateAndReadback(planResult, pfNoReceipt, rawDocuments, noReceiptDouble.transport, createAuth)
+  assert.equal(crNoReceipt.status, 'held')
+  assert.equal(crNoReceipt.outcome, 'ambiguous-hold-for-investigation')
+  assert.ok(crNoReceipt.holdReasons.includes('unprovable-ownership-without-receipt'))
+
+  // 2. Ambiguous partial write => held for investigation
+  const partialDouble = makeInMemoryTransport({ createMode: 'ambiguous-partial' })
+  const pfPartial = await runOfflineServicePreflight(planResult, partialDouble.transport)
+  const crPartial = await runOfflineStrictCreateAndReadback(planResult, pfPartial, rawDocuments, partialDouble.transport, createAuth)
+  assert.equal(crPartial.status, 'held')
+  assert.equal(crPartial.outcome, 'ambiguous-hold-for-investigation')
+
+  // 3. Cleanup revision mismatch (external edit after receipt) => held without invoking delete
+  const revMismatchDouble = makeInMemoryTransport()
+  const pfRev = await runOfflineServicePreflight(planResult, revMismatchDouble.transport)
+  const crRev = await runOfflineStrictCreateAndReadback(planResult, pfRev, rawDocuments, revMismatchDouble.transport, createAuth)
+  assert.ok(crRev.ownedReceipt)
+  const existing = revMismatchDouble.store.get('qa-lifecycle-challenge')!
+  revMismatchDouble.store.set('qa-lifecycle-challenge', { ...existing, _rev: 'rev-external-edit' })
+  const clRev = await planAndVerifyOfflineCleanup(planResult, crRev.ownedReceipt, revMismatchDouble.transport, {
+    action: 'cleanup',
+    owner: 'test-operator',
+    planDigest,
+    transactionId: crRev.ownedReceipt.transactionId,
+    target: { projectId: '80016lrq', dataset: 'staging' },
+    documentIds: planResult.plan.cleanup.documentIds,
+    retainAssets: true,
+  })
+  assert.equal(clRev.status, 'held')
+  assert.ok(clRev.holdReasons.includes('revision-mismatch:qa-lifecycle-challenge'))
+  assert.equal(revMismatchDouble.counters.deleteCalls, 0)
+
+  // 4. Cleanup unsupported revision guard (boolean false) => held
+  const noGuardDouble = makeInMemoryTransport({ revisionGuardSupported: false })
+  const pfGuard = await runOfflineServicePreflight(planResult, noGuardDouble.transport)
+  const crGuard = await runOfflineStrictCreateAndReadback(planResult, pfGuard, rawDocuments, noGuardDouble.transport, createAuth)
+  assert.ok(crGuard.ownedReceipt)
+  const clNoGuard = await planAndVerifyOfflineCleanup(planResult, crGuard.ownedReceipt, noGuardDouble.transport, {
+    action: 'cleanup',
+    owner: 'test-operator',
+    planDigest,
+    transactionId: crGuard.ownedReceipt.transactionId,
+    target: { projectId: '80016lrq', dataset: 'staging' },
+    documentIds: planResult.plan.cleanup.documentIds,
+    retainAssets: true,
+  })
+  assert.equal(clNoGuard.status, 'held')
+  assert.ok(clNoGuard.holdReasons.includes('revision-guard-unsupported'))
+})
+
+test('rejects malformed expected-ID pre/post preservation records, wrong asset/fixture types, altered preservation records, and truthy non-boolean revisionGuardSupported', async t => {
+  const { planResult, rawDocuments } = await makePassedPlan(t)
+  const planDigest = computePlanDigest(planResult)
+  const createAuth: CreateAuthorization = {
+    action: 'strict-create',
+    owner: 'test-operator',
+    planDigest,
+    target: { projectId: '80016lrq', dataset: 'staging' },
+    documentIds: planResult.plan.cleanup.documentIds,
+  }
+  const makeCleanupAuth = (transactionId: string): CleanupAuthorization => ({
+    action: 'cleanup',
+    owner: 'test-operator',
+    planDigest,
+    transactionId,
+    target: { projectId: '80016lrq', dataset: 'staging' },
+    documentIds: planResult.plan.cleanup.documentIds,
+    retainAssets: true,
+  })
+
+  // 1. Pre-cleanup malformed expected-ID record (missing _rev) => held, delete NOT invoked
+  const preMissingRev = makeInMemoryTransport()
+  const pf1 = await runOfflineServicePreflight(planResult, preMissingRev.transport)
+  const cr1 = await runOfflineStrictCreateAndReadback(planResult, pf1, rawDocuments, preMissingRev.transport, createAuth)
+  assert.ok(cr1.ownedReceipt)
+  preMissingRev.store.set(assetId, { _id: assetId, _type: 'sanity.imageAsset' } as RawDocumentRecord)
+  const cl1 = await planAndVerifyOfflineCleanup(planResult, cr1.ownedReceipt, preMissingRev.transport, makeCleanupAuth(cr1.ownedReceipt.transactionId))
+  assert.equal(cl1.status, 'held')
+  assert.ok(cl1.holdReasons.includes('pre-cleanup-malformed-readback-record'))
+  assert.equal(preMissingRev.counters.deleteCalls, 0)
+
+  // 2. Pre-cleanup wrong asset type and wrong reserved fixture type => held, delete NOT invoked
+  const preWrongType = makeInMemoryTransport()
+  const pf2 = await runOfflineServicePreflight(planResult, preWrongType.transport)
+  const cr2 = await runOfflineStrictCreateAndReadback(planResult, pf2, rawDocuments, preWrongType.transport, createAuth)
+  assert.ok(cr2.ownedReceipt)
+  preWrongType.store.set(assetId, { _id: assetId, _rev: 'rev-a', _type: 'challenge' })
+  preWrongType.store.set(SYNTHETIC_SERIES_ID, { _id: SYNTHETIC_SERIES_ID, _rev: 'rev-s', _type: 'newsArticle' })
+  const cl2 = await planAndVerifyOfflineCleanup(planResult, cr2.ownedReceipt, preWrongType.transport, makeCleanupAuth(cr2.ownedReceipt.transactionId))
+  assert.equal(cl2.status, 'held')
+  assert.ok(cl2.holdReasons.includes(`pre-cleanup-shared-asset-type-mismatch:${assetId}`))
+  assert.ok(cl2.holdReasons.includes(`pre-cleanup-reserved-control-type-mismatch:${SYNTHETIC_SERIES_ID}`))
+  assert.equal(preWrongType.counters.deleteCalls, 0)
+
+  // 3. Post-cleanup malformed expected-ID record (missing _rev) => held, NOT verified
+  const postMissingRev = makeInMemoryTransport()
+  const pf3 = await runOfflineServicePreflight(planResult, postMissingRev.transport)
+  const cr3 = await runOfflineStrictCreateAndReadback(planResult, pf3, rawDocuments, postMissingRev.transport, createAuth)
+  assert.ok(cr3.ownedReceipt)
+  const postMissingRevTransport: StagingTransport = {
+    ...postMissingRev.transport,
+    async deleteOwnedDocumentsGuarded(request) {
+      const res = await postMissingRev.transport.deleteOwnedDocumentsGuarded(request)
+      postMissingRev.store.set(assetId, { _id: assetId, _type: 'sanity.imageAsset' } as RawDocumentRecord)
+      return res
+    },
+  }
+  const cl3 = await planAndVerifyOfflineCleanup(planResult, cr3.ownedReceipt, postMissingRevTransport, makeCleanupAuth(cr3.ownedReceipt.transactionId))
+  assert.equal(cl3.status, 'held')
+  assert.ok(cl3.holdReasons.includes('post-cleanup-malformed-readback-record'))
+
+  // 4. Post-cleanup wrong asset type AND altered reserved fixture revision => held, NOT verified
+  const postAltered = makeInMemoryTransport()
+  const pf4 = await runOfflineServicePreflight(planResult, postAltered.transport)
+  const cr4 = await runOfflineStrictCreateAndReadback(planResult, pf4, rawDocuments, postAltered.transport, createAuth)
+  assert.ok(cr4.ownedReceipt)
+  const postAlteredTransport: StagingTransport = {
+    ...postAltered.transport,
+    async deleteOwnedDocumentsGuarded(request) {
+      const res = await postAltered.transport.deleteOwnedDocumentsGuarded(request)
+      postAltered.store.set(assetId, { _id: assetId, _rev: 'rev-asset-1', _type: 'challenge' })
+      postAltered.store.set('month-2027-01', { _id: 'month-2027-01', _rev: 'rev-replaced', _type: 'monthlyPublication' })
+      return res
+    },
+  }
+  const cl4 = await planAndVerifyOfflineCleanup(planResult, cr4.ownedReceipt, postAlteredTransport, makeCleanupAuth(cr4.ownedReceipt.transactionId))
+  assert.equal(cl4.status, 'held')
+  assert.ok(cl4.holdReasons.includes(`retained-asset-type-mismatch:${assetId}`))
+  assert.ok(cl4.holdReasons.includes('reserved-fixture-changed:month-2027-01'))
+  assert.deepEqual(cl4.verifiedRetainedAssetIds, [])
+  assert.deepEqual(cl4.preservedReservedIds, [SYNTHETIC_SERIES_ID])
+
+  // 5. Truthy non-boolean revisionGuardSupported ('false') => held, NOT verified
+  const truthyGuardDouble = makeInMemoryTransport()
+  const pf5 = await runOfflineServicePreflight(planResult, truthyGuardDouble.transport)
+  const cr5 = await runOfflineStrictCreateAndReadback(planResult, pf5, rawDocuments, truthyGuardDouble.transport, createAuth)
+  assert.ok(cr5.ownedReceipt)
+  const truthyGuardTransport: StagingTransport = {
+    ...truthyGuardDouble.transport,
+    async deleteOwnedDocumentsGuarded(request) {
+      const res = await truthyGuardDouble.transport.deleteOwnedDocumentsGuarded(request)
+      return { ...res, revisionGuardSupported: 'false' as unknown as true }
+    },
+  }
+  const cl5 = await planAndVerifyOfflineCleanup(planResult, cr5.ownedReceipt, truthyGuardTransport, makeCleanupAuth(cr5.ownedReceipt.transactionId))
+  assert.equal(cl5.status, 'held')
+  assert.ok(cl5.holdReasons.includes('revision-guard-unsupported'))
+})
