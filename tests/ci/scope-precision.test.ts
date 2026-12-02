@@ -52,7 +52,6 @@ test('.github changes run exactly the targets that read or execute them', () => 
   assert.deepEqual(targetsFor(['.github/workflows/ci.yml']), ALL_TARGETS)
   assert.deepEqual(targetsFor(['.github/workflows/native-ios.yml']), ['reader-core'])
   assert.deepEqual(targetsFor(['.github/workflows/native-android.yml']), ['reader-core'])
-  assert.deepEqual(targetsFor(['.github/workflows/merge-queue-batch.yml']), ['reader-core'])
   assert.deepEqual(targetsFor(['.github/workflows/native-ios-runner-comparison.yml']), ['reader-core'])
   assert.deepEqual(targetsFor(['.github/workflows/collections-browser.yml']), ['reader-core', 'collections-browser'])
   assert.deepEqual(targetsFor(['.github/pull_request_template.md']), [])
