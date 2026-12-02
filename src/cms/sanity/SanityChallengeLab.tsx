@@ -239,7 +239,6 @@ export function SanityChallengeLab({ onReturnToStudio }: { onReturnToStudio: () 
           diagnostics
           labels={{
             scriptureCollection: 'CMS My Scripture',
-            progressHeading: 'Required screens',
             progress: 'CMS required Challenge screen position',
             navigation: 'CMS Challenge screen navigation',
           }}

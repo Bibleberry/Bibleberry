@@ -48,7 +48,9 @@ test('ordinary reader copy uses Previous, Next, Finish, Start from Beginning, Re
   assert.equal(ordinary.completedButton, 'Finish')
   assert.equal(ordinary.startFromBeginningButton, 'Start from Beginning')
   assert.equal(ordinary.readAgainButton, 'Read Again')
-  assert.equal(ordinary.progressHeading, 'Challenge screens')
+  assert.equal(ordinary.progressAriaLabel, 'Challenge screen position')
+  assert.equal('progressHeading' in ordinary, false, 'the visible progress heading was removed')
+  assert.equal('navigationNote' in ordinary, false, 'the recurring navigation note was removed')
 
   const ordinaryPilot = resolveChallengePlayerCopy({ diagnostics: false, returnOnFinish: false })
   assert.equal(ordinaryPilot.previousButton, 'Previous')
@@ -61,7 +63,7 @@ test('ordinary reader copy uses Previous, Next, Finish, Start from Beginning, Re
   assert.equal(lab.nextButton, 'Continue')
   assert.equal(lab.finishButton, 'Complete Challenge')
   assert.equal(lab.completedButton, 'Challenge complete')
-  assert.equal(lab.progressHeading, 'Required screens')
+  assert.equal(lab.progressAriaLabel, 'Required Challenge screen position')
 
   const pos1 = challengePlayerPosition(threeScreenChallenge.screens, 'rl-s1')
   const pos2 = challengePlayerPosition(threeScreenChallenge.screens, 'rl-s2')

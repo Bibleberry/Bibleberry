@@ -59,7 +59,7 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
 
     // Screen 1 of 3 initial state + heading focus
     await expect(page.locator('#rl-screen-1-title')).toBeFocused()
-    await expect(page.locator('.lab-progress')).toContainText('Screen 1 of 3')
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Screen 1 of 3')
     await expect(progressbar).toHaveAttribute('aria-valuenow', '1')
     await expect(progressbar).toHaveAttribute('aria-valuemax', '3')
     await expect(progressbar).toHaveAttribute('aria-valuetext', 'Screen 1 of 3')
@@ -99,7 +99,7 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await nav.getByRole('button', { name: 'Next' }).focus()
     await page.keyboard.press('Enter')
     await expect(page.locator('#rl-screen-2-title')).toBeFocused()
-    await expect(page.locator('.lab-progress')).toContainText('Screen 2 of 3')
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Screen 2 of 3')
     await expect(progressbar).toHaveAttribute('aria-valuetext', 'Screen 2 of 3')
     await expect(nav.getByRole('button', { name: 'Previous' })).toBeEnabled()
     await expect(startOverBtn).toBeEnabled()
@@ -108,7 +108,7 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await nav.getByRole('button', { name: 'Next' }).focus()
     await page.keyboard.press('Enter')
     await expect(page.locator('#rl-screen-3-title')).toBeFocused()
-    await expect(page.locator('.lab-progress')).toContainText('Screen 3 of 3')
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Screen 3 of 3')
     await expect(progressbar).toHaveAttribute('aria-valuetext', 'Screen 3 of 3')
     await expect(nav.getByRole('button', { name: 'Next' })).toHaveCount(0)
     await expect(nav.getByRole('button', { name: 'Finish' })).toBeVisible()
@@ -118,7 +118,7 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await nav.getByRole('button', { name: 'Previous' }).focus()
     await page.keyboard.press('Enter')
     await expect(page.locator('#rl-screen-2-title')).toBeFocused()
-    await expect(page.locator('.lab-progress')).toContainText('Screen 2 of 3')
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Screen 2 of 3')
 
     // 320px narrow viewport + 200% text size has zero horizontal overflow
     await page.setViewportSize({ width: 320, height: 640 })
@@ -178,7 +178,7 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
 
     // Auto-resumes at Screen 3 of 3
     await expect(page.locator('#rl-screen-3-title')).toBeVisible()
-    await expect(page.locator('.lab-progress')).toContainText('Screen 3 of 3')
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Screen 3 of 3')
 
     // Click Start from Beginning -> moves to Screen 1, focuses Screen 1 heading, disables Start from Beginning
     const startOverBtn = page.getByRole('button', { name: 'Start from Beginning' })
@@ -186,13 +186,13 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await startOverBtn.click()
 
     await expect(page.locator('#rl-screen-1-title')).toBeFocused()
-    await expect(page.locator('.lab-progress')).toContainText('Screen 1 of 3')
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Screen 1 of 3')
     await expect(startOverBtn).toBeDisabled()
 
     // Reload simulates interruption: Challenge reopens at Screen 1 and all other data is intact
     await page.reload()
     await expect(page.locator('#rl-screen-1-title')).toBeVisible()
-    await expect(page.locator('.lab-progress')).toContainText('Screen 1 of 3')
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Screen 1 of 3')
 
     const envelope = await page.evaluate(key => JSON.parse(localStorage.getItem(key) || 'null'), STORAGE_KEY)
     expect(envelope.data.inProgressChallenges['cms:river-lantern-sample']).toEqual({
@@ -244,7 +244,7 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     // Reopen completed Challenge via Read Again -> begins on Screen 1 without revoking completion
     await page.getByTestId('host-reopen-btn').click()
     await expect(page.locator('#rl-screen-1-title')).toBeFocused()
-    await expect(page.locator('.lab-progress')).toContainText('Screen 1 of 3')
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Screen 1 of 3')
     await expect(telemetry).toContainText('Distinct completed: 1 · Status: completed')
 
     // Step to Screen 2 and click Start from Beginning -> resets ONLY local reread position; no inProgress write
@@ -290,7 +290,7 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await readAgainBtn.click()
 
     await expect(page.locator('#rl-screen-1-title')).toBeFocused()
-    await expect(page.locator('.lab-progress')).toContainText('Screen 1 of 3')
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Screen 1 of 3')
     await expect(telemetry).toContainText('Completions dispatched: 1 · Distinct completed: 1 · Status: completed')
   })
 
@@ -311,11 +311,10 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await expect(page.getByTestId('telemetry-counts')).toContainText('Exits: 1')
     expect(page.url()).toBe(urlBeforeExit)
 
-    // 3. Developer Studio diagnostics mode retains Back, Continue, 1 of 3, Required screens, Complete Challenge
+    // 3. Developer Studio diagnostics mode retains Back, Continue, the `1 of 3` progress text, Complete Challenge
     await page.goto(`${baseUrl}?mode=diagnostics`)
-    await expect(page.locator('.lab-progress')).toContainText('Required screens')
-    await expect(page.locator('.lab-progress')).toContainText('1 of 3')
-    await expect(page.locator('.lab-progress')).not.toContainText('Screen 1 of 3')
+    await expect(page.getByRole('progressbar', { name: 'CMS required Challenge screen position' })).toHaveAttribute('aria-valuetext', '1 of 3')
+    await expect(page.locator('.lab-progress')).toHaveText('')
     const diagNav = page.getByRole('navigation', { name: 'CMS Challenge screen navigation' })
     await expect(diagNav.getByRole('button', { name: 'Back' })).toBeDisabled()
     await expect(diagNav.getByRole('button', { name: 'Continue' })).toBeEnabled()

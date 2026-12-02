@@ -12,8 +12,11 @@ import {
   canStartChallengeFromBeginning,
   challengePlayerPosition,
   formatChallengeScreenPosition,
+  isSameHeading,
   resolveChallengePlayerCopy,
+  resolveChallengeTeachingDate,
   resolveFirstScreenId,
+  resolveFocusScriptureFallback,
   type ChallengePlayerChallenge,
   type ChallengePlayerLabels,
 } from './challengePlayerModel.ts'
@@ -81,7 +84,11 @@ export type ChallengePlayerProps = {
 /**
  * Controlled multi-screen Challenge player. It renders authored screens in order, offers
  * Back/Continue, and keeps save Challenge, save Scripture, and explicit completion as separate
- * events. It never fetches content, reads or writes browser storage, or chooses routes.
+ * events. The authored teaching governs the page: Scripture appears where it was placed (the
+ * focus passage is added to the opening screen only when no authored block carries it), the
+ * Challenge title and summary appear once on the opening screen, and the assigned teaching date,
+ * when the Challenge has one, sits quietly above every screen. It never fetches content, reads or
+ * writes browser storage, or chooses routes.
  *
  * Hosts should give the player a `key` derived from the Challenge identity so that heading focus
  * resets when a different Challenge opens.
@@ -168,22 +175,42 @@ export function ChallengePlayer({
     }
   }
 
+  const teachingDate = resolveChallengeTeachingDate(challenge)
+  const focusScriptureFallback = position.isFirst ? resolveFocusScriptureFallback(challenge) : null
+  const showChallengeTitle = position.isFirst && !isSameHeading(challenge.title, screen.title)
+  const showChallengeHeader = position.isFirst && Boolean(showChallengeTitle || eyebrow || challenge.summary)
+
   return (
     <>
       {onExit && <button type="button" className="back-link challenge-player__exit" onClick={onExit}><ArrowLeft size={17} aria-hidden="true" /> {exitLabel}</button>}
-      <header className="lab-challenge-header">
-        <div>{eyebrow && <p className="eyebrow">{eyebrow}</p>}<h1>{challenge.title}</h1>{challenge.summary && <p className="cms-challenge-summary">{challenge.summary}</p>}</div>
-        <button type="button" className="button button--secondary lab-save-challenge" aria-pressed={isSaved} onClick={onToggleSaveChallenge}>{isSaved ? <BookmarkCheck size={17} aria-hidden="true" /> : <Bookmark size={17} aria-hidden="true" />}{isSaved ? 'Remove Saved Challenge' : 'Save Challenge'}</button>
+      {teachingDate && <p className="challenge-player__date"><time dateTime={teachingDate.isoDate}>{teachingDate.label}</time></p>}
+      <header className={showChallengeHeader ? 'lab-challenge-header' : undefined}>
+        <div>
+          {position.isFirst && eyebrow && <p className="eyebrow">{eyebrow}</p>}
+          {/* The Challenge title stays the page's level-one heading for assistive technology, but is
+              shown only once, and not at all where the opening screen's own heading already says it. */}
+          <h1 className={showChallengeTitle ? undefined : 'sr-only'}>{challenge.title}</h1>
+          {position.isFirst && challenge.summary && <p className="cms-challenge-summary">{challenge.summary}</p>}
+        </div>
       </header>
-      <CmsScripturePanel scripture={challenge.primaryScripture} scriptureSave={scriptureSave} diagnostics={diagnostics} primary />
       <div className="lab-progress">
-        <div><span>{copy.progressHeading}</span><strong>{screenPositionText}</strong></div>
         <div className="lab-progress__segments" role="progressbar" aria-label={copy.progressAriaLabel} aria-valuemin={1} aria-valuemax={position.total} aria-valuenow={position.index + 1} aria-valuetext={screenPositionText}>{challenge.screens.map((item, index) => <span key={item.id} className={index <= position.index ? 'is-filled' : ''} />)}</div>
       </div>
       <article className="lab-screen" key={screen.id} aria-labelledby={`${screen.id}-title`}>
         <p className="eyebrow">{screen.stepLabel}</p><h2 id={`${screen.id}-title`} className="challenge-player__screen-heading" ref={screenHeading} tabIndex={-1}>{screen.title}</h2>
-        <div className="lab-screen__blocks">{screen.blocks.map(block => <CmsBlockView key={block.id} block={block} scriptureSave={scriptureSave} diagnostics={diagnostics} />)}</div>
+        <div className="lab-screen__blocks">
+          {focusScriptureFallback && <CmsScripturePanel scripture={focusScriptureFallback} scriptureSave={scriptureSave} diagnostics={diagnostics} primary />}
+          {screen.blocks.map(block => <CmsBlockView key={block.id} block={block} scriptureSave={scriptureSave} diagnostics={diagnostics} focusScripture={challenge.primaryScripture} />)}
+        </div>
       </article>
+      {position.isLast && (
+        <div className="challenge-player__save">
+          <button type="button" className="button button--text challenge-player__save-challenge" aria-pressed={isSaved} onClick={onToggleSaveChallenge}>
+            {isSaved ? <BookmarkCheck size={16} aria-hidden="true" /> : <Bookmark size={16} aria-hidden="true" />}
+            {isSaved ? 'Remove Saved Challenge' : 'Save Challenge'}
+          </button>
+        </div>
+      )}
       {isCompleted && position.isLast && !effectiveReturnOnFinish && (
         <section className="lab-completion" role="status" aria-live="polite">
           <Check size={22} aria-hidden="true" />
@@ -241,7 +268,7 @@ export function ChallengePlayer({
             disabled={!onFinishReread}
             onClick={onFinishReread}
           >
-            {copy.completedButton}
+            <span>{copy.completedButton}</span>
           </button>
         ) : (
           <button
@@ -251,7 +278,7 @@ export function ChallengePlayer({
             onClick={complete}
           >
             {isCompleted && <Check size={17} aria-hidden="true" />}
-            {isCompleted ? copy.completedButton : copy.finishButton}
+            <span>{isCompleted ? copy.completedButton : copy.finishButton}</span>
           </button>
         )}
       </nav>
@@ -267,7 +294,6 @@ export function ChallengePlayer({
           </button>
         </div>
       )}
-      <p className="lab-navigation-note">{copy.navigationNote}</p>
       <CmsCompanionLinks links={challenge.companionLinks} />
     </>
   )

@@ -197,15 +197,18 @@ test.describe('Controlled Released CMS Challenge Integration (A4.1, external ent
     expect(stored.data.lastOpenedChallenge?.challengeId).toBe('cms:mock-released-challenge-doc-1')
     expect(stored.data.lastOpenedChallenge?.openedOn).toBe('2026-11-06')
 
-    // Bookmark/Save the Challenge
-    await page.locator('.lab-save-challenge').click()
-    stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}'), PARTICIPATION_STORAGE_KEY)
-    expect(stored.data.savedChallenges['cms:mock-released-challenge-doc-1']).toBeDefined()
+    // Save Challenge is not offered on the opening screen; it closes the final screen's teaching
+    await expect(page.getByRole('button', { name: /Save Challenge|Remove Saved Challenge/ })).toHaveCount(0)
 
     // Advance to Screen 2
     await page.locator('.lab-screen-nav button:has-text("Next")').click()
     await expect(page.locator('.lab-screen .eyebrow')).toHaveText('Step 2')
     await expect(page.locator('.lab-screen h2')).toHaveText('Second Step Heading')
+
+    // Bookmark/Save the Challenge on the final screen
+    await page.getByRole('button', { name: 'Save Challenge' }).click()
+    stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}'), PARTICIPATION_STORAGE_KEY)
+    expect(stored.data.savedChallenges['cms:mock-released-challenge-doc-1']).toBeDefined()
 
     // Confirm durable progress recorded screen-step-2
     stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}'), PARTICIPATION_STORAGE_KEY)

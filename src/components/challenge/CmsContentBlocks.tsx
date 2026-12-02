@@ -9,7 +9,7 @@ import type {
   CmsPortableText,
   CmsScripture,
 } from '../../cms/sanity/types.ts'
-import { resolveScripturePanelCopy } from './challengePlayerModel.ts'
+import { isEquivalentFocusScripture, resolveScripturePanelCopy } from './challengePlayerModel.ts'
 
 /**
  * Shared, production-safe renderers for validated CMS-shaped Challenge content.
@@ -49,6 +49,12 @@ export type CmsContentRenderOptions = {
    * the ordinary reader.
    */
   diagnostics?: boolean
+  /**
+   * The Challenge's focus Scripture. A top-level Scripture block that carries it equivalently
+   * (same reference and translation, with the quotation when the focus passage has one) is
+   * presented as "Focus Scripture"; every other passage is shown by its citation alone.
+   */
+  focusScripture?: CmsScripture
 }
 
 const portableTextComponents: PortableTextComponents = {
@@ -89,40 +95,44 @@ function CmsScriptureSaveButton({ scripture, controls }: {
   return (
     <button
       type="button"
-      className={`button ${saved ? 'button--text' : 'button--secondary'} lab-scripture-save`}
+      className="button button--text lab-scripture-save"
       aria-pressed={saved}
       aria-label={`${saved ? 'Remove' : 'Add'} ${scripture.reference} ${saved ? 'from' : 'to'} ${controls.collectionLabel}`}
       onClick={() => controls.onToggle(scripture)}
     >
-      {saved ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
-      {saved ? 'Remove from My Scripture' : 'Add to My Scripture'}
+      {saved ? <BookmarkCheck size={16} aria-hidden="true" /> : <Bookmark size={16} aria-hidden="true" />}
+      {saved ? 'Saved' : 'Save'}
     </button>
   )
 }
 
 export function CmsScripturePanel({ scripture, primary = false, scriptureSave, preview = false, diagnostics = false }: {
   scripture: CmsScripture
+  /** Marks the Challenge's focal passage, presented as "Focus Scripture". */
   primary?: boolean
 } & CmsContentRenderOptions) {
   const copy = resolveScripturePanelCopy(scripture, { primary, preview, diagnostics })
+  const saveControl = scriptureSave && (
+    'renderControl' in scriptureSave && scriptureSave.renderControl
+      ? scriptureSave.renderControl(scripture)
+      : <CmsScriptureSaveButton scripture={scripture} controls={scriptureSave} />
+  )
   return (
     <section className="scripture-panel lab-scripture cms-scripture" aria-label={copy.ariaLabel}>
-      <span className="section-label">{copy.sectionLabel}</span>
+      {copy.sectionLabel && <span className="section-label">{copy.sectionLabel}</span>}
       {copy.status === 'provided' ? (
-        <blockquote className="scripture-block"><p>{copy.passage}</p><cite>{copy.citationLabel}</cite></blockquote>
+        <blockquote className="scripture-block">
+          <p>{copy.passage}</p>
+          <div className="scripture-block__citation-actions"><cite>{copy.citationLabel}</cite>{saveControl}</div>
+        </blockquote>
       ) : (
-        <div className="cms-reference-only"><BookOpen size={20} aria-hidden="true" /><div><strong>{scripture.reference}</strong><p>{copy.referenceOnlyNote}</p></div></div>
-      )}
-      {(scriptureSave || copy.practiceNote !== null) && (
-        <div className="lab-scripture__actions">
-          {scriptureSave && (
-            'renderControl' in scriptureSave && scriptureSave.renderControl
-              ? scriptureSave.renderControl(scripture)
-              : <CmsScriptureSaveButton scripture={scripture} controls={scriptureSave} />
-          )}
-          {copy.practiceNote !== null && <small>{copy.practiceNote}</small>}
+        <div className="cms-reference-only">
+          <BookOpen size={20} aria-hidden="true" />
+          <div><strong>{scripture.reference}</strong><p>{copy.referenceOnlyNote}</p></div>
+          {saveControl}
         </div>
       )}
+      {copy.practiceNote !== null && <div className="lab-scripture__actions"><small>{copy.practiceNote}</small></div>}
     </section>
   )
 }
@@ -188,10 +198,18 @@ function CmsProposedBadge({ block }: { block: CmsBlock }) {
 }
 
 /** Render one of the nine CMS Content Block concepts in authored order and at full length. */
-export function CmsBlockView({ block, scriptureSave, preview = false, diagnostics = false }: { block: CmsBlock } & CmsContentRenderOptions) {
+export function CmsBlockView({ block, scriptureSave, preview = false, diagnostics = false, focusScripture }: { block: CmsBlock } & CmsContentRenderOptions) {
   switch (block.type) {
     case 'scripture':
-      return <CmsScripturePanel scripture={block.scripture} scriptureSave={scriptureSave} preview={preview} diagnostics={diagnostics} />
+      return (
+        <CmsScripturePanel
+          scripture={block.scripture}
+          primary={focusScripture !== undefined && isEquivalentFocusScripture(block.scripture, focusScripture)}
+          scriptureSave={scriptureSave}
+          preview={preview}
+          diagnostics={diagnostics}
+        />
+      )
     case 'teachingText':
       return <section className="lab-teaching-text"><CmsPortableTextView value={block.body} /></section>
     case 'statement':

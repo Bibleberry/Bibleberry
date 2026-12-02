@@ -172,21 +172,22 @@ test('suppresses CMS/Sanity diagnostics and unavailable-practice notices in ordi
 
   // Ordinary reader copy (default: diagnostics = false, preview = false)
   const readerPlayerCopy = resolveChallengePlayerCopy()
-  assert.equal(readerPlayerCopy.progressHeading, 'Challenge screens')
   assert.equal(readerPlayerCopy.progressAriaLabel, 'Challenge screen position')
   assert.equal(readerPlayerCopy.scriptureCollection, 'My Scripture')
   assert.match(readerPlayerCopy.completionMessage, /You completed this Challenge\./)
   assert.doesNotMatch(readerPlayerCopy.completionMessage, /required screens/i)
-  assert.doesNotMatch(readerPlayerCopy.navigationNote, /required progress/i)
 
   const readerUnconfiguredCopy = resolveScripturePanelCopy(unconfiguredRef, { primary: true })
-  assert.equal(readerUnconfiguredCopy.sectionLabel, 'Primary Scripture')
+  assert.equal(readerUnconfiguredCopy.ariaLabel, 'Focus Scripture')
+  assert.equal(readerUnconfiguredCopy.sectionLabel, 'Focus Scripture')
   assert.equal(readerUnconfiguredCopy.referenceOnlyNote, 'Reference only · Passage text not included')
   assert.equal(readerUnconfiguredCopy.practiceNote, null)
 
   const readerConfiguredPracticeCopy = resolveScripturePanelCopy(providedScripture)
-  assert.equal(readerConfiguredPracticeCopy.sectionLabel, 'Scripture focus · WEBP')
-  assert.equal(readerConfiguredPracticeCopy.citationLabel, 'Colossians 3:16–17 · WEBP')
+  assert.equal(readerConfiguredPracticeCopy.ariaLabel, 'Scripture')
+  assert.equal(readerConfiguredPracticeCopy.sectionLabel, null, 'non-focus passages carry no visible heading')
+  assert.equal(readerConfiguredPracticeCopy.citationLabel, 'Colossians 3:16–17', 'ordinary reading omits the translation label')
+  assert.equal(resolveScripturePanelCopy(providedScripture, { primary: true }).sectionLabel, 'Focus Scripture')
   assert.equal(readerConfiguredPracticeCopy.practiceNote, null)
 
   // Developer Studio CMS Lab copy (diagnostics = true)
@@ -194,17 +195,15 @@ test('suppresses CMS/Sanity diagnostics and unavailable-practice notices in ordi
     diagnostics: true,
     labels: {
       scriptureCollection: 'CMS My Scripture',
-      progressHeading: 'Required screens',
       progress: 'CMS required Challenge screen position',
       navigation: 'CMS Challenge screen navigation',
     },
   })
-  assert.equal(labPlayerCopy.progressHeading, 'Required screens')
   assert.equal(labPlayerCopy.progressAriaLabel, 'CMS required Challenge screen position')
   assert.match(labPlayerCopy.completionMessage, /You explicitly completed the required screens\./)
 
   const labUnconfiguredCopy = resolveScripturePanelCopy(unconfiguredRef, { primary: true, diagnostics: true })
-  assert.equal(labUnconfiguredCopy.sectionLabel, 'Primary Scripture · Not configured')
+  assert.equal(labUnconfiguredCopy.sectionLabel, 'Focus Scripture · Not configured')
   assert.equal(labUnconfiguredCopy.referenceOnlyNote, 'Reference only · No passage text supplied · Translation not configured')
   assert.equal(labUnconfiguredCopy.practiceNote, 'Memorization practice not configured')
 

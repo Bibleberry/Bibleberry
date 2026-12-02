@@ -299,6 +299,7 @@ export function ReleasedChallengeHost({
           sourceChallenge={state.admittedChallenge}
           store={store}
           getToday={getToday}
+          compact
         />
       )}
     />

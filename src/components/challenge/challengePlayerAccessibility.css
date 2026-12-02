@@ -12,6 +12,51 @@
   min-height: 44px;
 }
 
+/* The assigned teaching date: present on every screen, never competing with the teaching. */
+.challenge-player__date {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+}
+
+/* Save Challenge: a quiet text action closing the teaching, before the completion controls. */
+.challenge-player__save {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 28px;
+}
+
+.challenge-player__save-challenge {
+  min-height: 44px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.challenge-player__save-challenge:hover,
+.challenge-player__save-challenge[aria-pressed='true'] {
+  color: var(--accent);
+}
+
+/* The primary completion control always shows its label, in a colour pair that cannot collide. */
+.lab-screen-nav .button--primary {
+  background: var(--button-bg);
+  color: var(--button-text);
+}
+
+.lab-screen-nav .button--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--button-text);
+}
+
+.lab-screen-nav .button--primary > span {
+  color: inherit;
+  white-space: nowrap;
+}
+
 .lab-screen-nav {
   flex-wrap: wrap;
 }

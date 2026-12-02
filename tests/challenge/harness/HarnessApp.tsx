@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { CmsPortableText } from '../../../src/cms/sanity/types.ts'
+import type { CmsBlock, CmsPortableText, CmsScripture } from '../../../src/cms/sanity/types.ts'
 import { ChallengePlayer, type ChallengePlayerChallenge } from '../../../src/components/challenge/ChallengePlayer.tsx'
 import { admitTrustedCatalogChallenge } from '../../../src/participation/admission.ts'
 import { createWebLocalStorageDriver } from '../../../src/participation/drivers/webLocalStorageDriver.ts'
@@ -107,6 +107,130 @@ const harnessStore = createReaderParticipationStore(
 
 const FIXED_DATE = parseLocalCalendarDate('2026-11-21')!
 
+
+/**
+ * Representative Scripture compositions for the reader cleanup checks. Every text is a labeled
+ * synthetic stand-in, never real Scripture or teaching.
+ */
+export type CompositionCase = 'duplicate' | 'absent' | 'later' | 'undated' | 'referenceOnlyBlock' | 'otherTranslation'
+
+function syntheticScripture(id: string, reference: string, provided = true): CmsScripture {
+  return provided
+    ? {
+        id,
+        reference,
+        translation: 'WEBP',
+        passage: `SYNTHETIC PASSAGE TEXT for ${reference}.`,
+        textStatus: 'provided',
+        practiceStatus: 'notConfigured',
+      }
+    : { id, reference, translation: 'WEBP', textStatus: 'referenceOnly', practiceStatus: 'notConfigured' }
+}
+
+const syntheticText = (id: string, text: string): CmsBlock => ({
+  id,
+  type: 'teachingText',
+  requiredForCompletion: true,
+  body: [paragraph(`${id}-p`, text)],
+})
+
+const syntheticScriptureBlock = (id: string, scripture: CmsScripture): CmsBlock => ({
+  id,
+  type: 'scripture',
+  requiredForCompletion: true,
+  scripture,
+})
+
+function compositionChallenge(kind: CompositionCase): ChallengePlayerChallenge {
+  const dated = kind === 'undated' ? {} : {
+    calendarSlot: { monthId: '2026-12', publicationDate: '2026-12-03', dayOfMonth: 3 },
+  }
+  const focus = syntheticScripture('cp-focus', 'Psalm 119:105')
+  const closing: CmsBlock = { id: 'cp-prayer', type: 'prayer', requiredForCompletion: true, paragraphs: ['Synthetic closing prayer.'] }
+  const openingScreen = (blocks: CmsBlock[], title: string) => ({
+    id: 'cp-screen-1',
+    stepLabel: 'Part 1',
+    title,
+    blocks,
+  })
+  const middle = { id: 'cp-screen-2', stepLabel: 'Part 2', title: 'Middle Heading', blocks: [syntheticText('cp-b2', 'Synthetic middle teaching.')] }
+  const final = (blocks: CmsBlock[]) => ({ id: 'cp-screen-3', stepLabel: 'Part 3', title: 'Final Heading', blocks })
+
+  const base = { title: 'Lantern Composition Sample', summary: 'Synthetic composition summary.', primaryScripture: focus, companionLinks: [], ...dated }
+  switch (kind) {
+    case 'duplicate':
+      // The authored opening block is the focus passage; the opening heading repeats the Challenge title.
+      return {
+        ...base,
+        screens: [
+          openingScreen([syntheticScriptureBlock('cp-b1', syntheticScripture('cp-b1-s', 'Psalm 119:105')), syntheticText('cp-b1t', 'Synthetic opening teaching.')], 'Lantern composition sample'),
+          middle,
+          final([syntheticText('cp-b3', 'Synthetic final teaching.')]),
+        ],
+      }
+    case 'referenceOnlyBlock':
+    case 'otherTranslation': {
+      // The authored opening block names the focus passage but is not equivalent to it (it lacks the
+      // quotation, or uses another translation), so the focus quotation must stay reachable too.
+      const authored = kind === 'referenceOnlyBlock'
+        ? syntheticScripture('cp-b1-s', 'Psalm 119:105', false)
+        : { ...syntheticScripture('cp-b1-s', 'Psalm 119:105'), translation: 'WEB', passage: 'SYNTHETIC WEB TEXT for Psalm 119:105.' }
+      return {
+        ...base,
+        screens: [
+          openingScreen([syntheticScriptureBlock('cp-b1', authored), syntheticText('cp-b1t', 'Synthetic opening teaching.')], 'Opening Heading'),
+          middle,
+          final([syntheticText('cp-b3', 'Synthetic final teaching.')]),
+        ],
+      }
+    }
+    case 'later':
+      // The focus passage is placed deliberately on the middle screen, never on the opening screen.
+      return {
+        ...base,
+        screens: [
+          openingScreen([syntheticText('cp-b1', 'Synthetic opening teaching.')], 'Opening Heading'),
+          { ...middle, blocks: [syntheticScriptureBlock('cp-b2s', syntheticScripture('cp-b2s-s', 'Psalm 119:105')), ...middle.blocks] },
+          final([syntheticText('cp-b3', 'Synthetic final teaching.')]),
+        ],
+      }
+    case 'absent':
+    case 'undated':
+      // Nothing authored carries the focus passage, and the final screen has no prayer.
+      return {
+        ...base,
+        screens: [
+          openingScreen([syntheticText('cp-b1', 'Synthetic opening teaching.')], 'Opening Heading'),
+          middle,
+          final([syntheticText('cp-b3', 'Synthetic final teaching.'), ...(kind === 'undated' ? [closing] : [])]),
+        ],
+      }
+  }
+}
+
+function CompositionHarness({ kind }: { kind: CompositionCase }) {
+  const challenge = compositionChallenge(kind)
+  const admitted = admitTrustedCatalogChallenge({
+    documentId: `river-lantern-composition-${kind}`,
+    screens: challenge.screens,
+    editorial: { adaptationReviewed: true, reviewedAt: '2026-11-21T12:00:00Z' },
+  })!
+  return (
+    <main>
+      <PersistedChallengeHost
+        store={harnessStore}
+        admittedChallenge={admitted}
+        challenge={challenge}
+        expectedNamespace="cms"
+        getToday={() => FIXED_DATE}
+        returnOnFinish
+        onExit={() => {}}
+        exitLabel="Return to Host"
+      />
+    </main>
+  )
+}
+
 function DiagnosticsHarness() {
   const [screenId, setScreenId] = useState<string>('rl-screen-1')
   const [completed, setCompleted] = useState(false)
@@ -125,7 +249,6 @@ function DiagnosticsHarness() {
         diagnostics
         labels={{
           scriptureCollection: 'CMS My Scripture',
-          progressHeading: 'Required screens',
           progress: 'CMS required Challenge screen position',
           navigation: 'CMS Challenge screen navigation',
         }}
@@ -148,6 +271,10 @@ export function ChallengeReaderHarnessApp() {
 
   if (mode === 'diagnostics') {
     return <DiagnosticsHarness />
+  }
+
+  if (mode === 'composition') {
+    return <CompositionHarness kind={(params.get('case') ?? 'absent') as CompositionCase} />
   }
 
   const supplyFinish = params.get('onFinish') === 'true'

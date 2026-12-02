@@ -78,15 +78,19 @@ test.describe('Participation Persistence Reload Pilot (A3 / Issue #46)', () => {
     await expect(page.locator('#a3-pilot-screen-one-title')).toBeVisible();
     await expect(statusLine).toContainText('Status: inProgress (a3-pilot-screen-one)');
 
-    // 4. Bookmark Challenge & save Primary Scripture (`WEBP`) + Optional Scripture (`'Not configured'` -> `null`)
-    const saveChallengeBtn = page.locator('button.lab-save-challenge');
-    await saveChallengeBtn.click();
-    await expect(saveChallengeBtn).toHaveAttribute('aria-pressed', 'true');
+    // 4. Save the focus Scripture (`WEBP`) on the opening screen, then the Challenge and the optional
+    //    Scripture (`'Not configured'` -> `null`) on the final screen. Save Challenge is offered only
+    //    at the end of the final screen, never in the header or on the opening screen.
+    const saveChallengeBtn = page.getByRole('button', { name: /^(Save Challenge|Remove Saved Challenge)$/ });
+    await expect(saveChallengeBtn).toHaveCount(0);
 
-    const primaryScripture = page.locator('section[aria-label="Primary Scripture"]');
+    const primaryScripture = page.locator('section[aria-label="Focus Scripture"]');
+    await expect(primaryScripture).toHaveCount(1);
     await primaryScripture.locator('button.lab-scripture-save').click();
 
     await nav.getByRole('button', { name: 'Next' }).click();
+    await saveChallengeBtn.click();
+    await expect(saveChallengeBtn).toHaveAttribute('aria-pressed', 'true');
     const optionalStudy = page.locator('.lab-optional');
     await optionalStudy.locator('.lab-optional__toggle').click();
     const optionalScripture = optionalStudy.locator('.cms-scripture', { hasText: 'John 11:33–35' });
@@ -220,7 +224,8 @@ test.describe('Participation Persistence Reload Pilot (A3 / Issue #46)', () => {
     await expect(statusLine).toContainText('Store: ready (unsupportedNewerSchema)');
 
     // Reader can still bookmark in-session without clobbering `schemaVersion: 4` in localStorage
-    await page.locator('button.lab-save-challenge').click();
+    await page.getByRole('navigation', { name: 'Challenge screen navigation' }).getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('button', { name: 'Save Challenge' }).click();
     await expect(statusLine).toContainText('Challenge saved');
     const rawStillIntact = await page.evaluate(pilotKey => localStorage.getItem(pilotKey), PARTICIPATION_PILOT_KEY);
     expect(rawStillIntact).toBe(newerSchemaPayload);

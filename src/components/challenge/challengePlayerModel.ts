@@ -1,5 +1,6 @@
-import { presentCmsScripture } from '../../cms/sanity/presentation.ts'
+import { formatCmsTeachingDate, presentCmsScripture } from '../../cms/sanity/presentation.ts'
 import type { CmsChallenge, CmsScreen, CmsScripture } from '../../cms/sanity/types.ts'
+import { createSavedScriptureKey } from '../../participation/identity.ts'
 
 /**
  * Pure, storage-free navigation and presentation rules for the shared multi-screen Challenge
@@ -12,12 +13,11 @@ import type { CmsChallenge, CmsScreen, CmsScripture } from '../../cms/sanity/typ
 
 export type ChallengePlayerChallenge = Pick<
   CmsChallenge,
-  'title' | 'summary' | 'primaryScripture' | 'screens' | 'companionLinks'
+  'title' | 'summary' | 'primaryScripture' | 'screens' | 'companionLinks' | 'calendarSlot'
 >
 
 export type ChallengePlayerLabels = {
   scriptureCollection?: string
-  progressHeading?: string
   progress?: string
   navigation?: string
   startChallenge?: string
@@ -25,11 +25,9 @@ export type ChallengePlayerLabels = {
 
 export type ChallengePlayerCopy = {
   scriptureCollection: string
-  progressHeading: string
   progressAriaLabel: string
   navigationAriaLabel: string
   completionMessage: string
-  navigationNote: string
   previousButton: string
   nextButton: string
   startChallengeButton: string
@@ -47,15 +45,11 @@ export function resolveChallengePlayerCopy(options: {
   const { diagnostics = false, returnOnFinish = false, labels = {} } = options
   return {
     scriptureCollection: labels.scriptureCollection ?? 'My Scripture',
-    progressHeading: labels.progressHeading ?? (diagnostics ? 'Required screens' : 'Challenge screens'),
     progressAriaLabel: labels.progress ?? (diagnostics ? 'Required Challenge screen position' : 'Challenge screen position'),
     navigationAriaLabel: labels.navigation ?? 'Challenge screen navigation',
     completionMessage: diagnostics
       ? 'You explicitly completed the required screens. Optional content remains available to revisit.'
       : 'You completed this Challenge. Optional content remains available to revisit.',
-    navigationNote: diagnostics
-      ? 'Optional studies, reflection choices, and companion links never change required progress. Revisiting does not automatically complete a Challenge.'
-      : 'Optional studies, reflection choices, and companion links are never required. Revisiting does not automatically complete a Challenge.',
     previousButton: diagnostics ? 'Back' : 'Previous',
     nextButton: diagnostics ? 'Continue' : 'Next',
     startChallengeButton: labels.startChallenge ?? 'Start Challenge',
@@ -67,8 +61,12 @@ export function resolveChallengePlayerCopy(options: {
 }
 
 export type ScripturePanelCopy = {
-  ariaLabel: 'Primary Scripture' | 'Scripture focus'
-  sectionLabel: string
+  ariaLabel: 'Focus Scripture' | 'Scripture'
+  /**
+   * Small visible heading. The Challenge's focal passage is "Focus Scripture"; other passages are
+   * identified by their citation alone. Diagnostic hosts also get a heading (with the translation).
+   */
+  sectionLabel: string | null
   status: 'provided' | 'referenceOnly'
   passage?: string
   citationLabel: string
@@ -78,9 +76,11 @@ export type ScripturePanelCopy = {
 
 /**
  * Resolve reader-facing vs developer-diagnostic copy for a CMS Scripture panel.
- * Ordinary reader mode suppresses CMS/Sanity configuration diagnostics and unavailable-practice
- * notices, while Developer Studio (`diagnostics`) and BerryMark Local Preview (`preview`) retain
- * their full diagnostic wording.
+ * Ordinary reader mode shows the biblical reference only: the translation stays in the Scripture
+ * metadata (saved records, accessible labels) but is not displayed, and CMS/Sanity configuration
+ * diagnostics and unavailable-practice notices are suppressed. Developer Studio (`diagnostics`)
+ * and BerryMark Local Preview (`preview`) retain the translation and full diagnostic wording.
+ * `primary` marks the Challenge's focal passage ("Focus Scripture").
  */
 export function resolveScripturePanelCopy(
   scripture: CmsScripture,
@@ -89,10 +89,10 @@ export function resolveScripturePanelCopy(
   const { primary = false, preview = false, diagnostics = false } = options
   const showDiagnostics = preview || diagnostics
   const presentation = presentCmsScripture(scripture)
-  const ariaLabel = primary ? 'Primary Scripture' : 'Scripture focus'
-  const showTranslation = Boolean(scripture.translation) && (showDiagnostics || scripture.translation !== 'Not configured')
-  const sectionLabel = `${ariaLabel}${showTranslation ? ` · ${scripture.translation}` : ''}`
-  const citationLabel = `${scripture.reference}${showTranslation ? ` · ${scripture.translation}` : ''}`
+  const ariaLabel = primary ? 'Focus Scripture' : 'Scripture'
+  const translationSuffix = showDiagnostics && scripture.translation ? ` · ${scripture.translation}` : ''
+  const sectionLabel = primary || showDiagnostics ? `${ariaLabel}${translationSuffix}` : null
+  const citationLabel = `${scripture.reference}${translationSuffix}`
   const referenceOnlyNote = showDiagnostics
     ? `Reference only · No passage text supplied${scripture.translation === 'Not configured' ? ' · Translation not configured' : ''}`
     : 'Reference only · Passage text not included'
@@ -111,6 +111,58 @@ export function resolveScripturePanelCopy(
     referenceOnlyNote,
     practiceNote,
   }
+}
+
+/**
+ * Whether an authored Scripture block carries the focus passage equivalently, not merely by name.
+ * It must have the same saved-Scripture identity (reference and translation, so a different
+ * translation is a different passage), and it must supply the quotation wherever the focus
+ * passage does, so a reference-only block never stands in for a provided passage.
+ */
+export function isEquivalentFocusScripture(authored: CmsScripture, focus: CmsScripture): boolean {
+  const authoredKey = createSavedScriptureKey(authored)
+  if (!authoredKey || authoredKey !== createSavedScriptureKey(focus)) return false
+  return focus.textStatus !== 'provided' || authored.textStatus === 'provided'
+}
+
+/**
+ * The player never renders the Challenge's focus Scripture on every screen. Authored Scripture
+ * blocks place it where the teaching wants it; this returns the passage to show once, on the
+ * opening screen, only when no authored screen already carries an equivalent block (see
+ * `isEquivalentFocusScripture`), so the focus quotation and its save identity always stay
+ * reachable. Authored blocks are never altered. Passages that exist only inside collapsed
+ * optional studies do not count as represented.
+ */
+export function resolveFocusScriptureFallback(
+  challenge: Pick<ChallengePlayerChallenge, 'primaryScripture' | 'screens'>,
+): CmsScripture | null {
+  const focus = challenge.primaryScripture
+  const represented = challenge.screens.some(screen =>
+    screen.blocks.some(block => block.type === 'scripture' && isEquivalentFocusScripture(block.scripture, focus)))
+  return represented ? null : focus
+}
+
+function headingKey(value: string): string {
+  return value.normalize('NFC').toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu, '')
+}
+
+/** Whether two headings read the same (case, spacing, and punctuation aside). */
+export function isSameHeading(a: string, b: string): boolean {
+  const left = headingKey(a)
+  return left.length > 0 && left === headingKey(b)
+}
+
+/**
+ * The Challenge's assigned teaching date, taken only from its authoritative calendar slot.
+ * Undated content (no slot, or a slot date that is not a real calendar date) has no teaching date.
+ */
+export function resolveChallengeTeachingDate(
+  challenge: Pick<ChallengePlayerChallenge, 'calendarSlot'>,
+): { isoDate: string; label: string } | null {
+  const isoDate = challenge.calendarSlot?.publicationDate.trim()
+  if (!isoDate) return null
+  const label = formatCmsTeachingDate(isoDate)
+  return label ? { isoDate, label } : null
 }
 
 type ScreenList = readonly Pick<CmsScreen, 'id'>[]

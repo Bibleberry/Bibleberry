@@ -73,15 +73,21 @@ test.describe('Ordinary-Shell ChallengePlayer Controlled Pilot (A2)', () => {
     await expect(page.locator('.lab-challenge-header h1')).toHaveText('Synthetic Player Pilot (Technical Sample)');
     await expect(page.locator('#pilot-screen-overview-title')).toHaveText('Pilot screen one: normal app shell');
     await expect(page.locator('#pilot-screen-overview-title')).toBeFocused();
-    await expect(page.locator('.lab-progress')).toContainText('Challenge screens');
+    // The segmented bar stays; its visible labels are gone, and progress semantics remain.
+    await expect(page.locator('.lab-progress')).not.toContainText('Challenge screens');
+    await expect(page.locator('.lab-progress')).not.toContainText('Screen 1 of 2');
 
     const progressbar = page.getByRole('progressbar', { name: 'Challenge screen position' });
     await expect(progressbar).toHaveAttribute('aria-valuenow', '1');
     await expect(progressbar).toHaveAttribute('aria-valuemax', '2');
     await expect(progressbar).toHaveAttribute('aria-valuetext', 'Screen 1 of 2');
 
-    const primaryScripture = page.locator('section[aria-label="Primary Scripture"]');
-    await expect(primaryScripture).toContainText('Primary Scripture · WEBP');
+    // Nothing authored carries the focus passage, so it appears once, on the opening screen, as
+    // "Focus Scripture" with its reference only (the translation is metadata, not visible text).
+    const primaryScripture = page.locator('section[aria-label="Focus Scripture"]');
+    await expect(primaryScripture).toHaveCount(1);
+    await expect(primaryScripture.locator('.section-label')).toHaveText('Focus Scripture');
+    await expect(primaryScripture).not.toContainText('WEBP');
     await expect(primaryScripture).toContainText('Psalm 23:1');
     await expect(primaryScripture).toContainText('Reference only · Passage text not included');
 
@@ -102,15 +108,14 @@ test.describe('Ordinary-Shell ChallengePlayer Controlled Pilot (A2)', () => {
     const demoStatus = page.locator('.pilot-disclosure__status');
     await expect(demoStatus).toContainText('Challenge not saved · 0 Scripture references saved · Not completed');
 
-    const saveChallengeBtn = page.locator('button.lab-save-challenge');
-    await saveChallengeBtn.click();
-    await expect(saveChallengeBtn).toHaveAttribute('aria-pressed', 'true');
-    await expect(demoStatus).toContainText('Challenge saved · 0 Scripture references saved · Not completed');
+    // Save Challenge is not in the header or on this opening screen; it closes the final screen.
+    await expect(page.locator('.lab-challenge-header button')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Save Challenge|Remove Saved Challenge/ })).toHaveCount(0);
 
     const primarySaveBtn = primaryScripture.locator('button.lab-scripture-save');
     await primarySaveBtn.click();
     await expect(primarySaveBtn).toHaveAttribute('aria-pressed', 'true');
-    await expect(demoStatus).toContainText('Challenge saved · 1 Scripture reference saved (Psalm 23:1) · Not completed');
+    await expect(demoStatus).toContainText('Challenge not saved · 1 Scripture reference saved (Psalm 23:1) · Not completed');
 
     // Forward / Previous screen navigation and heading focus
     await nav.getByRole('button', { name: 'Next' }).click();
@@ -123,6 +128,13 @@ test.describe('Ordinary-Shell ChallengePlayer Controlled Pilot (A2)', () => {
     await nav.getByRole('button', { name: 'Next' }).click();
     await expect(page.locator('#pilot-screen-finish-title')).toBeFocused();
 
+    // Final screen: the focus passage is not repeated, and Save Challenge closes the teaching.
+    await expect(page.locator('.scripture-panel:visible')).toHaveCount(0);
+    const saveChallengeBtn = page.getByRole('button', { name: 'Save Challenge' });
+    await saveChallengeBtn.click();
+    await expect(page.getByRole('button', { name: 'Remove Saved Challenge' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(demoStatus).toContainText('Challenge saved · 1 Scripture reference saved (Psalm 23:1) · Not completed');
+
     // Optional deeper study can be expanded/saved, collapsed, and never gates completion
     const optionalStudy = page.locator('.lab-optional');
     const optionalToggle = optionalStudy.locator('.lab-optional__toggle');
@@ -134,7 +146,7 @@ test.describe('Ordinary-Shell ChallengePlayer Controlled Pilot (A2)', () => {
     const optionalScripturePanel = optionalStudy.locator('.cms-scripture', { hasText: 'Colossians 3:16' });
     await expect(optionalScripturePanel).toContainText('Reference only · Passage text not included');
     await optionalScripturePanel.locator('button.lab-scripture-save').click();
-    await expect(demoStatus).toContainText('2 Scripture references saved (Psalm 23:1, Colossians 3:16) · Not completed');
+    await expect(demoStatus).toContainText('Challenge saved · 2 Scripture references saved (Psalm 23:1, Colossians 3:16) · Not completed');
 
     // Collapse optional study and explicitly complete on final screen
     await optionalToggle.click();
@@ -149,8 +161,8 @@ test.describe('Ordinary-Shell ChallengePlayer Controlled Pilot (A2)', () => {
     await expect(nav.getByRole('button', { name: 'Challenge complete' })).toBeDisabled();
 
     // Removing Challenge bookmark leaves completion and saved Scripture intact
-    await saveChallengeBtn.click();
-    await expect(saveChallengeBtn).toHaveAttribute('aria-pressed', 'false');
+    await page.getByRole('button', { name: 'Remove Saved Challenge' }).click();
+    await expect(page.getByRole('button', { name: 'Save Challenge' })).toHaveAttribute('aria-pressed', 'false');
     await expect(demoStatus).toContainText('Challenge not saved · 2 Scripture references saved (Psalm 23:1, Colossians 3:16) · Challenge completed');
 
     // Verify strict zero-write storage isolation across prototype, both Labs, and sessionStorage
