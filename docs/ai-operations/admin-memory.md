@@ -96,6 +96,7 @@ These are not to be revived without a new reason:
 - In-app editorial approval gates.
 - Per-passage Scripture rights and source proofs.
 - Automatic News generation.
+- The Copper Turnstile batch-merge coordinator ([#202](https://github.com/Bibleberry/Bibleberry/issues/202)). Removed December 2, 2026 because it was unreliable and added complexity. Aaron merges PRs in GitHub, and no replacement automation is wanted. The last version of its [runbook](https://github.com/Bibleberry/Bibleberry/blob/0a61b42af945aa86b7af6017923bdf8408537329/docs/testing/merge-queue-integration.md) and [workflow](https://github.com/Bibleberry/Bibleberry/blob/0a61b42af945aa86b7af6017923bdf8408537329/.github/workflows/merge-queue-batch.yml) is kept in history.
 
 ## How Aaron likes to work
 

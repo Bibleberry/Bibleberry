@@ -76,8 +76,6 @@ The engineer then investigates, designs, implements, integrates, simplifies and 
 
 All agents and Aaron currently post from one shared GitHub account, so a GitHub approval cannot prove independent review. Aaron's merge is the acceptance act.
 
-**Batch coordinator.** The Copper Turnstile batch coordinator is optional tooling. It is never needed for an ordinary merge. Its code still expects the structured review comment format it was built around; see its [runbook](testing/merge-queue-integration.md). Changing it is separate CI work ([#202](https://github.com/Bibleberry/Bibleberry/issues/202)).
-
 **Release.** Production deployment, production publishing and any live-service write need Aaron's explicit authorization for that operation. Merged is not released.
 
 ## 6. Safety and scope
