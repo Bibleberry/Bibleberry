@@ -44,7 +44,6 @@ const syntheticPilotChallenge: ChallengePlayerChallenge = {
     translation: 'WEBP',
     textStatus: 'referenceOnly',
     practiceStatus: 'notConfigured',
-    usageRightsConfirmed: false,
   },
   screens: [
     {
@@ -110,7 +109,6 @@ const syntheticPilotChallenge: ChallengePlayerChallenge = {
               translation: 'WEBP',
               textStatus: 'referenceOnly',
               practiceStatus: 'notConfigured',
-              usageRightsConfirmed: false,
             },
           ],
         },

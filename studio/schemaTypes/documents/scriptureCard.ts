@@ -198,7 +198,7 @@ export const scriptureCard = defineType({
           name: 'translation',
           title: 'Translation or edition',
           type: 'string',
-          description: 'For example, WEBP, or "Not configured" for reference-only synthetic test fixtures.',
+          description: 'Normally WEBP, the ministry\'s launch translation.',
           validation: Rule =>
             Rule.required().custom(value =>
               isNonEmptyString(value) ? true : 'Specify the Bible translation or "Not configured".',
@@ -206,11 +206,11 @@ export const scriptureCard = defineType({
         }),
         defineField({
           name: 'usageRightsConfirmed',
-          title: 'Scripture translation usage rights confirmed',
+          title: 'Retired Scripture rights flag',
           type: 'boolean',
-          initialValue: false,
-          description:
-            'Must be true whenever a specific Bible translation/text (other than "Not configured") is quoted in the Card graphic or accessible transcription.',
+          hidden: true,
+          readOnly: true,
+          description: 'Retired. Bibleberry quotes the public-domain WEBP; this legacy value is ignored.',
         }),
       ],
       validation: Rule => Rule.required(),
@@ -440,20 +440,7 @@ export const scriptureCard = defineType({
         })
       }
 
-      // 3. Scripture translation & artwork rights confirmation
-      const translation = doc.scriptureCitation?.translation
-      if (
-        isNonEmptyString(translation) &&
-        translation.trim().toLowerCase() !== 'not configured' &&
-        doc.scriptureCitation?.usageRightsConfirmed !== true
-      ) {
-        issues.push({
-          message:
-            'Confirm Scripture translation usage rights when a Bible translation is specified (or set translation to "Not configured" for reference-only synthetic fixtures).',
-          path: ['scriptureCitation', 'usageRightsConfirmed'],
-        })
-      }
-
+      // 3. Artwork rights confirmation (the Scripture citation itself needs no rights flag)
       if (doc.rightsAndAttribution?.usageRightsConfirmed !== true) {
         issues.push({
           message: 'Confirm artwork usage rights before publishing or linking this Card.',

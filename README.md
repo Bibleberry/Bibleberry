@@ -1,21 +1,21 @@
 # Bibleberry
 
-> **November 19 status reconciliation:** [Application Development Roadmap](docs/product/application-development-roadmap.md) remains the **single authoritative six-phase implementation sequence**. [Current Project Status](docs/project/current-status.md) now records later merged work, and [Internal Alpha Readiness](docs/project/internal-alpha-readiness.md) distinguishes local implementation from fully verified integrated/hosted behavior. [Roosting Falcon #260](https://github.com/Bibleberry/Bibleberry/issues/260) tracks the GitHub backlog and project-level acceptance. The [approved reader experience](docs/product/2026-11-08-approved-reader-experience-and-month-screen.md) and [CMS architecture](docs/architecture/content-management-and-publishing.md) retain their product/editorial authority. Dated prototypes and older priorities below are historical.
+> **Working on Bibleberry?** Start with [Current Status](docs/project/current-status.md). AI agents follow [`AGENTS.md`](AGENTS.md) and the [AI Development Protocol](docs/ai-development-protocol.md). Aaron's continuing AI collaborator is [Admin](docs/ai-operations/departments/general-administration.md), and its project memory is [Admin memory](docs/ai-operations/admin-memory.md).
 
 A mobile-first biblical formation prototype built with React, TypeScript, Vite, and CSS. **Bibleberry is a temporary app-name placeholder.** Realigned is Alexis Waid’s podcast, and Spiritually Hungry is the business entity.
 
 ## Project handoff and development roadmap
 
-**Knowledge navigation:** At appointment use the [continuity standard](docs/ai-operations/handoff-standard.md) and relevant role charter. Retrieve the following sources when the task needs them; verify live GitHub evidence at the point of action.
+**Knowledge navigation:** retrieve these sources as the task needs them, and check live GitHub state when acting on it.
 
-1. [**Current Project Status**](docs/project/current-status.md): latest accepted build, verified staging evidence, limitations and next recommended assignment; verify fresh GitHub refs/Issues/PRs.
+1. [**Current Project Status**](docs/project/current-status.md): where the project stands, active work and next steps.
 2. [**Single Product & Application Development Roadmap**](docs/product/application-development-roadmap.md): the **only authoritative implementation sequence**, organized into six dependency phases while preserving workstream IDs R01–R21 and R08A.
 3. [**Approved Reader Experience**](docs/product/2026-11-08-approved-reader-experience-and-month-screen.md): product behavior for Hub, Month Screen, Shelf, Library, monthly discoveries, Scripture Cards, Finish and announcements.
 4. [**CMS Content Management & Publishing Architecture**](docs/architecture/content-management-and-publishing.md): editorial schemas/workflows and all 80 November 9 decisions; its original Phase A–G planning outline does **not** supersede the canonical roadmap.
 5. [**R08A-0 Technical Architecture (Revision 2)**](docs/architecture/r08a-0-monthly-publication-release-contract.md): documented month/series identity, local-day release contract, API payloads and six proposed implementation assignments, starting with consumer-first R08A-1.
-6. [**AI Development Protocol**](docs/ai-development-protocol.md): branch/PR/review discipline, document authority and how agents continue without relying on a chat history.
+6. [**AI Development Protocol**](docs/ai-development-protocol.md): who decides, commissions, branches and PRs, verification, merging and safety.
 
-The initial [November 5, 2026 status baseline](docs/project/status-history/2026-11-05.md) remains a historical snapshot. [Planning Issue #34](https://github.com/Bibleberry/Bibleberry/issues/34) is **closed**; scoped Issues and pull requests track actual engineering work. Accepted private staging proof: [R05 #62](https://github.com/Bibleberry/Bibleberry/issues/62) and [#63](https://github.com/Bibleberry/Bibleberry/issues/63). R08A-0 design [Revision 2](docs/architecture/r08a-0-monthly-publication-release-contract.md) has been drafted and independently reviewed. **Current engineering handoff (November 19):** R08A-1 and subsequent monthly publishing/reader slices have since merged. For the actual present-day gaps, use [Roosting Falcon #260](https://github.com/Bibleberry/Bibleberry/issues/260), [Current Project Status](docs/project/current-status.md), and the [Internal Alpha Readiness register](docs/project/internal-alpha-readiness.md). Do not treat the November 9 R08A-1 proposal as the current queue.
+Dated documents (the [November 5 baseline](docs/project/status-history/2026-11-05.md), the R08A-0 proposal sequence, older handoffs) are historical. Accepted private staging proof: [R05 #62](https://github.com/Bibleberry/Bibleberry/issues/62) and [#63](https://github.com/Bibleberry/Bibleberry/issues/63).
 
 ## Run locally
 

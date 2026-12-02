@@ -49,6 +49,7 @@ export async function persistGatewayMonthProgressAwards(
 
   const { progress, serverContext } = result
   if (expectedMonthId !== undefined && progress.monthId !== expectedMonthId) return 0
+  if (progress.releaseContractVersion === 2 || progress.rosterVersion === undefined) return 0
   const awards = admitGatewayMonthProgressAwards({
     ok: true,
     serverContext,
@@ -148,19 +149,20 @@ async function reconcileMonthAwards(input: FinishedChallengeMonthAwardInput): Pr
   const authorizedDate = parseLocalCalendarDate(monthResult.serverContext.authorizedLocalDate)
   if (!authorizedDate) return 'unverifiedMonth'
 
+  const isV2 = monthResult.month.releaseContractVersion === 2
   const challengeSlots = monthResult.month.slots.filter(
     slot => slot.availability === 'available' && slot.challengeId === challengeId,
   )
   if (
     challengeSlots.length !== 1
     || challengeSlots[0]?.date !== publicationDate
-    || challengeSlots[0].date > authorizedDate
+    || (!isV2 && challengeSlots[0].date > authorizedDate)
   ) {
     return 'unverifiedMonth'
   }
 
   const releasedSlots = monthResult.month.slots.filter(
-    slot => slot.availability === 'available' && slot.date <= authorizedDate,
+    slot => slot.availability === 'available' && (isV2 || slot.date <= authorizedDate),
   )
   const completedChallengeIds = extractCompletedCmsChallengeIdsForMonth(
     completionSnapshot.data,

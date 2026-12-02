@@ -1,4 +1,9 @@
-import {hasChallengeReleasePolicy, monthlyReleaseContract} from '../../src/gateway/monthlyRelease'
+import {
+  hasChallengeReleasePolicy,
+  isValidMonthlyManagedChallengeMarkers,
+  monthlyReleaseContract,
+  validateMonthlySchedule,
+} from '../../src/gateway/monthlyRelease'
 import {isReleasedCard, isScheduledMonth} from '../../src/gateway/publicationIntent'
 import {
   ASSET_REVISION_PATTERN,
@@ -117,6 +122,7 @@ function evaluateChallengeMetadata(
   baseId: string,
   published: ChallengeMetadata | undefined,
   draft: ChallengeMetadata | undefined,
+  expectedContract: 'legacy' | 'v2' = 'legacy',
 ): {
   presence: DocumentPresenceState
   publishedReady: boolean
@@ -155,8 +161,11 @@ function evaluateChallengeMetadata(
   }
 
   const target = published ?? draft!
-  if (hasChallengeReleasePolicy(target)) {
-    blockingIssues.push(`Challenge "${baseId}" has a release policy that requires a compatible monthly reader.`)
+  if (expectedContract === 'legacy' && hasChallengeReleasePolicy(target)) {
+    blockingIssues.push(`Challenge "${baseId}" declares a releasePolicy marker that is incompatible with legacy monthly delivery.`)
+  }
+  if (expectedContract === 'v2' && !isValidMonthlyManagedChallengeMarkers(target)) {
+    blockingIssues.push(`Challenge "${baseId}" must declare releasePolicy: "monthly" without a standalone releaseAt field for version 2 monthly delivery.`)
   }
   let isWithdrawn = false
   let hasScriptureRightsIssue = false
@@ -214,16 +223,12 @@ function evaluateChallengeMetadata(
       hasScriptureRightsIssue = true
       blockingIssues.push(`Challenge "${baseId}" contains passage text while textStatus is "referenceOnly".`)
     }
-    if (target.hasScripturePassage && target.scriptureRightsConfirmed !== true) {
-      hasScriptureRightsIssue = true
-      blockingIssues.push(`Challenge "${baseId}" includes passage text without confirmed app usage rights.`)
-    }
     if (
       target.practiceStatus === 'configured' &&
-      (target.scriptureTextStatus !== 'provided' || !target.hasScripturePassage || target.scriptureRightsConfirmed !== true)
+      (target.scriptureTextStatus !== 'provided' || !target.hasScripturePassage)
     ) {
       hasScriptureRightsIssue = true
-      blockingIssues.push(`Challenge "${baseId}" configures memorization practice without provided, rights-cleared passage text.`)
+      blockingIssues.push(`Challenge "${baseId}" configures memorization practice without provided passage text.`)
     }
   }
 
@@ -341,22 +346,8 @@ function evaluateLinkedCardMetadata(
   if (!isNonEmptyString(target.scriptureReference)) {
     blockingIssues.push(`Scripture Card "${cardBaseId}" is missing required scriptureCitation.reference.`)
   }
-  if (
-    target.scriptureRightsConfirmed !== undefined &&
-    target.scriptureRightsConfirmed !== null &&
-    typeof target.scriptureRightsConfirmed !== 'boolean'
-  ) {
-    blockingIssues.push(
-      `Scripture Card "${cardBaseId}" has an invalid scriptureCitation.usageRightsConfirmed value (must be boolean).`,
-    )
-  }
   if (!isNonEmptyString(target.translation)) {
     blockingIssues.push(`Scripture Card "${cardBaseId}" is missing required scriptureCitation.translation.`)
-  } else if (
-    target.translation.trim().toLowerCase() !== 'not configured' &&
-    target.scriptureRightsConfirmed !== true
-  ) {
-    blockingIssues.push(`Scripture Card "${cardBaseId}" is missing confirmed Scripture translation usage rights (${target.translation}).`)
   }
 
   if (presence === 'publishedWithDraftEdits') {
@@ -465,6 +456,262 @@ function buildEmptyFailClosedReport(
   }
 }
 
+function evaluateV2MonthlyReadiness(
+  snapshot: ReadinessDatasetSnapshot,
+  evaluatedAtIso: string,
+): MonthlyReadinessReport {
+  const parsedYM = parseYearMonth(snapshot.yearMonth)!
+  const expectedDays = daysInMonth(parsedYM.year, parsedYM.month)
+  const expectedMonthId = `month-${snapshot.yearMonth}`
+  const monthEditorTarget = makeMonthEditorTarget(snapshot.yearMonth)
+  const findings: ReadinessFinding[] = []
+
+  const published = snapshot.monthPublished
+  const draft = snapshot.monthDraft
+  const monthPresence = computePresence(published, draft)
+  const doc = published ?? draft!
+
+  if ((snapshot.nonConformingMonths?.length ?? 0) > 0) {
+    findings.push({
+      id: 'v2-non-conforming-month',
+      severity: 'blocking',
+      category: 'identity',
+      perspective: 'both',
+      message: `Found non-conforming monthlyPublication document(s) for ${snapshot.yearMonth}.`,
+      editorTarget: monthEditorTarget,
+    })
+  }
+  if (!published) {
+    findings.push({
+      id: 'v2-month-draft-only',
+      severity: 'blocking',
+      category: 'identity',
+      perspective: 'draft',
+      message: `Version 2 month "${expectedMonthId}" exists only as a draft and is not published.`,
+      editorTarget: monthEditorTarget,
+    })
+  }
+  if (doc.withdrawn === true) {
+    findings.push({
+      id: 'v2-month-withdrawn',
+      severity: 'blocking',
+      category: 'publication',
+      perspective: published ? 'published' : 'draft',
+      message: `Version 2 month "${expectedMonthId}" is marked withdrawn.`,
+      editorTarget: monthEditorTarget,
+    })
+  }
+  if (!isNonEmptyString(doc.title)) {
+    findings.push({
+      id: 'v2-month-missing-title',
+      severity: 'blocking',
+      category: 'publication',
+      perspective: published ? 'published' : 'draft',
+      message: `Version 2 month "${expectedMonthId}" is missing a title.`,
+      editorTarget: monthEditorTarget,
+    })
+  }
+  if (doc.hasCoverImage && !doc.hasCoverImageAlt) {
+    findings.push({
+      id: 'v2-month-cover-alt',
+      severity: 'blocking',
+      category: 'publication',
+      perspective: published ? 'published' : 'draft',
+      message: `Version 2 month "${expectedMonthId}" has a cover image without alt text.`,
+      editorTarget: monthEditorTarget,
+    })
+  }
+
+  const isScheduled = isScheduledMonth(doc)
+  if (!isScheduled) {
+    findings.push({
+      id: 'v2-month-held',
+      severity: 'needsReview',
+      category: 'publication',
+      path: 'publicationStatus',
+      perspective: published ? 'published' : 'draft',
+      message: `Version 2 month "${expectedMonthId}" is currently held for release.`,
+      editorTarget: monthEditorTarget,
+    })
+  }
+
+  const scheduleDoc = {
+    ...(doc as unknown as Record<string, unknown>),
+    _id: stripDraftPrefix(doc._id),
+  }
+  const schedule = validateMonthlySchedule(scheduleDoc)
+  let scheduledCount = 0
+  let readyChallengeCount = 0
+  let withdrawnSlotCount = 0
+  let crossMonthConflictCount = 0
+  const slotDiagnostics: MonthlyReadinessReport['slots'] = []
+
+  if (!schedule.ok) {
+    findings.push({
+      id: `v2-invalid-schedule-${schedule.reason}`,
+      severity: 'blocking',
+      category: 'calendar',
+      perspective: published ? 'published' : 'draft',
+      message: `Version 2 monthly schedule is invalid (${schedule.reason}).`,
+      editorTarget: monthEditorTarget,
+    })
+  } else {
+    const otherPublishedByChallenge = new Map<string, string[]>()
+    for (const other of snapshot.otherPublishedMonths ?? []) {
+      for (const ref of other.challengeRefs ?? []) {
+        const baseRef = stripDraftPrefix(ref)
+        const list = otherPublishedByChallenge.get(baseRef) ?? []
+        list.push(other.yearMonth || other._id)
+        otherPublishedByChallenge.set(baseRef, list)
+      }
+    }
+
+    const hasPreviewScreens =
+      (doc.introduction?.previewScreenCount ?? 0) > 0
+      && (doc.introduction?.previewScreensMissingBlocksCount ?? 0) === 0
+      && (doc.introduction?.previewScreensInvalidBlockCount ?? 0) === 0
+    const hasWelcomeScreen =
+      doc.introduction?.hasWelcomeScreen === true
+      && (doc.introduction?.welcomeBlockCount ?? 0) > 0
+      && (doc.introduction?.welcomeInvalidBlockCount ?? 0) === 0
+
+    const scheduledSlots = schedule.slots.filter(
+      (s): s is Extract<typeof s, {status: 'scheduled'}> => s.status === 'scheduled',
+    )
+    scheduledCount = scheduledSlots.length
+
+    if (schedule.previewAvailableAt !== undefined && !hasPreviewScreens) {
+      findings.push({
+        id: 'v2-preview-screens-invalid',
+        severity: 'blocking',
+        category: 'introduction',
+        perspective: published ? 'published' : 'draft',
+        message: 'Version 2 preview schedule requires valid non-empty introduction preview screens.',
+        editorTarget: monthEditorTarget,
+      })
+    }
+    if (scheduledSlots.length > 0 && (!hasPreviewScreens || !hasWelcomeScreen)) {
+      findings.push({
+        id: 'v2-teaching-intro-invalid',
+        severity: 'blocking',
+        category: 'introduction',
+        perspective: published ? 'published' : 'draft',
+        message: 'Version 2 teaching delivery requires valid introduction preview screens and a Welcome screen.',
+        editorTarget: monthEditorTarget,
+      })
+    }
+
+    for (const slot of schedule.slots) {
+      if (slot.status === 'break') continue
+      if (slot.status === 'withdrawn') {
+        withdrawnSlotCount += 1
+        continue
+      }
+      const baseId = slot.challengeId
+      const chResult = evaluateChallengeMetadata(
+        baseId,
+        snapshot.publishedChallenges[baseId],
+        snapshot.draftChallenges[baseId],
+        'v2',
+      )
+      const conflicts = otherPublishedByChallenge.get(baseId) ?? []
+      if (conflicts.length > 0) {
+        crossMonthConflictCount += 1
+        chResult.blockingIssues.push(
+          `Challenge "${baseId}" is also assigned to published month(s): ${conflicts.join(', ')}.`,
+        )
+      }
+      if (chResult.publishedReady && conflicts.length === 0) {
+        readyChallengeCount += 1
+      }
+      for (const msg of chResult.blockingIssues) {
+        findings.push({
+          id: `v2-slot-${slot.date}-${baseId}`,
+          severity: 'blocking',
+          category: 'challenge',
+          perspective: published ? 'published' : 'draft',
+          message: msg,
+          editorTarget: makeChallengeEditorTarget(baseId),
+        })
+      }
+      for (const msg of chResult.reviewIssues) {
+        findings.push({
+          id: `v2-slot-review-${slot.date}-${baseId}`,
+          severity: 'needsReview',
+          category: 'challenge',
+          perspective: 'draft',
+          message: msg,
+          editorTarget: makeChallengeEditorTarget(baseId),
+        })
+      }
+      slotDiagnostics.push({
+        dayOfMonth: slot.dayOfMonth,
+        expectedDate: slot.date,
+        actualDate: slot.date,
+        slotKey: `day-${String(slot.dayOfMonth).padStart(2, '0')}`,
+        slotStatus: 'scheduled',
+        challengeBaseId: baseId,
+        challengeTitle: chResult.title,
+        presence: chResult.presence,
+        publishedReady: chResult.publishedReady && conflicts.length === 0,
+        issues: [...chResult.blockingIssues, ...chResult.reviewIssues],
+        editorTarget: makeChallengeEditorTarget(baseId),
+      })
+    }
+  }
+
+  const blockingCount = findings.filter(f => f.severity === 'blocking').length
+  const needsReviewCount = findings.filter(f => f.severity === 'needsReview').length
+  const overallStatus: OverallReadinessStatus =
+    blockingCount > 0 ? 'blocked' : needsReviewCount > 0 ? 'needsReview' : 'checksPass'
+
+  const base = buildEmptyFailClosedReport(snapshot, evaluatedAtIso, {
+    id: 'v2-placeholder',
+    severity: 'informational',
+    category: 'identity',
+    perspective: 'both',
+    message: '',
+  })
+
+  return {
+    ...base,
+    overallStatus,
+    counts: {
+      blocking: blockingCount,
+      needsReview: needsReviewCount,
+      informational: 0,
+      unknown: 0,
+    },
+    monthSummary: {
+      ...base.monthSummary,
+      exists: true,
+      presence: monthPresence,
+      activeSourcePerspective: published ? 'published' : 'draft',
+      title: doc.title,
+      publicationStatus: doc.publicationStatus ?? doc.editorialStatus,
+      withdrawn: doc.withdrawn === true,
+    },
+    calendarSummary: {
+      expectedDays,
+      presentSlots: schedule.ok ? schedule.slots.length : 0,
+      scheduledSlots: scheduledCount,
+      withdrawnSlots: withdrawnSlotCount,
+      unassignedSlots: 0,
+      duplicateIntraMonthRefs: 0,
+      crossMonthPublishedCollisions: crossMonthConflictCount,
+      crossMonthDraftCollisions: 0,
+    },
+    challengeSummary: {
+      ...base.challengeSummary,
+      distinctScheduledCount: scheduledCount,
+      publishedAndReadyCount: readyChallengeCount,
+      missingCount: Math.max(0, scheduledCount - readyChallengeCount),
+    },
+    findings,
+    slots: slotDiagnostics,
+  }
+}
+
 export function evaluateMonthlyReadiness(
   snapshot: ReadinessDatasetSnapshot,
   evaluatedAtIso = new Date().toISOString(),
@@ -500,15 +747,19 @@ export function evaluateMonthlyReadiness(
   }
 
   const monthRecords = [snapshot.monthDraft, snapshot.monthPublished, ...(snapshot.nonConformingMonths ?? [])]
-  if (monthRecords.some(record => record && monthlyReleaseContract({...record}) !== 'legacy')) {
+  if (monthRecords.some(record => record && monthlyReleaseContract({...record}) === 'invalid')) {
     return buildEmptyFailClosedReport(snapshot, evaluatedAtIso, {
-      id: 'release-version-withheld',
+      id: 'release-version-invalid',
       severity: 'blocking',
       category: 'identity',
       perspective: 'both',
-      message: 'Versioned monthly delivery is withheld until Studio and the serving and rollback readers support it.',
+      message: 'Month document contains invalid, explicit-null, or mixed release contract markers.',
       editorTarget: makeMonthEditorTarget(snapshot.yearMonth),
     })
+  }
+  const activeContractRecord = snapshot.monthPublished ?? snapshot.monthDraft
+  if (activeContractRecord && monthlyReleaseContract({...activeContractRecord}) === 'v2') {
+    return evaluateV2MonthlyReadiness(snapshot, evaluatedAtIso)
   }
 
   const parsedYM = parseYearMonth(snapshot.yearMonth)!

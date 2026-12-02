@@ -935,7 +935,6 @@ test('preserves keyed scripture identity in optional-study block and verifies ga
                 translation: 'WEB',
                 textStatus: 'provided',
                 passage: 'He makes me lie down in green pastures.',
-                usageRightsConfirmed: true,
                 practiceStatus: 'configured',
               },
             ],
@@ -982,25 +981,24 @@ test('preserves keyed scripture identity in optional-study block and verifies ga
       assert.equal(mappedBlock.scriptures[0].reference, 'Psalm 23:2')
       assert.equal(mappedBlock.scriptures[0].passage, 'He makes me lie down in green pastures.')
       assert.equal(mappedBlock.scriptures[0].practiceStatus, 'configured')
-      assert.equal(mappedBlock.scriptures[0].usageRightsConfirmed, true)
+      assert.equal(Object.hasOwn(mappedBlock.scriptures[0], 'usageRightsConfirmed'), false)
     }
   }
 })
 
 // ---------------------------------------------------------------------------
-// 15. Scripture Usage Rights Validation and Restricted Passage Withholding
+// 15. Scripture structure validation: malformed Scripture fails closed; supplied text is delivered
 // ---------------------------------------------------------------------------
 
-test('withholds Scripture passage text and fails closed (404) when usage rights are unconfirmed', async () => {
-  // Case A: Primary scripture with provided text but usageRightsConfirmed: false
+test('fails closed (404) on malformed Scripture and delivers publisher-supplied passages without a rights flag', async () => {
+  // Case A: Primary scripture marked reference-only but carrying passage text
   {
     const unconfirmedPrimary = makeValidChallengeDoc({
       primaryScripture: {
         reference: 'John 3:16',
         translation: 'ESV',
-        textStatus: 'provided',
-        passage: 'RESTRICTED_PRIMARY_PASSAGE_TEXT',
-        usageRightsConfirmed: false, // NOT CONFIRMED!
+        textStatus: 'referenceOnly',
+        passage: 'RESTRICTED_PRIMARY_PASSAGE_TEXT', // reference-only with text: malformed
         practiceStatus: 'notConfigured',
       },
     })
@@ -1038,7 +1036,7 @@ test('withholds Scripture passage text and fails closed (404) when usage rights 
     assert.equal(text.includes('RESTRICTED_REFERENCE_PASSAGE_TEXT'), false)
   }
 
-  // Case C: Regular scriptureBlock with passage but unconfirmed usage rights
+  // Case C: Regular scriptureBlock marked reference-only but carrying passage text
   {
     const unconfirmedScriptureBlock = makeValidChallengeDoc({
       screens: [
@@ -1054,9 +1052,8 @@ test('withholds Scripture passage text and fails closed (404) when usage rights 
               scripture: {
                 reference: 'Romans 8:28',
                 translation: 'ESV',
-                textStatus: 'provided',
-                passage: 'RESTRICTED_BLOCK_PASSAGE_TEXT',
-                usageRightsConfirmed: false, // NOT CONFIRMED!
+                textStatus: 'referenceOnly',
+                passage: 'RESTRICTED_BLOCK_PASSAGE_TEXT', // reference-only with text: malformed
                 practiceStatus: 'notConfigured',
               },
             },
@@ -1075,7 +1072,7 @@ test('withholds Scripture passage text and fails closed (404) when usage rights 
     assert.equal(text.includes('RESTRICTED_BLOCK_PASSAGE_TEXT'), false)
   }
 
-  // Case D: optionalStudyBlock with scripture having unconfirmed rights
+  // Case D: optionalStudyBlock with malformed nested Scripture
   {
     const unconfirmedOptionalStudy = makeValidChallengeDoc({
       screens: [
@@ -1097,9 +1094,8 @@ test('withholds Scripture passage text and fails closed (404) when usage rights 
                   _type: 'scriptureReference',
                   reference: 'Romans 8:28',
                   translation: 'ESV',
-                  textStatus: 'provided',
-                  passage: 'RESTRICTED_OPTIONAL_PASSAGE_TEXT',
-                  usageRightsConfirmed: false, // NOT CONFIRMED!
+                  textStatus: 'referenceOnly',
+                  passage: 'RESTRICTED_OPTIONAL_PASSAGE_TEXT', // reference-only with text: malformed
                   practiceStatus: 'notConfigured',
                 },
               ],
@@ -1119,7 +1115,7 @@ test('withholds Scripture passage text and fails closed (404) when usage rights 
     assert.equal(text.includes('RESTRICTED_OPTIONAL_PASSAGE_TEXT'), false)
   }
 
-  // Case E: Catalog endpoint excludes items with unlicensed primary scripture
+  // Case E: Catalog endpoint excludes items with malformed primary scripture
   {
     const unconfirmedCatalogItem = makeValidChallengeDoc({
       _id: 'doc-unlicensed-primary',
@@ -1129,9 +1125,8 @@ test('withholds Scripture passage text and fails closed (404) when usage rights 
       primaryScripture: {
         reference: 'Romans 8:28',
         translation: 'ESV',
-        textStatus: 'provided',
+        textStatus: 'referenceOnly',
         passage: 'RESTRICTED_CATALOG_PASSAGE_TEXT',
-        usageRightsConfirmed: false,
         practiceStatus: 'notConfigured',
       },
     })
@@ -1150,15 +1145,16 @@ test('withholds Scripture passage text and fails closed (404) when usage rights 
     assert.equal(text.includes('Unlicensed Primary Title'), false)
   }
 
-  // Case F: Challenge detail with non-boolean truthy usageRightsConfirmed ("false", 1) fails closed (404)
-  for (const nonBooleanTruthy of ['false', 1, 'no', 'true'] as const) {
+  // Case F: Publisher-supplied WEBP passage text is delivered on detail without any rights flag,
+  // and a legacy stored `usageRightsConfirmed` value (of any shape) is ignored and never echoed.
+  for (const legacyFlag of [undefined, false, 'false', 1, true] as const) {
     const detailDoc = makeValidChallengeDoc({
       primaryScripture: {
         reference: 'John 3:16',
-        translation: 'ESV',
+        translation: 'WEBP',
         textStatus: 'provided',
-        passage: `RESTRICTED_TRUTHY_DETAIL_${String(nonBooleanTruthy)}`,
-        usageRightsConfirmed: nonBooleanTruthy as unknown as boolean,
+        passage: `For God so loved the world ${String(legacyFlag)}`,
+        ...(legacyFlag === undefined ? {} : { usageRightsConfirmed: legacyFlag as unknown as boolean }),
         practiceStatus: 'notConfigured',
       },
     })
@@ -1168,24 +1164,27 @@ test('withholds Scripture passage text and fails closed (404) when usage rights 
       getNow: () => new Date('2026-11-07T12:00:00Z'),
       fetchImpl: mockFetch,
     })
-    assert.equal(res.status, 404)
-    const text = await res.text()
-    assert.equal(text.includes(`RESTRICTED_TRUTHY_DETAIL_${String(nonBooleanTruthy)}`), false)
+    assert.equal(res.status, 200)
+    const body = await res.json() as { challenge: { primaryScripture: Record<string, unknown> } }
+    assert.equal(body.challenge.primaryScripture.passage, `For God so loved the world ${String(legacyFlag)}`)
+    assert.equal(body.challenge.primaryScripture.translation, 'WEBP')
+    assert.equal(Object.hasOwn(body.challenge.primaryScripture, 'usageRightsConfirmed'), false)
+    const mapped = mapPublishedChallenge(body.challenge)
+    assert.equal(mapped.ok, true)
   }
 
-  // Case G: Catalog endpoint with non-boolean truthy usageRightsConfirmed ("false", 1) fails closed (excluded)
-  for (const nonBooleanTruthy of ['false', 1, 'no', 'true'] as const) {
+  // Case G: Catalog endpoint includes publisher-supplied passages without a rights flag.
+  {
     const catalogDoc = makeValidChallengeDoc({
-      _id: `doc-truthy-rights-${String(nonBooleanTruthy)}`,
-      slug: `truthy-rights-${String(nonBooleanTruthy)}`,
-      title: `Truthy Rights Title ${String(nonBooleanTruthy)}`,
+      _id: 'doc-webp-catalog',
+      slug: 'webp-catalog',
+      title: 'WEBP Catalog Title',
       unapprovedBlockCount: 0,
       primaryScripture: {
         reference: 'Romans 8:28',
-        translation: 'ESV',
+        translation: 'WEBP',
         textStatus: 'provided',
-        passage: `RESTRICTED_TRUTHY_CATALOG_${String(nonBooleanTruthy)}`,
-        usageRightsConfirmed: nonBooleanTruthy as unknown as boolean,
+        passage: 'We know that all things work together for good',
         practiceStatus: 'notConfigured',
       },
     })
@@ -1197,11 +1196,8 @@ test('withholds Scripture passage text and fails closed (404) when usage rights 
     })
     assert.equal(res.status, 200)
     const body = await res.json() as { ok: boolean; challenges: unknown[] }
-    assert.equal(body.ok, true)
-    assert.equal(body.challenges.length, 0) // Excluded!
-    const text = JSON.stringify(body)
-    assert.equal(text.includes(`RESTRICTED_TRUTHY_CATALOG_${String(nonBooleanTruthy)}`), false)
-    assert.equal(text.includes(`Truthy Rights Title ${String(nonBooleanTruthy)}`), false)
+    assert.equal(body.challenges.length, 1)
+    assert.equal(JSON.stringify(body).includes('We know that all things work together for good'), true)
   }
 })
 

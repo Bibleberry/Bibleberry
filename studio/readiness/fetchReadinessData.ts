@@ -1,4 +1,8 @@
-import {CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ, MONTH_RELEASE_MARKERS_GROQ} from '../../src/gateway/query'
+import {
+  CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ,
+  MONTH_RELEASE_EVIDENCE_GROQ,
+  SLOT_RELEASE_EVIDENCE_GROQ,
+} from '../../src/gateway/query'
 import {
   ALLOWED_CHALLENGE_BLOCK_TYPES,
   ALLOWED_INTRO_BLOCK_TYPES,
@@ -31,7 +35,7 @@ const INTRO_BLOCK_TYPES_GROQ = JSON.stringify(ALLOWED_INTRO_BLOCK_TYPES)
  */
 function buildInvalidScriptureCoreGroq(prefix: string): string {
   const field = (name: string) => (prefix === '@' ? name : `${prefix}.${name}`)
-  return `(!defined(${field('reference')}) || length(${field('reference')}) == 0 || !defined(${field('translation')}) || length(${field('translation')}) == 0 || !(${field('textStatus')} in ["provided", "referenceOnly"]) || !(${field('practiceStatus')} in ["configured", "notConfigured"]) || (${field('textStatus')} == "provided" && (!defined(${field('passage')}) || length(${field('passage')}) == 0)) || (${field('textStatus')} == "referenceOnly" && defined(${field('passage')}) && length(${field('passage')}) > 0) || (defined(${field('passage')}) && length(${field('passage')}) > 0 && ${field('usageRightsConfirmed')} != true) || (${field('practiceStatus')} == "configured" && (${field('textStatus')} != "provided" || !defined(${field('passage')}) || length(${field('passage')}) == 0 || ${field('usageRightsConfirmed')} != true)))`
+  return `(!defined(${field('reference')}) || length(${field('reference')}) == 0 || !defined(${field('translation')}) || length(${field('translation')}) == 0 || !(${field('textStatus')} in ["provided", "referenceOnly"]) || !(${field('practiceStatus')} in ["configured", "notConfigured"]) || (${field('textStatus')} == "provided" && (!defined(${field('passage')}) || length(${field('passage')}) == 0)) || (${field('textStatus')} == "referenceOnly" && defined(${field('passage')}) && length(${field('passage')}) > 0) || (${field('practiceStatus')} == "configured" && (${field('textStatus')} != "provided" || !defined(${field('passage')}) || length(${field('passage')}) == 0)))`
 }
 
 const INVALID_INTRO_BLOCK_PREDICATE_GROQ = `!defined(_key) || length(_key) == 0 || !(_type in ${INTRO_BLOCK_TYPES_GROQ}) || (_type == "scriptureBlock" && ${buildInvalidScriptureCoreGroq('scripture')})`
@@ -53,7 +57,7 @@ export const MONTH_PUBLICATION_METADATA_QUERY = `*[_type == "monthlyPublication"
   publicationStatus,
   editorialStatus,
   withdrawn,
-  "hasVersionedMonthlyRelease": ${MONTH_RELEASE_MARKERS_GROQ},
+  ${MONTH_RELEASE_EVIDENCE_GROQ},
   "introduction": {
     "previewScreenCount": count(introduction.previewScreens),
     "previewScreensMissingBlocksCount": count(introduction.previewScreens[!defined(blocks) || count(blocks) == 0]),
@@ -68,7 +72,8 @@ export const MONTH_PUBLICATION_METADATA_QUERY = `*[_type == "monthlyPublication"
     date,
     slotStatus,
     "challengeRef": challenge._ref,
-    "hasWithdrawalReason": defined(withdrawalReason) && length(withdrawalReason) > 0
+    "hasWithdrawalReason": defined(withdrawalReason) && length(withdrawalReason) > 0,
+    ${SLOT_RELEASE_EVIDENCE_GROQ}
   },
   "rosterFinalization": {
     "isFinalized": rosterFinalization.isFinalized,
@@ -124,7 +129,6 @@ export const CHALLENGES_METADATA_QUERY = `*[_type == "challenge" && _id in $ids]
   "scriptureTranslation": primaryScripture.translation,
   "scriptureTextStatus": primaryScripture.textStatus,
   "hasScripturePassage": defined(primaryScripture.passage) && length(primaryScripture.passage) > 0,
-  "scriptureRightsConfirmed": primaryScripture.usageRightsConfirmed,
   "practiceStatus": primaryScripture.practiceStatus,
   "screenCount": count(screens),
   "screensMissingKeyCount": count(screens[!defined(_key) || length(_key) == 0]),
@@ -168,8 +172,7 @@ export const CARDS_METADATA_QUERY = `*[_type == "scriptureCard" && _id in $ids]{
   "hasRightsStatus": defined(rightsAndAttribution.rightsStatus) && length(rightsAndAttribution.rightsStatus) > 0,
   "book": scriptureCitation.book,
   "scriptureReference": scriptureCitation.reference,
-  "translation": scriptureCitation.translation,
-  "scriptureRightsConfirmed": scriptureCitation.usageRightsConfirmed
+  "translation": scriptureCitation.translation
 }`
 
 export const PREVIEW_NEWS_METADATA_QUERY = `*[_type == "newsArticle" && _id in $ids]{

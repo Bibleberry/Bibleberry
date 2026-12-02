@@ -3,7 +3,7 @@
  *
  * SCOPE AND INTEGRITY INVARIANTS:
  * 1. SYNTHETIC ONLY: Contains strictly deterministic, reference-only Scripture citations
- *    (`textStatus: 'referenceOnly'`, no copyrighted or unlicensed passage text).
+ *    (`textStatus: 'referenceOnly'`, no passage text).
  *    Zero real manuscripts, zero reader user data, and zero real ministry announcements.
  * 2. ATTRIBUTION TRUTHFULNESS: Editorial review records are attributed strictly to
  *    `technical_synthetic` / Aaron Waid for synthetic pipeline verification only, never
@@ -825,8 +825,8 @@ export interface R08aNegativeVariants {
   readonly draftChallengeRefGateway: Record<string, unknown>
   /** Unreviewed Challenge inside month-2098-04 */
   readonly invalidScreensChallengeGateway: Record<string, unknown>
-  /** Unlicensed Scripture passage Challenge inside month-2098-04 */
-  readonly unlicensedScriptureChallengeGateway: Record<string, unknown>
+  /** Malformed Scripture (reference-only status with passage text) Challenge inside month-2098-04 */
+  readonly invalidScriptureChallengeGateway: Record<string, unknown>
   /** Invalid misaligned slot date inside month-2098-04 */
   readonly invalidSlotDateGateway: Record<string, unknown>
   /** Non-conforming month ID (month-2098-04-synthetic) */
@@ -878,19 +878,19 @@ export function buildR08aNegativeVariants(): R08aNegativeVariants {
     ch.screens = []
   }
 
-  const unlicensedScriptureChallengeGateway = structuredClone(baseAprilDetail) as Record<
+  const invalidScriptureChallengeGateway = structuredClone(baseAprilDetail) as Record<
     string,
     unknown
   >
   {
-    const slots = unlicensedScriptureChallengeGateway.slots as Record<string, unknown>[]
+    const slots = invalidScriptureChallengeGateway.slots as Record<string, unknown>[]
     const ch = slots[6].challenge as Record<string, unknown>
     ch.primaryScripture = {
       reference: 'Psalm 23:1-6',
-      translation: 'ESV',
-      textStatus: 'provided',
+      translation: 'WEBP',
+      // Malformed: reference-only Scripture must not carry passage text.
+      textStatus: 'referenceOnly',
       passage: 'SECRET_UNLICENSED_R08A_PASSAGE',
-      usageRightsConfirmed: false,
       practiceStatus: 'notConfigured',
     }
   }
@@ -989,7 +989,7 @@ export function buildR08aNegativeVariants(): R08aNegativeVariants {
     foreignMonthSlotRefGateway,
     draftChallengeRefGateway,
     invalidScreensChallengeGateway,
-    unlicensedScriptureChallengeGateway,
+    invalidScriptureChallengeGateway,
     invalidSlotDateGateway,
     nonConformingMonthIdStudio,
     immediateWithdrawalLiveGateway,

@@ -6,6 +6,8 @@
 **Parent Roadmap Milestone:** R05 (Secure server-enforced scheduled release)  
 **Parent Issue:** [#25](https://github.com/Bibleberry/Bibleberry/issues/25)  
 
+> **Current contract note (December 2026):** This is the R05 stage record. Later accepted changes supersede its eligibility details. Human review fields no longer gate delivery (#520). Version 2 monthly delivery was added (#525). Scripture is validated for structure only, and `usageRightsConfirmed` is neither required nor projected (Golden Harvest #504). See [CMS architecture §2](content-management-and-publishing.md#golden-harvest-consolidation-scripture-text-and-content-import).
+
 ---
 
 ## 1. Overview and Purpose

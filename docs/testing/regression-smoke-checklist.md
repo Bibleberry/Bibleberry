@@ -4,7 +4,7 @@
 **Established:** November 1, 2026  
 **Owner:** Aaron Waid (technical acceptance); Alexis Waid reviews changes to her teaching, editorial adaptations, and ministry-facing visual decisions.
 
-This is a **verification procedure, not a claim that any tests have run**. Use it with [AI Development Protocol](../ai-development-protocol.md) and [Development Workflow](../development-workflow.md). It does not authorize new features, production deployment, account infrastructure, or publishing editorial material.
+This is a **verification procedure, not a claim that any tests have run**. Use it with the [AI Development Protocol](../ai-development-protocol.md). It does not authorize new features, production deployment, account infrastructure, or publishing editorial material.
 
 ## 1. How to use it
 

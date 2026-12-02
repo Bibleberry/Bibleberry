@@ -87,6 +87,7 @@ export type MonthSlotPreview =
     }
 
 export interface MonthPreviewData {
+  readonly releaseContractVersion?: 2
   readonly monthId: string
   readonly documentId: string
   readonly year: number
@@ -123,6 +124,11 @@ export type MonthSlot =
   | {
       readonly dayOfMonth: number
       readonly date: string
+      readonly availability: 'noChallenge'
+    }
+  | {
+      readonly dayOfMonth: number
+      readonly date: string
       readonly availability: 'unavailable'
       readonly formerChallengeId?: string
     }
@@ -135,13 +141,14 @@ export interface MonthDiscoverySummary {
 }
 
 export interface MonthDetailData {
+  readonly releaseContractVersion?: 2
   readonly monthId: string
   readonly documentId: string
   readonly year: number
   readonly month: number
   readonly daysInMonth: number
   readonly phase: 'active' | 'historical'
-  readonly rosterVersion: number
+  readonly rosterVersion?: number
   readonly totalChallenges: number
   readonly title: string
   readonly subtitle?: string
@@ -168,8 +175,9 @@ export interface MonthProgressDiscovery {
 }
 
 export interface MonthProgressData {
+  readonly releaseContractVersion?: 2
   readonly monthId: string
-  readonly rosterVersion: number
+  readonly rosterVersion?: number
   readonly completedInMonthCount: number
   readonly totalChallenges: number
   readonly thematicEarnedCount: number
@@ -866,9 +874,42 @@ export function createGatewayMonthProvider(
       }
     }
 
+    const detailSlotNoChallengeSchema = z.object({
+      dayOfMonth: z.number().int().min(1).max(31),
+      date: z.string().refine(isValidCivilDate, 'Expected valid civil date YYYY-MM-DD.'),
+      availability: z.literal('noChallenge'),
+    })
+
+    const validateSparseV2Slots = (
+      slots: readonly { dayOfMonth: number; date: string; availability: string; formerChallengeId?: string | null }[],
+      year: number,
+      month: number,
+    ): string | null => {
+      const maxDay = daysInCivilMonth(year, month)
+      let prevDay = 0
+      for (const slot of slots) {
+        if (slot.dayOfMonth < 1 || slot.dayOfMonth > maxDay || slot.dayOfMonth <= prevDay) {
+          return `v2 slots must be strictly ascending within 1..${maxDay}.`
+        }
+        const expectedDate = formatCivilDate(year, month, slot.dayOfMonth)
+        if (slot.date !== expectedDate) {
+          return `v2 slot date mismatch for day ${slot.dayOfMonth}: expected ${expectedDate}.`
+        }
+        if (slot.availability === 'comingSoon') {
+          return 'v2 month detail must not expose future comingSoon slots.'
+        }
+        if (slot.availability === 'unavailable' && slot.formerChallengeId) {
+          return 'v2 month detail must not expose withdrawn formerChallengeId.'
+        }
+        prevDay = slot.dayOfMonth
+      }
+      return null
+    }
+
     const expectedDays = daysInCivilMonth(parsedYM.year, parsedYM.month)
     const schema = z.object({
       ok: z.literal(true),
+      releaseContractVersion: z.literal(2).optional(),
       serverContext: serverContextSchema,
       month: z.object({
         monthId: z.literal(parsedYM.yearMonth),
@@ -893,20 +934,33 @@ export function createGatewayMonthProvider(
           }
         }),
         slots: z.array(z.union([previewSlotComingSoonSchema, previewSlotUnavailableSchema])),
-      }).superRefine((m, ctx) => {
-        const raw = m as Record<string, unknown>
-        if ('discoveries' in raw || 'fullMonthCard' in raw || 'earnedCard' in raw) {
+      }),
+    }).superRefine((payload, ctx) => {
+      const m = payload.month
+      const raw = m as Record<string, unknown>
+      if ('discoveries' in raw || 'fullMonthCard' in raw || 'earnedCard' in raw) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Advance preview must not expose discoveries or card metadata.',
+        })
+      }
+      if (payload.releaseContractVersion === 2) {
+        if (m.slots.length > 0) {
           ctx.addIssue({
             code: 'custom',
-            message: 'Advance preview must not expose discoveries or card metadata.',
+            path: ['month', 'slots'],
+            message: 'Version 2 advance preview must not expose roster slots.',
           })
         }
-        const slotIssue = validateSequentialMonthSlots(m.slots, parsedYM.year, parsedYM.month)
-        if (slotIssue) {
-          ctx.addIssue({ code: 'custom', path: ['slots'], message: slotIssue })
-        }
-      }),
+        return
+      }
+      const slotIssue = validateSequentialMonthSlots(m.slots, parsedYM.year, parsedYM.month)
+      if (slotIssue) {
+        ctx.addIssue({ code: 'custom', path: ['month', 'slots'], message: slotIssue })
+      }
     })
+    void detailSlotNoChallengeSchema
+    void validateSparseV2Slots
 
     const parsed = schema.safeParse(res.payload)
     if (!parsed.success) {
@@ -918,7 +972,7 @@ export function createGatewayMonthProvider(
       }
     }
 
-    const { serverContext, month: m } = parsed.data
+    const { releaseContractVersion, serverContext, month: m } = parsed.data
     return {
       status: 'ready',
       serverContext: {
@@ -926,6 +980,7 @@ export function createGatewayMonthProvider(
         effectiveTimeZone: serverContext.effectiveTimeZone.trim(),
       },
       month: {
+        ...(releaseContractVersion === 2 ? { releaseContractVersion: 2 as const } : {}),
         monthId: m.monthId,
         documentId: m.documentId,
         year: m.year,
@@ -991,9 +1046,16 @@ export function createGatewayMonthProvider(
       }
     }
 
+    const detailSlotNoChallengeSchema = z.object({
+      dayOfMonth: z.number().int().min(1).max(31),
+      date: z.string().refine(isValidCivilDate, 'Expected valid civil date YYYY-MM-DD.'),
+      availability: z.literal('noChallenge'),
+    })
+
     const expectedDays = daysInCivilMonth(parsedYM.year, parsedYM.month)
     const schema = z.object({
       ok: z.literal(true),
+      releaseContractVersion: z.literal(2).optional(),
       serverContext: serverContextSchema,
       month: z.object({
         monthId: z.literal(parsedYM.yearMonth),
@@ -1002,7 +1064,7 @@ export function createGatewayMonthProvider(
         month: z.literal(parsedYM.month),
         daysInMonth: z.literal(expectedDays),
         phase: z.enum(['active', 'historical']),
-        rosterVersion: z.number().int().min(1),
+        rosterVersion: z.number().int().min(1).optional(),
         totalChallenges: z.number().int().min(0),
         title: requiredText,
         subtitle: optionalText,
@@ -1013,23 +1075,106 @@ export function createGatewayMonthProvider(
           welcomeScreen: introScreenSchema,
         }),
         slots: z.array(
-          z.union([detailSlotAvailableSchema, detailSlotComingSoonSchema, detailSlotUnavailableSchema]),
+          z.union([
+            detailSlotAvailableSchema,
+            detailSlotComingSoonSchema,
+            detailSlotNoChallengeSchema,
+            detailSlotUnavailableSchema,
+          ]),
         ),
         discoveries: z.array(discoverySummarySchema),
-      }).superRefine((m, ctx) => {
-        const slotIssue = validateSequentialMonthSlots(m.slots, parsedYM.year, parsedYM.month)
-        if (slotIssue) {
-          ctx.addIssue({ code: 'custom', path: ['slots'], message: slotIssue })
-        }
-        const activeCount = m.slots.filter(s => s.availability !== 'unavailable').length
-        if (m.totalChallenges !== activeCount) {
+      }),
+    }).superRefine((payload, ctx) => {
+      const m = payload.month
+      if (payload.releaseContractVersion === 2) {
+        if (m.rosterVersion !== undefined) {
           ctx.addIssue({
             code: 'custom',
-            path: ['totalChallenges'],
-            message: `totalChallenges (${m.totalChallenges}) must equal active slot count (${activeCount}).`,
+            path: ['month', 'rosterVersion'],
+            message: 'Version 2 month detail must omit legacy rosterVersion.',
           })
         }
-      }),
+        let prevDay = 0
+        let availableCount = 0
+        for (const slot of m.slots) {
+          if (slot.dayOfMonth < 1 || slot.dayOfMonth > expectedDays || slot.dayOfMonth <= prevDay) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['month', 'slots'],
+              message: `v2 slots must be strictly ascending within 1..${expectedDays}.`,
+            })
+            break
+          }
+          if (slot.date !== formatCivilDate(parsedYM.year, parsedYM.month, slot.dayOfMonth)) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['month', 'slots'],
+              message: `v2 slot date mismatch for day ${slot.dayOfMonth}.`,
+            })
+            break
+          }
+          if (slot.availability === 'comingSoon') {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['month', 'slots'],
+              message: 'v2 month detail must not expose future comingSoon slots.',
+            })
+            break
+          }
+          if (slot.availability === 'unavailable' && slot.formerChallengeId) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['month', 'slots'],
+              message: 'v2 month detail must not expose withdrawn formerChallengeId.',
+            })
+            break
+          }
+          if (slot.availability === 'available') availableCount += 1
+          prevDay = slot.dayOfMonth
+        }
+        if (availableCount === 0 || m.totalChallenges !== availableCount) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['month', 'totalChallenges'],
+            message: `v2 totalChallenges (${m.totalChallenges}) must equal released available slot count (${availableCount}).`,
+          })
+        }
+        if (m.discoveries.length > 0) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['month', 'discoveries'],
+            message: 'v2 month detail must return empty discoveries during award deferral.',
+          })
+        }
+        return
+      }
+
+      if (m.rosterVersion === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['month', 'rosterVersion'],
+          message: 'Legacy month detail requires rosterVersion.',
+        })
+      }
+      if (m.slots.some(s => s.availability === 'noChallenge')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['month', 'slots'],
+          message: 'Legacy month detail cannot contain v2 noChallenge slots.',
+        })
+      }
+      const slotIssue = validateSequentialMonthSlots(m.slots, parsedYM.year, parsedYM.month)
+      if (slotIssue) {
+        ctx.addIssue({ code: 'custom', path: ['month', 'slots'], message: slotIssue })
+      }
+      const activeCount = m.slots.filter(s => s.availability !== 'unavailable' && s.availability !== 'noChallenge').length
+      if (m.totalChallenges !== activeCount) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['month', 'totalChallenges'],
+          message: `totalChallenges (${m.totalChallenges}) must equal active slot count (${activeCount}).`,
+        })
+      }
     })
 
     const parsed = schema.safeParse(res.payload)
@@ -1042,7 +1187,7 @@ export function createGatewayMonthProvider(
       }
     }
 
-    const { serverContext, month: m } = parsed.data
+    const { releaseContractVersion, serverContext, month: m } = parsed.data
     return {
       status: 'ready',
       serverContext: {
@@ -1050,13 +1195,14 @@ export function createGatewayMonthProvider(
         effectiveTimeZone: serverContext.effectiveTimeZone.trim(),
       },
       month: {
+        ...(releaseContractVersion === 2 ? { releaseContractVersion: 2 as const } : {}),
         monthId: m.monthId,
         documentId: m.documentId,
         year: m.year,
         month: m.month,
         daysInMonth: m.daysInMonth,
         phase: m.phase,
-        rosterVersion: m.rosterVersion,
+        ...(m.rosterVersion !== undefined ? { rosterVersion: m.rosterVersion } : {}),
         totalChallenges: m.totalChallenges,
         title: m.title.trim(),
         ...(m.subtitle?.trim() ? { subtitle: m.subtitle.trim() } : {}),
@@ -1084,6 +1230,13 @@ export function createGatewayMonthProvider(
               date: slot.date,
               availability: 'comingSoon' as const,
               title: slot.title.trim(),
+            }
+          }
+          if (slot.availability === 'noChallenge') {
+            return {
+              dayOfMonth: slot.dayOfMonth,
+              date: slot.date,
+              availability: 'noChallenge' as const,
             }
           }
           return {
@@ -1156,14 +1309,40 @@ export function createGatewayMonthProvider(
 
     const schema = z.object({
       ok: z.literal(true),
+      releaseContractVersion: z.literal(2).optional(),
       serverContext: serverContextSchema,
       monthId: z.literal(parsedYM.yearMonth),
-      rosterVersion: z.number().int().min(1),
+      rosterVersion: z.number().int().min(1).optional(),
       completedInMonthCount: z.number().int().min(0),
       totalChallenges: z.number().int().min(0),
       thematicEarnedCount: z.number().int().min(0),
       thematicTotalCount: z.number().int().min(0),
       discoveries: z.array(progressDiscoverySchema),
+    }).superRefine((data, ctx) => {
+      if (data.releaseContractVersion === 2) {
+        if (data.rosterVersion !== undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['rosterVersion'],
+            message: 'Version 2 progress must omit legacy rosterVersion.',
+          })
+        }
+        if (data.discoveries.length > 0 || data.thematicEarnedCount !== 0 || data.thematicTotalCount !== 0) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['discoveries'],
+            message: 'Version 2 progress must return empty discoveries and zero thematic counts during award deferral.',
+          })
+        }
+        return
+      }
+      if (data.rosterVersion === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['rosterVersion'],
+          message: 'Legacy progress requires rosterVersion.',
+        })
+      }
     })
 
     const parsed = schema.safeParse(res.payload)
@@ -1207,8 +1386,9 @@ export function createGatewayMonthProvider(
         effectiveTimeZone: data.serverContext.effectiveTimeZone.trim(),
       },
       progress: {
+        ...(data.releaseContractVersion === 2 ? { releaseContractVersion: 2 as const } : {}),
         monthId: data.monthId,
-        rosterVersion: data.rosterVersion,
+        ...(data.rosterVersion !== undefined ? { rosterVersion: data.rosterVersion } : {}),
         completedInMonthCount: data.completedInMonthCount,
         totalChallenges: data.totalChallenges,
         thematicEarnedCount: data.thematicEarnedCount,

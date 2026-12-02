@@ -1,4 +1,9 @@
-import { hasChallengeReleasePolicy, monthlyReleaseContract } from './monthlyRelease.ts'
+import {
+  hasChallengeReleasePolicy,
+  isValidMonthlyManagedChallengeMarkers,
+  monthlyReleaseContract,
+  validateMonthlySchedule,
+} from './monthlyRelease.ts'
 import { isReleasedCard, isScheduledMonth } from './publicationIntent.ts'
 import {
   YEAR_MONTH_PATTERN,
@@ -152,6 +157,314 @@ function computeIntroVersion(rosterVersion: number, seed: unknown): string {
     hash = Math.imul(hash, 0x01000193)
   }
   return `v${rosterVersion}-${(hash >>> 0).toString(16).padStart(8, '0')}`
+}
+
+function computeV2IntroVersion(seed: unknown): string {
+  return computeIntroVersion(2, seed)
+}
+
+function sanitizeV2PreviewScreens(
+  doc: Record<string, unknown>,
+): GatewayIntroductionScreen[] | null {
+  if (!isPlainObject(doc.introduction) || !Array.isArray(doc.introduction.previewScreens)) {
+    return null
+  }
+  if (doc.introduction.previewScreens.length === 0) {
+    return null
+  }
+  const previewScreens: GatewayIntroductionScreen[] = []
+  const seenIds = new Set<string>()
+  for (let i = 0; i < doc.introduction.previewScreens.length; i++) {
+    const clean = sanitizeIntroScreen(doc.introduction.previewScreens[i], `intro-${i + 1}`)
+    if (!clean || seenIds.has(clean.id)) return null
+    seenIds.add(clean.id)
+    previewScreens.push(clean)
+  }
+  return previewScreens
+}
+
+function validateV2MonthPreview(
+  doc: Record<string, unknown>,
+  requestedYearMonth: string,
+  serverContext: GatewayServerContext,
+  nowTime: number | undefined,
+): ProjectionValidationResult<GatewayMonthPreviewResponse> {
+  const parsedYM = parseYearMonth(requestedYearMonth)
+  if (!parsedYM || !isValidCivilDate(serverContext.authorizedLocalDate)) {
+    return { ok: false, reason: 'invalidCalendarAssignment' }
+  }
+  const expectedDocId = `month-${requestedYearMonth}`
+  if (
+    typeof doc._id !== 'string'
+    || hasNamespaceDelimiter(doc._id)
+    || doc._id !== expectedDocId
+    || doc.yearMonth !== requestedYearMonth
+    || doc.year !== parsedYM.year
+    || doc.month !== parsedYM.month
+  ) {
+    return { ok: false, reason: 'invalidCalendarAssignment' }
+  }
+  const schedule = validateMonthlySchedule(doc)
+  if (!schedule.ok) {
+    return {
+      ok: false,
+      reason: schedule.reason === 'duplicateSlot' ? 'duplicateSlotAssignment' : 'invalidCalendarAssignment',
+    }
+  }
+  if (!isScheduledMonth(doc)) {
+    return { ok: false, reason: 'embargoed' }
+  }
+  if (!isNotWithdrawnFlag(doc.withdrawn)) {
+    return { ok: false, reason: 'withdrawn' }
+  }
+  const title = typeof doc.title === 'string' ? doc.title.trim() : ''
+  if (!title) {
+    return { ok: false, reason: 'malformedDocument' }
+  }
+  const subtitle =
+    typeof doc.subtitle === 'string' && doc.subtitle.trim().length > 0
+      ? doc.subtitle.trim()
+      : undefined
+  const coverCheck = sanitizeCoverImage(doc.coverImage)
+  if (!coverCheck.ok) {
+    return { ok: false, reason: 'malformedDocument' }
+  }
+  const previewScreens = sanitizeV2PreviewScreens(doc)
+  if (!previewScreens) {
+    return { ok: false, reason: 'malformedDocument' }
+  }
+  if (
+    schedule.previewAvailableAt === undefined
+    || typeof nowTime !== 'number'
+    || !Number.isFinite(nowTime)
+    || nowTime < schedule.previewAvailableAt
+  ) {
+    return { ok: false, reason: 'embargoed' }
+  }
+
+  return {
+    ok: true,
+    document: {
+      ok: true,
+      releaseContractVersion: 2,
+      serverContext,
+      month: {
+        monthId: requestedYearMonth,
+        documentId: `month-${requestedYearMonth}`,
+        year: parsedYM.year,
+        month: parsedYM.month,
+        daysInMonth: daysInMonth(parsedYM.year, parsedYM.month),
+        phase: 'advancePreview',
+        monthStartsOn: `${requestedYearMonth}-01`,
+        title,
+        ...(subtitle ? { subtitle } : {}),
+        ...(coverCheck.coverImage ? { coverImage: coverCheck.coverImage } : {}),
+        introduction: {
+          version: computeV2IntroVersion(previewScreens),
+          previewScreens,
+        },
+        slots: [],
+      },
+    },
+  }
+}
+
+interface ValidatedV2MonthDetail {
+  readonly response: GatewayMonthDetailResponse
+  readonly releasedEligibleBaseIds: ReadonlySet<string>
+}
+
+function isV2ChallengeTechnicallyEligible(
+  ch: unknown,
+  expectedChallengeId: string,
+  expectedMonthDocId: string,
+): { ok: true; title: string; slug: string; challengeType: string } | { ok: false; cause: string } {
+  if (!isPlainObject(ch)) return { ok: false, cause: 'missingChallenge' }
+  if (typeof ch._id !== 'string' || ch._id !== expectedChallengeId || hasNamespaceDelimiter(ch._id)) {
+    return { ok: false, cause: 'invalidChallengeId' }
+  }
+  if (ch._type !== 'challenge') return { ok: false, cause: 'invalidChallengeType' }
+  if (!isValidMonthlyManagedChallengeMarkers(ch)) return { ok: false, cause: 'invalidReleasePolicyOrStandaloneReleaseAt' }
+  if (
+    !Array.isArray(ch.assignedMonthIds)
+    || ch.assignedMonthIds.length !== 1
+    || ch.assignedMonthIds[0] !== expectedMonthDocId
+  ) {
+    return { ok: false, cause: 'missingOrDuplicateAssignedMonthIds' }
+  }
+  if (ch.withdrawn === true) return { ok: false, cause: 'withdrawnChallenge' }
+  if (!isNotWithdrawnFlag(ch.withdrawn)) return { ok: false, cause: 'malformedWithdrawnFlag' }
+  if (!hasValidChallengeScreens(ch.screens)) return { ok: false, cause: 'invalidScreens' }
+  if (!hasValidCompanionLinks(ch.companionLinks)) return { ok: false, cause: 'invalidCompanionLinks' }
+  if (!sanitizeScripture(ch.primaryScripture)) return { ok: false, cause: 'invalidScripture' }
+  const title = typeof ch.title === 'string' ? ch.title.trim() : ''
+  const slug = typeof ch.slug === 'string' ? ch.slug.trim() : ''
+  if (!title || !slug) return { ok: false, cause: 'missingTitleOrSlug' }
+  if (typeof ch.challengeType !== 'string' || !ALLOWED_CHALLENGE_TYPES.has(ch.challengeType)) {
+    return { ok: false, cause: 'unsupportedChallengeType' }
+  }
+  return { ok: true, title, slug, challengeType: ch.challengeType }
+}
+
+function validateV2MonthDetailInternal(
+  doc: Record<string, unknown>,
+  requestedYearMonth: string,
+  serverContext: GatewayServerContext,
+  nowTime: number | undefined,
+): ProjectionValidationResult<ValidatedV2MonthDetail> {
+  const parsedYM = parseYearMonth(requestedYearMonth)
+  if (!parsedYM || !isValidCivilDate(serverContext.authorizedLocalDate)) {
+    return { ok: false, reason: 'invalidCalendarAssignment' }
+  }
+  const expectedDocId = `month-${requestedYearMonth}`
+  if (
+    typeof doc._id !== 'string'
+    || hasNamespaceDelimiter(doc._id)
+    || doc._id !== expectedDocId
+    || doc.yearMonth !== requestedYearMonth
+    || doc.year !== parsedYM.year
+    || doc.month !== parsedYM.month
+  ) {
+    return { ok: false, reason: 'invalidCalendarAssignment' }
+  }
+  const schedule = validateMonthlySchedule(doc)
+  if (!schedule.ok) {
+    return {
+      ok: false,
+      reason: schedule.reason === 'duplicateSlot' ? 'duplicateSlotAssignment' : 'invalidCalendarAssignment',
+    }
+  }
+  if (!isScheduledMonth(doc)) {
+    return { ok: false, reason: 'embargoed' }
+  }
+  if (!isNotWithdrawnFlag(doc.withdrawn)) {
+    return { ok: false, reason: 'withdrawn' }
+  }
+  const title = typeof doc.title === 'string' ? doc.title.trim() : ''
+  if (!title) {
+    return { ok: false, reason: 'malformedDocument' }
+  }
+  const subtitle =
+    typeof doc.subtitle === 'string' && doc.subtitle.trim().length > 0
+      ? doc.subtitle.trim()
+      : undefined
+  const coverCheck = sanitizeCoverImage(doc.coverImage)
+  if (!coverCheck.ok) {
+    return { ok: false, reason: 'malformedDocument' }
+  }
+  const previewScreens = sanitizeV2PreviewScreens(doc)
+  if (!previewScreens) {
+    return { ok: false, reason: 'malformedDocument' }
+  }
+  const welcomeScreen = isPlainObject(doc.introduction)
+    ? sanitizeIntroScreen(doc.introduction.welcomeScreen, 'welcome')
+    : null
+  if (!welcomeScreen) {
+    return { ok: false, reason: 'malformedDocument' }
+  }
+  if (typeof nowTime !== 'number' || !Number.isFinite(nowTime) || nowTime < schedule.availableAt) {
+    return { ok: false, reason: 'embargoed' }
+  }
+
+  const rawSlotsByDate = new Map<string, Record<string, unknown>>()
+  if (Array.isArray(doc.slots)) {
+    for (const rawSlot of doc.slots) {
+      if (isPlainObject(rawSlot) && typeof rawSlot.date === 'string') {
+        rawSlotsByDate.set(rawSlot.date, rawSlot)
+      }
+    }
+  }
+
+  const slots: GatewayMonthSlot[] = []
+  const releasedEligibleBaseIds = new Set<string>()
+
+  for (const slot of schedule.slots) {
+    if (slot.status === 'break') {
+      slots.push({
+        dayOfMonth: slot.dayOfMonth,
+        date: slot.date,
+        availability: 'noChallenge',
+      })
+      continue
+    }
+    if (slot.status === 'withdrawn') {
+      slots.push({
+        dayOfMonth: slot.dayOfMonth,
+        date: slot.date,
+        availability: 'unavailable',
+      })
+      continue
+    }
+    // Scheduled slot: withhold completely before its effective UTC release instant.
+    if (nowTime < slot.availableAt) {
+      continue
+    }
+
+    const rawSlot = rawSlotsByDate.get(slot.date)
+    const check = isV2ChallengeTechnicallyEligible(rawSlot?.challenge, slot.challengeId, expectedDocId)
+    if (!check.ok) {
+      // Structurally valid slot lost its Challenge or technical eligibility: deny this entry
+      // privately and continue delivering valid siblings without turning it into a break.
+      console.warn(
+        `[gateway] v2 slot ${slot.date} in ${expectedDocId} suppressed (${check.cause}).`,
+      )
+      slots.push({
+        dayOfMonth: slot.dayOfMonth,
+        date: slot.date,
+        availability: 'unavailable',
+      })
+      continue
+    }
+
+    releasedEligibleBaseIds.add(slot.challengeId)
+    slots.push({
+      dayOfMonth: slot.dayOfMonth,
+      date: slot.date,
+      availability: 'available',
+      title: check.title,
+      slug: check.slug,
+      challengeId: `cms:${slot.challengeId}`,
+      challengeType: check.challengeType,
+    })
+  }
+
+  if (releasedEligibleBaseIds.size === 0) {
+    return { ok: false, reason: 'embargoed' }
+  }
+
+  const phase: 'active' | 'historical' =
+    serverContext.authorizedLocalDate.slice(0, 7) > requestedYearMonth ? 'historical' : 'active'
+
+  return {
+    ok: true,
+    document: {
+      releasedEligibleBaseIds,
+      response: {
+        ok: true,
+        releaseContractVersion: 2,
+        serverContext,
+        month: {
+          monthId: requestedYearMonth,
+          documentId: expectedDocId,
+          year: parsedYM.year,
+          month: parsedYM.month,
+          daysInMonth: daysInMonth(parsedYM.year, parsedYM.month),
+          phase,
+          totalChallenges: releasedEligibleBaseIds.size,
+          title,
+          ...(subtitle ? { subtitle } : {}),
+          ...(coverCheck.coverImage ? { coverImage: coverCheck.coverImage } : {}),
+          introduction: {
+            version: computeV2IntroVersion({ previewScreens, welcomeScreen }),
+            previewScreens,
+            welcomeScreen,
+          },
+          slots,
+          discoveries: [],
+        },
+      },
+    },
+  }
 }
 
 interface NormalizedSlot {
@@ -386,7 +699,7 @@ function validateMonthlyBase(
       return { ok: false, reason: 'malformedDocument' }
     }
     if (!sanitizeScripture(ch.primaryScripture)) {
-      return { ok: false, reason: 'unlicensedScripture' }
+      return { ok: false, reason: 'invalidScripture' }
     }
 
     const challengeTitle = typeof ch.title === 'string' ? ch.title.trim() : ''
@@ -664,16 +977,8 @@ function validateAndProjectLinkedCard(
   if (!book || !reference || !translation) {
     return { linked: true, cardId }
   }
-  if (
-    citation.usageRightsConfirmed !== undefined &&
-    citation.usageRightsConfirmed !== null &&
-    typeof citation.usageRightsConfirmed !== 'boolean'
-  ) {
-    return { linked: true, cardId }
-  }
-  if (translation.toLowerCase() !== 'not configured' && citation.usageRightsConfirmed !== true) {
-    return { linked: true, cardId }
-  }
+  // The Card's Scripture citation is publisher-supplied metadata. Artwork/media rights below
+  // remain a real delivery requirement; a legacy per-citation `usageRightsConfirmed` is ignored.
 
   if (!isPlainObject(card.rightsAndAttribution)) {
     return { linked: true, cardId }
@@ -926,7 +1231,17 @@ export function validateAndProjectMonthPreview(
   rawDoc: unknown,
   requestedYearMonth: string,
   serverContext: GatewayServerContext,
+  nowTime?: number,
 ): ProjectionValidationResult<GatewayMonthPreviewResponse> {
+  if (isPlainObject(rawDoc)) {
+    const contract = monthlyReleaseContract(rawDoc)
+    if (contract === 'v2') {
+      return validateV2MonthPreview(rawDoc, requestedYearMonth, serverContext, nowTime)
+    }
+    if (contract === 'invalid') {
+      return { ok: false, reason: 'invalidCalendarAssignment' }
+    }
+  }
   const baseResult = validateMonthlyBase(
     rawDoc,
     requestedYearMonth,
@@ -994,7 +1309,18 @@ export function validateAndProjectMonthDetail(
   requestedYearMonth: string,
   serverContext: GatewayServerContext,
   options?: MonthlyProjectionOptions,
+  nowTime?: number,
 ): ProjectionValidationResult<GatewayMonthDetailResponse> {
+  if (isPlainObject(rawDoc)) {
+    const contract = monthlyReleaseContract(rawDoc)
+    if (contract === 'v2') {
+      const v2 = validateV2MonthDetailInternal(rawDoc, requestedYearMonth, serverContext, nowTime)
+      return v2.ok ? { ok: true, document: v2.document.response } : v2
+    }
+    if (contract === 'invalid') {
+      return { ok: false, reason: 'invalidCalendarAssignment' }
+    }
+  }
   const baseResult = validateMonthlyBase(
     rawDoc,
     requestedYearMonth,
@@ -1109,7 +1435,41 @@ export function evaluateMonthProgress(
   serverContext: GatewayServerContext,
   completedChallengeIds: readonly string[],
   options?: MonthlyProjectionOptions,
+  nowTime?: number,
 ): ProjectionValidationResult<GatewayMonthProgressResponse> {
+  if (isPlainObject(rawDoc)) {
+    const contract = monthlyReleaseContract(rawDoc)
+    if (contract === 'v2') {
+      const v2 = validateV2MonthDetailInternal(rawDoc, requestedYearMonth, serverContext, nowTime)
+      if (!v2.ok) return v2
+      const releasedCanonicalToBase = new Map<string, string>()
+      for (const baseId of v2.document.releasedEligibleBaseIds) {
+        releasedCanonicalToBase.set(`cms:${baseId}`, baseId)
+      }
+      const completedReleasedBaseIds = new Set<string>()
+      for (const submittedId of completedChallengeIds) {
+        const baseId = releasedCanonicalToBase.get(submittedId.trim())
+        if (baseId) completedReleasedBaseIds.add(baseId)
+      }
+      return {
+        ok: true,
+        document: {
+          ok: true,
+          releaseContractVersion: 2,
+          serverContext,
+          monthId: requestedYearMonth,
+          completedInMonthCount: completedReleasedBaseIds.size,
+          totalChallenges: v2.document.releasedEligibleBaseIds.size,
+          thematicEarnedCount: 0,
+          thematicTotalCount: 0,
+          discoveries: [],
+        },
+      }
+    }
+    if (contract === 'invalid') {
+      return { ok: false, reason: 'invalidCalendarAssignment' }
+    }
+  }
   const baseResult = validateMonthlyBase(
     rawDoc,
     requestedYearMonth,
@@ -1224,6 +1584,7 @@ export function validateAndProjectNewsArticle(
   rawDoc: unknown,
   authorizedLocalDate: string,
   categoryFilter?: GatewayNewsCategory,
+  nowTime?: number,
 ): ProjectionValidationResult<GatewayNewsArticle> {
   if (!isValidCivilDate(authorizedLocalDate) || !isPlainObject(rawDoc)) {
     return { ok: false, reason: 'malformedDocument' }
@@ -1285,8 +1646,35 @@ export function validateAndProjectNewsArticle(
       return { ok: false, reason: 'invalidCalendarAssignment' }
     }
     const rm = doc.relatedMonth
-    if (monthlyReleaseContract(rm) !== 'legacy') {
+    const rmContract = monthlyReleaseContract(rm)
+    if (rmContract === 'invalid') {
       return { ok: false, reason: 'invalidCalendarAssignment' }
+    }
+    if (rmContract === 'v2') {
+      const previewCheck = validateV2MonthPreview(
+        rm,
+        expectedYearMonth,
+        { authorizedLocalDate, effectiveTimeZone: 'UTC' },
+        nowTime,
+      )
+      if (!previewCheck.ok) {
+        return previewCheck
+      }
+      return {
+        ok: true,
+        document: {
+          id: slug,
+          documentId: id,
+          category: 'monthlyPreview',
+          publishedOn: doc.publishOnDate,
+          title,
+          summary,
+          destination: {
+            kind: 'month',
+            monthId: expectedYearMonth,
+          },
+        },
+      }
     }
     if (
       typeof rm._id !== 'string' ||
@@ -1370,6 +1758,7 @@ export function validateAndProjectLibraryMonthSummary(
   rawDoc: unknown,
   serverContext: GatewayServerContext,
   options?: MonthlyProjectionOptions,
+  nowTime?: number,
 ): ProjectionValidationResult<GatewayLibraryMonthSummary> {
   if (!isPlainObject(rawDoc)) {
     return { ok: false, reason: 'malformedDocument' }
@@ -1413,7 +1802,7 @@ export function validateAndProjectLibraryMonthSummary(
     }
   }
 
-  const detailResult = validateAndProjectMonthDetail(rawDoc, rawYearMonth, serverContext, options)
+  const detailResult = validateAndProjectMonthDetail(rawDoc, rawYearMonth, serverContext, options, nowTime)
   if (!detailResult.ok) {
     return detailResult
   }

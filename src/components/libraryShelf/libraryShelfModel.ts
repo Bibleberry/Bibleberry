@@ -76,6 +76,7 @@ export async function loadAuthorizedShelfMonthMetadata(params: {
           progressResult.status !== 'ready'
           || progressResult.source !== 'gateway'
           || progressResult.progress.monthId !== yearMonth
+          || progressResult.progress.releaseContractVersion !== monthResult.month.releaseContractVersion
           || progressResult.progress.rosterVersion !== monthResult.month.rosterVersion
           || progressResult.progress.totalChallenges !== monthResult.month.totalChallenges
           || !Number.isSafeInteger(progressResult.progress.completedInMonthCount)

@@ -228,7 +228,7 @@ test('negative and emergency withdrawal variants enforce fail-closed 404s and Op
     variants.foreignMonthSlotRefGateway,
     variants.draftChallengeRefGateway,
     variants.invalidScreensChallengeGateway,
-    variants.unlicensedScriptureChallengeGateway,
+    variants.invalidScriptureChallengeGateway,
     variants.invalidSlotDateGateway,
   ]
 
@@ -409,7 +409,7 @@ test('runLiveGroqProbe handles NOT_RUN, INCONCLUSIVE null/empty results, populat
         if (query.startsWith('*[_type == "newsArticle"')) {
           return new Response(JSON.stringify({ result: [newsDoc] }), { status: 200 })
         }
-        if (query.startsWith('*[_type == "monthlyPublication"') && query.includes('discoveries')) {
+        if (query.startsWith('*[_type == "monthlyPublication"') && query.includes('"discoveries": discoveries[]')) {
           return new Response(JSON.stringify({ result: detailDoc }), { status: 200 })
         }
         if (query.startsWith('*[_type == "monthlyPublication"')) {
@@ -435,7 +435,7 @@ test('runLiveGroqProbe handles NOT_RUN, INCONCLUSIVE null/empty results, populat
       fetchImpl: (async input => {
         const url = new URL(typeof input === 'string' ? input : input.toString())
         const query = (url.searchParams.get('query') ?? '').trimStart()
-        if (query.startsWith('*[_type == "monthlyPublication"') && query.includes('discoveries')) {
+        if (query.startsWith('*[_type == "monthlyPublication"') && query.includes('"discoveries": discoveries[]')) {
           return new Response(JSON.stringify({ result: brokenDetail }), { status: 200 })
         }
         return new Response(JSON.stringify({ result: null }), { status: 200 })

@@ -47,12 +47,13 @@ export interface GatewayMonthProgressDiscoveryInput {
 
 export interface GatewayMonthProgressResponseInput {
   readonly ok: true
+  readonly releaseContractVersion?: 2
   readonly serverContext: {
     readonly authorizedLocalDate: string
     readonly effectiveTimeZone: string
   }
   readonly monthId: string
-  readonly rosterVersion: number
+  readonly rosterVersion?: number
   readonly completedInMonthCount: number
   readonly totalChallenges: number
   readonly thematicEarnedCount: number
@@ -230,6 +231,10 @@ export function admitGatewayMonthProgressAwards(
   response: GatewayMonthProgressResponseInput | unknown,
 ): readonly EarnedAwardInput[] {
   if (!isPlainObject(response) || response.ok !== true) {
+    return Object.freeze([])
+  }
+  // Version 2 monthly awards are explicitly deferred until versioned award rule commitment exists.
+  if (response.releaseContractVersion === 2 || response.rosterVersion === undefined) {
     return Object.freeze([])
   }
 

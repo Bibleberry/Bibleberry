@@ -1,40 +1,85 @@
-# Quartz River offline content import plan
+# Content import
 
-Use Node 24 and the existing root dependencies. Keep working packages in a private local directory. The focused tests generate one synthetic month/Challenge/News tranche and a single pixel in temporary directories.
+Loads prepared ministry content into the private **staging** Sanity dataset. The steps for an operator, including how to read the result in the app, are in the [content import runbook](../../docs/operations/content-import.md). This page is the package and command reference.
+
+Keep packages **outside this repository**. They hold unreleased teaching.
+
+## Commands
 
 ```sh
-node --experimental-strip-types scripts/contentImport/cli.ts /path/to/private-package
-node --experimental-strip-types scripts/contentImport/cli.ts --dry-run /path/to/private-package
+node --experimental-strip-types scripts/contentImport/cli.ts check  PACKAGE_DIR [--at 2026-12-01T12:00:00Z] [--json]
+node --experimental-strip-types scripts/contentImport/cli.ts apply  PACKAGE_DIR [--confirm DIGEST] [--json]
+node --experimental-strip-types scripts/contentImport/cli.ts remove PACKAGE_DIR [--confirm DIGEST] [--json]
+```
+
+| Command | Network | What it does |
+| --- | --- | --- |
+| `check` | none | Validates every document and runs the package through the gateway's own projection code. It prints what a reader would get: month open and preview times, available Challenges, breaks, later batches and News. Any document the gateway would withhold is reported with the gateway's reason. Exit 1 if anything would not be delivered. |
+| `apply` | staging | Without `--confirm` it reads staging and prints the plan: create, update, unchanged or blocked per document, plus the images to upload and a digest. With `--confirm <digest>` it writes exactly that plan. |
+| `remove` | staging | Without `--confirm` it lists the documents this package owns. With `--confirm <digest>` it deletes them. Images are kept. |
+
+`apply` and `remove` read `SANITY_WRITE_TOKEN` from the environment. Arguments that look like credentials are refused. They only target `80016lrq/staging`; `SANITY_PROJECT_ID`/`SANITY_DATASET`, if set, must match.
+
+## Package layout
+
+```
+my-package/
+  manifest.json        {"packageId": "gh-2026-12", "description": "optional"}
+  documents.ndjson     one Sanity document per line (or *.json arrays); all root-level files are read
+  assets/cover.png     images referenced by documents (PNG, JPEG or WebP)
+```
+
+- `packageId` names the package in staging. Reuse it to apply corrections or remove the package. `manifest.documents` may list the document files explicitly.
+- Documents are ordinary Sanity documents of type `challengeSeries`, `challenge`, `monthlyPublication`, `scriptureCard` or `newsArticle`, shaped like the Studio schema. Unknown fields are rejected so typos surface. Array items need stable `_key`s.
+- Images use the Sanity CLI convention: `{"_type": "image", "alt": "...", "_sanityAsset": "image@file://./assets/cover.png"}`. The importer uploads the file and replaces this with an asset reference.
+- References use base IDs. They can point inside the package or to documents already published in staging; the plan checks the latter.
+- Retired approval or rights markers are removed with a warning. These are `reviewStatus`, `adaptationReviewed`, `editorialStatus`, reviewer fields and Scripture `usageRightsConfirmed`.
+
+### A month of teaching (version 2)
+
+```json
+{"_id": "month-2026-12", "_type": "monthlyPublication", "yearMonth": "2026-12", "year": 2026, "month": 12,
+ "title": "...", "publicationStatus": "scheduled", "releaseContractVersion": 2,
+ "availableAt": "2026-12-01T05:00:00Z", "previewAvailableAt": "2026-11-23T05:00:00Z",
+ "introduction": {"previewScreens": [{"_key": "p1", "_type": "introductionScreen", "blocks": [...]}],
+                  "welcomeScreen": {"_type": "introductionScreen", "blocks": [...]}},
+ "slots": [
+   {"_key": "day-01", "_type": "monthlyCalendarSlot", "date": "2026-12-01", "dayOfMonth": 1,
+    "slotStatus": "scheduled", "challenge": {"_type": "reference", "_ref": "gh-2026-12-01"}},
+   {"_key": "day-26", "_type": "monthlyCalendarSlot", "date": "2026-12-26", "dayOfMonth": 26, "slotStatus": "break"}
+ ]}
+```
+
+- The whole program opens at `availableAt`. Readers can read ahead, and the slot date only guides Today. To release a later batch, give that slot its own `availableAt`, which must not be earlier than the month's.
+- Include only the days that have teaching. Omitted days and `break` slots are deliberate gaps, not defects. A `withdrawn` slot needs a `withdrawalReason`.
+- Slot `_key` is `day-DD`. A Challenge belongs to one slot in one month.
+- Preview and Welcome screens are required for a scheduled month. They are the reader's monthly introduction.
+- Cards and Discoveries are optional. They are stored if supplied, but earned-Card delivery for version 2 months is not implemented yet. Teaching does not wait for them.
+- `publicationStatus: "held"` keeps a month out of the reader entirely.
+
+Each Challenge in such a month has `"releasePolicy": "monthly"` and no `releaseAt`. It has a `challengeType` (`teaching`, `discipline`, `reflection` or `memorization`), a `primaryScripture` and one or more `screens` built from the supported blocks. The supported blocks are `statementBlock`, `richTextBlock`, `scriptureBlock`, `comparisonBlock`, `visualCardsBlock`, `connectedSequenceBlock`, `reflectionBlock`, `optionalStudyBlock` and `prayerBlock`.
+
+### Scripture
+
+```json
+{"_type": "scriptureReference", "reference": "Psalm 23:1", "translation": "WEBP",
+ "textStatus": "provided", "passage": "...", "practiceStatus": "notConfigured"}
+```
+
+Supply the quotation exactly as readers should see it. Accuracy is the publisher's responsibility; the importer and gateway check only structure. Use `"textStatus": "referenceOnly"` with no `passage` to show only the citation.
+
+## Safety properties
+
+- **Read-only first.** `apply` without `--confirm` changes nothing. The confirm digest covers the package bytes and the staging state the plan saw, so if either changes the operator must review a fresh plan.
+- **Atomic and guarded.** All document writes go in one transaction. New documents use `create`, which fails if the ID appeared meanwhile. Updates are full replacements guarded by `ifRevisionID`. A raw-perspective readback compares every written document with what was sent.
+- **Ownership.** A receipt document `bibleberry-import-<packageId>` (type `bibleberryImportReceipt`, never read by the gateway) records each document's content digest. Re-running an unchanged package writes nothing. A corrected package updates only documents it wrote earlier that nobody has edited since. The plan blocks, instead of overwriting or claiming, three kinds of documents: documents edited in Studio, documents the package did not create (even if their content is identical), and Studio drafts of imported documents. A corrected package must still contain every document it imported. To drop one, run `remove` first.
+- **Blocked plans.** The plan is also blocked by any of these: a slug already used by another document, a reference to a document that does not exist in staging, a Challenge already scheduled by another staging month, or the reserved January 2027 rehearsal identities and dates.
+- **Removal.** `remove` deletes only owned documents that are unedited and not referenced from outside the package, and keeps all images.
+
+## Tests
+
+```sh
 node --experimental-strip-types --test tests/contentImport/*.test.ts
 ```
 
-The command reads package files and emits a JSON report. Exit 0 means version 1 offline package checks passed. Exit 1 indicates a package or validation error. Exit 2 indicates invalid command arguments. A passing report still has `importReady: false`, `servicePreflight: "not-run"` and `delivery: "not-run"`. The CLI accepts no write, teardown, upload or credential arguments. It reads only the optional `SANITY_PROJECT_ID` and `SANITY_DATASET` overrides and rejects either if it contradicts the existing staging pins. No Sanity client, service calls or reader connection run here.
-
-## Version 1 package
-
-Every input uses UTF-8. Place `manifest.json` at the package root. Supply a JSON array or one document per NDJSON line, with optional blank lines. File paths use package-relative slash-separated segments. SHA-256 fields are lowercase hexadecimal and cover the exact bytes.
-
-| Manifest field | Contract |
-| --- | --- |
-| `version`, `target` | `1` and exact `{"projectId":"80016lrq","dataset":"staging"}`. |
-| `packageId`, `provenance` | Stable package token and `{"testOnly":true,"source":"source lineage"}`. Use truthful source lineage without ministry attribution or credentials. The test-only declaration belongs to the manifest. |
-| `payload` | `path`, `format` (`json` or `ndjson`), and `sha256`. |
-| `documents` | One entry per payload document with exact `id`, `type`, `intendedMonth` (YYYY-MM or null), `slotDates` (possibly empty) and `references` (unique base document IDs, excluding assets). |
-| `assets` | Each entry gives the PNG Sanity `id`, local `path`, `sha256` and `rights` with `attribution`, `basis` and `scope: "private-staging-test"`. The command checks the file digest, dimensions and content-derived Sanity identity. The PNG framing check walks chunk boundaries, verifies CRCs and requires IHDR first, consecutive IDAT chunks and IEND last. Pixel decoding and legal rights verification remain pending. |
-| `conflictPolicy`, `cleanup` | `"create-only"` and `{"owner":"operator-or-team","documentIds":[...],"assets":"retain"}`. Cleanup IDs must equal the exact payload inventory. |
-
-Use stable Sanity IDs and stable keys for all array objects. Resolve references inside the tranche, including weak references. A draft-only document can be the destination of a weak reference from another draft. Use base IDs in references and include either a draft or published identity for a given base. Monthly records use `month-YYYY-MM`, Cards use `card-<slug>`, and monthly preview News uses `news-preview-YYYY-MM` with its matching month reference. Associate assigned Challenge dates with the relevant month slot entries. Deliberate gaps in this offline candidate can be represented by missing slots. Keep the January 2027 rehearsal month and its IDs and slugs, plus the `r05-3b-*` namespace, outside the tranche. Other existing identities require raw staging clearance.
-
-The current shape subset covers Challenge Series, Challenges, months, Scripture Cards and News. News requires nonempty Portable Text. Scripture in version 1 is reference-only. Named approval metadata, legacy release/review state and server-managed fields are outside the package contract. Version 1 checks package structure, inventory and selected accepted Studio/gateway invariants. It cannot certify technical publication eligibility, final month and delivery rules, pinned WEBP fidelity, asset legal rights or actual end-to-end behavior. #512, #514 and #515 own those contract changes. The proposed #515 version 2 release fields are pending an accepted schema. Reconcile the adapters against the accepted contracts before offering a service preflight or import. No BerryMark provenance field is required.
-
-The plan is stable for identical inputs. It binds the exact manifest and payload bytes, emits per-document canonical JSON digests (lexically sorted object keys, retained array order), and lists documented references, expected image IDs, base/draft conflict IDs and exact cleanup ownership. It omits document bodies, provenance descriptions and rights justification from the report.
-
-## Design for a later, separately authorized staging operation
-
-Use the existing guarded staging pattern in [R05 runbook §10](../../docs/architecture/r05-stage3-infrastructure-runbook.md#10-stage-3b-synthetic-scheduled-release-acceptance-procedure-r05-stage-3b3a) and [Drifting Comet preflight §2](../../docs/testing/drifting-comet-stage-a1-preflight.md#2-sanitized-live-read-only-preflight-evidence--operator-instructions). The fixture runner's executable scope belongs to its fixed records.
-
-1. Bind authorization to the accepted code, exact plan digest, staging project/dataset, IDs and permissible actions. Revalidate the same input bytes immediately before service use. Require an explicit staging-only opt-in and existing authorized operator boundary. Stop on unexpected target, inadequate privilege or privacy, or inconclusive schema, rights or release checks.
-2. Preflight using draft-visible raw perspective, with positive controls for the reserved fixtures. Compare exact IDs, draft/published siblings, versions, slugs, months, slot dates, asset IDs and collisions against current staging. Record preserved objects and assets. Check every reference and required asset under the accepted contract. Hold if preflight cannot rule out collisions or the write mechanism cannot protect the claimed identities from concurrent changes.
-3. Apply only the authorized exact creates. Use strict create semantics and an atomic operation where possible. A retry after an ambiguous response starts with fresh raw readback. An exact match counts as a completed prior create only with a trustworthy recorded receipt and revision. Absence permits a new authorized attempt. Any partial match, changed revision, unexpected sibling or unprovable ownership holds for investigation.
-4. Read back every created ID and revision in raw perspective. Compare exact identity, fields, references and asset digests against the planned content, accounting only for documented server-added metadata. Record the verified revisions and transaction/receipt under the named owner in a restricted record. Treat gateway delivery and withdrawal checks as separate evidence.
-5. Under separate cleanup authorization, confirm current raw revisions match the owned readback, check for new or external inbound references across perspectives and hold on any mismatch. Use only a revision-guarded exact-ID operation or hold if the approved mechanism cannot enforce the guard. For owned records with dependencies, use a safe dependency order or authorized atomic operation. Retain all assets, including newly uploaded or shared assets. Verify raw absence of the exact owned documents, preservation of unrelated fixtures and expected gateway withdrawal. Account for caches and guest participation tied to synthetic IDs and never reuse those IDs for ministry content.
+The tests use a synthetic package (`tests/contentImport/fixturePackage.ts`) and an in-memory Sanity stand-in. That stand-in has atomic transactions, revision guards and reference integrity (`tests/contentImport/fakeSanity.ts`). No test contacts a live service.

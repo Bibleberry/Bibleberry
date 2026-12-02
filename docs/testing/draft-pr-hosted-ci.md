@@ -28,7 +28,7 @@ Now that Bibleberry is a public repository running on standard ephemeral GitHub-
 ## Separation of CI Results from Review and Merge Authorization
 
 - **Draft PRs remain ineligible for merge or queue entry.** Passing CI on a Draft PR is engineering evidence, not code approval or merge authorization.
-- GitHub prevents merging Draft PRs, and the batch coordinator (`scripts/ci/merge-queue-batch-lib.ts`) explicitly rejects Draft PRs during preflight.
+- GitHub prevents merging Draft PRs.
 - Independent code review, Ready-for-review promotion, merge-queue entry, and merge remain separate stages controlled by Aaron.
 
 ## Security and Fork Pull Requests

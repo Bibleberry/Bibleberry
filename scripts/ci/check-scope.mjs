@@ -26,7 +26,6 @@ export const UNIVERSAL_PATTERNS = [
  */
 export const GITHUB_PATHS = {
   // Read by the CI policy tests in tests/ci (run in reader-core).
-  '.github/workflows/merge-queue-batch.yml': ['reader-core'],
   '.github/workflows/native-android.yml': ['reader-core'],
   '.github/workflows/native-ios.yml': ['reader-core'],
   '.github/workflows/native-ios-runner-comparison.yml': ['reader-core'],

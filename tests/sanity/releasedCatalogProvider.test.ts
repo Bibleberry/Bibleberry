@@ -149,7 +149,7 @@ test('returns ready status with populated, typed catalog summaries', async () =>
     assert.equal(c1.primaryScripture.reference, '1 John 1:7')
     assert.equal(c1.primaryScripture.translation, 'ESV')
     assert.equal(c1.primaryScripture.textStatus, 'provided')
-    assert.equal(c1.primaryScripture.usageRightsConfirmed, true)
+    assert.equal(Object.hasOwn(c1.primaryScripture, 'usageRightsConfirmed'), false)
 
     const c2 = result.challenges[1]
     assert.equal(c2.id, 'living-in-truth')
@@ -585,8 +585,8 @@ test('fails closed for missing, null, or invalid primaryScripture', async () => 
     { reference: 'John 1:1', translation: 'ESV', textStatus: 'provided', passage: '', usageRightsConfirmed: true, practiceStatus: 'notConfigured' },
     // Reference-only with passage text
     { reference: 'John 1:1', translation: 'ESV', textStatus: 'referenceOnly', passage: 'In the beginning', usageRightsConfirmed: true, practiceStatus: 'notConfigured' },
-    // Provided passage without confirmed rights
-    { reference: 'John 1:1', translation: 'ESV', textStatus: 'provided', passage: 'In the beginning', usageRightsConfirmed: false, practiceStatus: 'notConfigured' },
+    // Provided status with whitespace-only passage
+    { reference: 'John 1:1', translation: 'WEBP', textStatus: 'provided', passage: '   ', practiceStatus: 'notConfigured' },
     // Memorization practice configured without provided text
     { reference: 'John 1:1', translation: 'ESV', textStatus: 'referenceOnly', practiceStatus: 'configured', usageRightsConfirmed: false },
   ]

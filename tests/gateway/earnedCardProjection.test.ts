@@ -232,8 +232,8 @@ function assertNoCardLeakage(serialized: string, slugs: readonly string[]) {
 test('GROQ queries include linked card projection on monthly detail only and never on monthly preview', () => {
   assert.equal(MONTHLY_DETAIL_BY_ID_GROQ_QUERY.includes('"rawCardRef": card._ref'), true)
   assert.equal(MONTHLY_DETAIL_BY_ID_GROQ_QUERY.includes('"card": card->{'), true)
-  assert.equal(MONTHLY_PREVIEW_BY_ID_GROQ_QUERY.includes('discoveries'), false)
-  assert.equal(MONTHLY_PREVIEW_BY_ID_GROQ_QUERY.includes('fullMonthCard'), false)
+  assert.equal(MONTHLY_PREVIEW_BY_ID_GROQ_QUERY.includes('"discoveries": discoveries[]'), false)
+  assert.equal(MONTHLY_PREVIEW_BY_ID_GROQ_QUERY.includes('"fullMonthCard": fullMonthCard{'), false)
   assert.equal(MONTHLY_PREVIEW_BY_ID_GROQ_QUERY.includes('card->'), false)
 })
 
@@ -686,15 +686,14 @@ test('fails closed for invalid, draft, withdrawn, mislinked, unverified, or dupl
       },
     },
     {
-      label: 'unconfirmed Scripture translation rights for WEBP',
+      label: 'missing Scripture citation reference',
       mutate: d => {
         d.discoveries[0].card = {
           ...baseCard,
           scriptureCitation: {
             book: 'John',
-            reference: 'John 15:1-5',
+            reference: '   ',
             translation: 'WEBP',
-            usageRightsConfirmed: false,
           },
         }
       },

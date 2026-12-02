@@ -24,14 +24,12 @@ function isInvalidScriptureCore(raw: unknown): boolean {
   const textStatus = s.textStatus
   const practiceStatus = s.practiceStatus
   const hasPassage = typeof s.passage === 'string' && s.passage.length > 0
-  const rightsConfirmed = s.usageRightsConfirmed === true
   if (!hasRef || !hasTrans) return true
   if (textStatus !== 'provided' && textStatus !== 'referenceOnly') return true
   if (practiceStatus !== 'configured' && practiceStatus !== 'notConfigured') return true
   if (textStatus === 'provided' && !hasPassage) return true
   if (textStatus === 'referenceOnly' && hasPassage) return true
-  if (hasPassage && !rightsConfirmed) return true
-  if (practiceStatus === 'configured' && (textStatus !== 'provided' || !hasPassage || !rightsConfirmed)) {
+  if (practiceStatus === 'configured' && (textStatus !== 'provided' || !hasPassage)) {
     return true
   }
   return false
@@ -101,6 +99,14 @@ export function projectMonthToMetadata(doc: Record<string, unknown>) {
     publicationStatus: doc.publicationStatus as string | undefined,
     editorialStatus: doc.editorialStatus as string | undefined,
     withdrawn: doc.withdrawn as boolean | undefined,
+    ...(doc.releaseContractVersion !== undefined && doc.releaseContractVersion !== null
+      ? {releaseContractVersion: doc.releaseContractVersion}
+      : {}),
+    releaseEvidence: {
+      ...(Object.hasOwn(doc, 'releaseContractVersion') ? {releaseContractVersion: doc.releaseContractVersion} : {}),
+      ...(Object.hasOwn(doc, 'availableAt') ? {availableAt: doc.availableAt} : {}),
+      ...(Object.hasOwn(doc, 'previewAvailableAt') ? {previewAvailableAt: doc.previewAvailableAt} : {}),
+    },
     introduction: {
       previewScreenCount: previewScreens.length,
       previewScreensMissingBlocksCount: previewScreens.filter(
@@ -128,6 +134,10 @@ export function projectMonthToMetadata(doc: Record<string, unknown>) {
           challengeRef: (s.challenge as {_ref?: string} | undefined)?._ref,
           hasWithdrawalReason:
             typeof s.withdrawalReason === 'string' && s.withdrawalReason.trim().length > 0,
+          slotReleaseEvidence: {
+            ...(Object.hasOwn(s, 'availableAt') ? {availableAt: s.availableAt} : {}),
+            ...(Object.hasOwn(s, 'challenge') ? {challenge: s.challenge} : {}),
+          },
         }))
       : [],
     rosterFinalization: doc.rosterFinalization
@@ -195,12 +205,18 @@ export function projectChallengeToMetadata(doc: Record<string, unknown>) {
     slug: (doc.slug as {current?: string} | undefined)?.current,
     challengeType: doc.challengeType as string | undefined,
     withdrawn: doc.withdrawn as boolean | undefined,
+    ...(doc.releasePolicy !== undefined && doc.releasePolicy !== null
+      ? {releasePolicy: doc.releasePolicy}
+      : {}),
+    challengeReleaseEvidence: {
+      ...(Object.hasOwn(doc, 'releasePolicy') ? {releasePolicy: doc.releasePolicy} : {}),
+      ...(Object.hasOwn(doc, 'releaseAt') ? {releaseAt: doc.releaseAt} : {}),
+    },
     hasPrimaryScripture: Boolean(doc.primaryScripture),
     scriptureReference: ps.reference as string | undefined,
     scriptureTranslation: ps.translation as string | undefined,
     scriptureTextStatus: ps.textStatus as string | undefined,
     hasScripturePassage: typeof ps.passage === 'string' && ps.passage.length > 0,
-    scriptureRightsConfirmed: ps.usageRightsConfirmed as boolean | undefined,
     practiceStatus: ps.practiceStatus as string | undefined,
     screenCount: screens.length,
     screensMissingKeyCount,
@@ -281,7 +297,6 @@ export function projectCardToMetadata(
     book: citation.book as string | undefined,
     scriptureReference: citation.reference as string | undefined,
     translation: citation.translation as string | undefined,
-    scriptureRightsConfirmed: citation.usageRightsConfirmed as boolean | undefined,
   }
 }
 

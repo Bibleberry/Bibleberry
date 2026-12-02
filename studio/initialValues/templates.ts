@@ -127,7 +127,7 @@ export const initialValueTemplates = [
         publicationStatus: 'held',
         withdrawn: false,
         scriptureCitation: {
-          usageRightsConfirmed: false,
+          translation: 'WEBP',
         },
         rightsAndAttribution: {
           usageRightsConfirmed: false,

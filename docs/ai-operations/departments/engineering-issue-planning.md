@@ -1,11 +1,8 @@
-# Bibleberry | Engineering Issue Planning — Historical Pointer
+# Engineering Issue Planning charter — retired
 
-**Status:** Retired. Engineering intake and Project Board Stewardship now belong to [Development Management](development-management.md); [Research](research.md) provides commissioned support. See the [department responsibility map](../department-responsibilities.md).
+**Retired December 2, 2026** with the departmental operating model ([Mnemonic North #508](https://github.com/Bibleberry/Bibleberry/issues/508)). It is kept here only so that existing links still resolve. It is not current guidance.
 
-This department's prior charter was accepted in [PR #294](https://github.com/Bibleberry/Bibleberry/pull/294). Consult that history for the former procedures, not as current authority. Retirement does not close, rename or authorize any existing Issue.
+- Last full version: [`docs/ai-operations/departments/engineering-issue-planning.md` at `407a92a`](https://github.com/Bibleberry/Bibleberry/blob/407a92aa7a8aa6aa9065d3d9a35b7dd2efcd1491/docs/ai-operations/departments/engineering-issue-planning.md).
+- How the work runs now: [AI Development Protocol](../../ai-development-protocol.md), [Admin](../../ai-operations/departments/general-administration.md), [Admin memory](../../ai-operations/admin-memory.md).
 
-## Transition and handoff
-
-Transfer active Planning investigations and board stewardship to Dev. Preserve existing Issues and codenames, incomplete work and decisions in durable records; use the [common handoff standard](../handoff-standard.md) for exceptional context that cannot reliably be recovered there. Dev verifies live evidence and authorizations before acting. Research may be commissioned to continue a bounded investigation. A handoff does not itself authorize implementation, board exceptions or a merge.
-
-After acceptance of this transition, Dev takes over the former Planning referrals for [#333](https://github.com/Bibleberry/Bibleberry/issues/333) and [#369](https://github.com/Bibleberry/Bibleberry/issues/369) in the [Drifting Comet Stage A1 preflight dossier](../../testing/drifting-comet-stage-a1-preflight.md). This does not change the Issues' status or requirements and authorizes no new dispatch or mutation.
+Planning had already been folded into Development Management before the December 2 reset.

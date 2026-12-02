@@ -162,20 +162,26 @@ test('preserves exact text, paragraphs, Portable Text marks, links, lists, and q
   assert.deepEqual(prayer.paragraphs, validChallengeFixture.screens[1].blocks[3].paragraphs)
 })
 
-test('preserves reference-only Scripture and rejects unconfirmed passage rights', () => {
+test('preserves reference-only Scripture and accepts supplied passage text without a rights flag', () => {
   const valid = mapBerryMarkCompilerResult(compilerResultFixture())
   if (!valid.ok) assert.fail('Expected a valid local preview.')
   assert.equal(valid.preview.challenge.primaryScripture.textStatus, 'referenceOnly')
   assert.equal(valid.preview.challenge.primaryScripture.passage, undefined)
-  assert.equal(valid.preview.challenge.primaryScripture.usageRightsConfirmed, false)
+
+  const supplied = compilerResultFixture()
+  supplied.sanityCandidate.primaryScripture.textStatus = 'provided'
+  supplied.sanityCandidate.primaryScripture.passage = 'Synthetic supplied passage text.'
+  supplied.sanityCandidate.primaryScripture.usageRightsConfirmed = false
+  const accepted = mapBerryMarkCompilerResult(supplied)
+  if (!accepted.ok) assert.fail('Expected supplied passage text to map.')
+  assert.equal(accepted.preview.challenge.primaryScripture.passage, 'Synthetic supplied passage text.')
 
   const invalid = compilerResultFixture()
-  invalid.sanityCandidate.primaryScripture.textStatus = 'provided'
-  invalid.sanityCandidate.primaryScripture.passage = 'Synthetic passage without usage rights.'
-  invalid.sanityCandidate.primaryScripture.usageRightsConfirmed = false
+  invalid.sanityCandidate.primaryScripture.textStatus = 'referenceOnly'
+  invalid.sanityCandidate.primaryScripture.passage = 'Reference-only Scripture cannot carry text.'
   const result = mapBerryMarkCompilerResult(invalid)
   assert.equal(result.ok, false)
-  if (!result.ok) assert.ok(result.failure.issues.some(issue => issue.path.includes('usageRightsConfirmed')))
+  if (!result.ok) assert.ok(result.failure.issues.some(issue => issue.path.includes('passage')))
 })
 
 test('rejects malformed JSON with a useful file diagnostic', () => {

@@ -5,22 +5,72 @@ export const MONTH_RELEASE_MARKERS_GROQ = `(
       || count(coalesce(slots[slotStatus == "break" || defined(availableAt) || defined(challenge->releasePolicy)], [])) > 0
     )`
 
-const MONTH_RELEASE_EVIDENCE_GROQ = `
+/**
+ * Private field-presence-preserving projection for `monthlyPublication` release markers.
+ * Uses GROQ ellipsis (`...`) so explicit `null` markers remain distinguishable from absent
+ * fields via `Object.hasOwn`, while redacting all content, roster, and Card fields to `null`.
+ */
+export const MONTH_RELEASE_EVIDENCE_GROQ = `
     "hasVersionedMonthlyRelease": ${MONTH_RELEASE_MARKERS_GROQ},
-    ...select(defined(releaseContractVersion) => { releaseContractVersion })`
+    ...select(defined(releaseContractVersion) => { releaseContractVersion }),
+    "releaseEvidence": @ {
+      ...,
+      "title": null,
+      "subtitle": null,
+      "coverImage": null,
+      "defaultSeries": null,
+      "previewNews": null,
+      "introduction": null,
+      "slots": null,
+      "rosterFinalization": null,
+      "discoveries": null,
+      "fullMonthCard": null,
+      "editorialReview": null
+    }`
 
-export const CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ =
-  `...select(defined(releasePolicy) => { releasePolicy })`
+/**
+ * Private field-presence-preserving projection for `monthlyCalendarSlot` markers
+ * (`availableAt` and `challenge` presence) without exposing `withdrawalReason` text.
+ */
+export const SLOT_RELEASE_EVIDENCE_GROQ = `
+    "slotReleaseEvidence": @ {
+      ...,
+      "withdrawalReason": null
+    }`
+
+/**
+ * Private field-presence-preserving projection for `challenge.releasePolicy` markers.
+ * Redacts all content, Scripture, slug, and provenance fields to `null`.
+ */
+export const CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ = `
+    ...select(defined(releasePolicy) => { releasePolicy }),
+    "challengeReleaseEvidence": @ {
+      ...,
+      "title": null,
+      "slug": null,
+      "series": null,
+      "summary": null,
+      "primaryScripture": null,
+      "screens": null,
+      "companionLinks": null,
+      "keywords": null,
+      "supersedesChallengeIds": null,
+      "editorialReview": null,
+      "importProvenance": null,
+      "editorialNotes": null,
+      "sourceProvenance": null
+    }`
 
 const DUAL_PATH_RELEASE_FILTER_GROQ = `
     withdrawn != true
-    && !defined(releasePolicy)
     && (
       (
-        count(*[_type == "monthlyPublication" && !(_id in path("drafts.**")) && ^._id in slots[].challenge._ref]) == 1
+        !defined(releasePolicy)
+        && count(*[_type == "monthlyPublication" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && ^._id in slots[].challenge._ref]) == 1
         && count(*[
           _type == "monthlyPublication"
           && !(_id in path("drafts.**"))
+          && !(_id in path("versions.**"))
           && coalesce(publicationStatus, editorialStatus) == "scheduled"
           && withdrawn != true
           && !${MONTH_RELEASE_MARKERS_GROQ}
@@ -30,13 +80,36 @@ const DUAL_PATH_RELEASE_FILTER_GROQ = `
         ]) == 1
       )
       || (
-        count(*[_type == "monthlyPublication" && !(_id in path("drafts.**")) && ^._id in slots[].challenge._ref]) == 0
+        releasePolicy == "monthly"
+        && !defined(releaseAt)
+        && count(*[_type == "monthlyPublication" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && ^._id in slots[].challenge._ref]) == 1
+        && count(*[
+          _type == "monthlyPublication"
+          && !(_id in path("drafts.**"))
+          && !(_id in path("versions.**"))
+          && coalesce(publicationStatus, editorialStatus) == "scheduled"
+          && withdrawn != true
+          && releaseContractVersion == 2
+          && defined(availableAt)
+          && dateTime(availableAt) <= dateTime($nowUtc)
+          && ^._id in slots[].challenge._ref
+          && count(slots[
+            challenge._ref == ^.^._id
+            && slotStatus == "scheduled"
+            && dateTime(coalesce(availableAt, ^.availableAt)) <= dateTime($nowUtc)
+          ]) == 1
+          && count(slots[challenge._ref == ^.^._id]) == 1
+        ]) == 1
+      )
+      || (
+        !defined(releasePolicy)
+        && count(*[_type == "monthlyPublication" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && ^._id in slots[].challenge._ref]) == 0
         && defined(releaseAt)
         && dateTime(releaseAt) <= dateTime($nowUtc)
       )
     )`
 
-const MONTHLY_ASSIGNMENTS_PROJECTION_GROQ = `"monthlyAssignments": *[_type == "monthlyPublication" && !(_id in path("drafts.**")) && ^._id in slots[].challenge._ref] {
+const MONTHLY_ASSIGNMENTS_PROJECTION_GROQ = `"monthlyAssignments": *[_type == "monthlyPublication" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && ^._id in slots[].challenge._ref] {
       _id,
       yearMonth,
       year,
@@ -46,12 +119,19 @@ const MONTHLY_ASSIGNMENTS_PROJECTION_GROQ = `"monthlyAssignments": *[_type == "m
       editorialStatus,
       ${MONTH_RELEASE_EVIDENCE_GROQ},
       withdrawn,
-      "slots": slots[challenge._ref == ^.^._id] {
+      "slots": slots[] {
         _key,
         dayOfMonth,
         date,
         slotStatus,
-        "challengeRef": challenge._ref
+        "rawChallengeRef": challenge._ref,
+        "challengeRef": challenge._ref,
+        "hasWithdrawalReason": defined(withdrawalReason) && length(withdrawalReason) > 0,
+        ${SLOT_RELEASE_EVIDENCE_GROQ},
+        "challenge": challenge->{
+          _id,
+          ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ}
+        }
       }
     }`
 
@@ -69,7 +149,6 @@ export const CHALLENGE_SCREENS_PROJECTION_GROQ = `
           translation,
           textStatus,
           passage,
-          usageRightsConfirmed,
           practiceStatus
         },
         body,
@@ -94,7 +173,6 @@ export const CHALLENGE_SCREENS_PROJECTION_GROQ = `
           translation,
           textStatus,
           passage,
-          usageRightsConfirmed,
           practiceStatus
         },
         paragraphs
@@ -143,7 +221,6 @@ export const CATALOG_GROQ_QUERY = `
       translation,
       textStatus,
       passage,
-      usageRightsConfirmed,
       practiceStatus
     },
     ${CHALLENGE_SCREENS_PROJECTION_GROQ},
@@ -175,7 +252,6 @@ const CHALLENGE_DETAIL_FIELDS_GROQ = `
       translation,
       textStatus,
       passage,
-      usageRightsConfirmed,
       practiceStatus
     },
     ${CHALLENGE_SCREENS_PROJECTION_GROQ},
@@ -220,7 +296,6 @@ const INTRO_SCREEN_PROJECTION_GROQ = `
       translation,
       textStatus,
       passage,
-      usageRightsConfirmed,
       practiceStatus
     }
   }
@@ -251,8 +326,7 @@ const LINKED_SCRIPTURE_CARD_PROJECTION_GROQ = `
     scriptureCitation{
       book,
       reference,
-      translation,
-      usageRightsConfirmed
+      translation
     },
     theologicalThemes,
     keywords,
@@ -306,6 +380,8 @@ export const MONTHLY_PREVIEW_BY_ID_GROQ_QUERY = `
       date,
       slotStatus,
       "rawChallengeRef": challenge._ref,
+      "hasWithdrawalReason": defined(withdrawalReason) && length(withdrawalReason) > 0,
+      ${SLOT_RELEASE_EVIDENCE_GROQ},
       "challenge": challenge->{
         _id,
         _type,
@@ -319,10 +395,9 @@ export const MONTHLY_PREVIEW_BY_ID_GROQ_QUERY = `
           translation,
           textStatus,
           passage,
-          usageRightsConfirmed,
           practiceStatus
         },
-        "assignedMonthIds": *[_type == "monthlyPublication" && !(_id in path("drafts.**")) && ^._id in slots[].challenge._ref]._id
+        "assignedMonthIds": *[_type == "monthlyPublication" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && ^._id in slots[].challenge._ref]._id
       }
     },
     "rosterFinalization": rosterFinalization{
@@ -360,6 +435,8 @@ const MONTHLY_DETAIL_FIELDS_GROQ = `
       date,
       slotStatus,
       "rawChallengeRef": challenge._ref,
+      "hasWithdrawalReason": defined(withdrawalReason) && length(withdrawalReason) > 0,
+      ${SLOT_RELEASE_EVIDENCE_GROQ},
       "challenge": challenge->{
         _id,
         _type,
@@ -375,10 +452,9 @@ const MONTHLY_DETAIL_FIELDS_GROQ = `
           translation,
           textStatus,
           passage,
-          usageRightsConfirmed,
           practiceStatus
         },
-        "assignedMonthIds": *[_type == "monthlyPublication" && !(_id in path("drafts.**")) && ^._id in slots[].challenge._ref]._id
+        "assignedMonthIds": *[_type == "monthlyPublication" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && ^._id in slots[].challenge._ref]._id
       }
     },
     "rosterFinalization": rosterFinalization{
@@ -460,7 +536,6 @@ export const LIBRARY_MONTHS_GROQ_QUERY = `
     && !(_id in path("versions.**"))
     && _id == "month-" + yearMonth
     && yearMonth < $upperBoundYearMonth
-    && !${MONTH_RELEASE_MARKERS_GROQ}
     && coalesce(publicationStatus, editorialStatus) == "scheduled"
     && withdrawn != true
   ] | order(yearMonth desc, _id asc) [0...$fetchLimit] {${MONTHLY_DETAIL_FIELDS_GROQ}
@@ -473,6 +548,7 @@ export const LIBRARY_MONTHS_GROQ_QUERY = `
 export const NEWS_ARTICLES_GROQ_QUERY = `
   *[_type == "newsArticle"
     && !(_id in path("drafts.**"))
+    && !(_id in path("versions.**"))
     && withdrawn != true
     && publishOnDate <= $authorizedLocalDate
     && ($category == "" || category == $category)
@@ -492,10 +568,31 @@ export const NEWS_ARTICLES_GROQ_QUERY = `
       yearMonth,
       year,
       month,
+      title,
+      subtitle,
+      ${MONTHLY_COVER_IMAGE_PROJECTION_GROQ},
       publicationStatus,
       editorialStatus,
       ${MONTH_RELEASE_EVIDENCE_GROQ},
-      withdrawn
+      withdrawn,
+      "introduction": {
+        "previewScreens": introduction.previewScreens[]{
+          ${INTRO_SCREEN_PROJECTION_GROQ}
+        }
+      },
+      "slots": slots[]{
+        _key,
+        dayOfMonth,
+        date,
+        slotStatus,
+        "rawChallengeRef": challenge._ref,
+        "hasWithdrawalReason": defined(withdrawalReason) && length(withdrawalReason) > 0,
+        ${SLOT_RELEASE_EVIDENCE_GROQ},
+        "challenge": challenge->{
+          _id,
+          ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ}
+        }
+      }
     }
   }
 `

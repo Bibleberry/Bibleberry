@@ -127,7 +127,7 @@ test('pre-release: slots not yet released at the UTC-12 universal floor never co
   assert.deepEqual(before, { decision: 'defer', reason: 'monthNotYetReleased' })
 })
 
-test('draft, held, withdrawn, unlicensed, mis-categorised, wrong-month, wrong-project Cards defer without admitting', () => {
+test('draft, held, withdrawn, unlicensed-artwork, blank-citation, mis-categorised, wrong-month, wrong-project Cards defer without admitting', () => {
   const basis = { awardId: `card:monthly:${YM}:shepherd-theme`, completedChallengeIds: [canonical(YM, 1), canonical(YM, 3)] }
   const variants: Record<string, Record<string, unknown> | null> = {
     draft: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { _id: `drafts.card-${YM}-shepherd-theme` }),
@@ -135,7 +135,7 @@ test('draft, held, withdrawn, unlicensed, mis-categorised, wrong-month, wrong-pr
     held: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { publicationStatus: 'held' }),
     withdrawn: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { withdrawn: true }),
     unlicensedArt: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { rightsAndAttribution: { attribution: 'x', rightsStatus: 'x', usageRightsConfirmed: false } }),
-    unlicensedCitation: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { scriptureCitation: { book: 'John', reference: 'John 1:1', translation: 'ESV', usageRightsConfirmed: false } }),
+    blankCitation: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { scriptureCitation: { book: '  ', reference: 'John 1:1', translation: 'WEBP' } }),
     wrongCategory: makeCard(`${YM}-shepherd-theme`, 'monthlyFull', YM),
     wrongMonth: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', '2026-08'),
     wrongProjectArt: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { artwork: { url: 'https://cdn.sanity.io/images/otherproj/staging/x-1x1.png' } }),
@@ -248,4 +248,20 @@ test('malformed Welcome content prevents trusted award admission without editori
   }) })
   assert.equal(rejected.decision, 'defer')
   assert.doesNotMatch(JSON.stringify(rejected), /INVALID_WELCOME_SENTINEL|trusted-2026-09/)
+})
+
+test('v2 versioned month defers with deferVersionedMonth even when legacy rosterFinalization and Cards exist', () => {
+  const legacyMonth = makeTrustedMonth(YM)
+  const v2Month = {
+    ...legacyMonth,
+    releaseContractVersion: 2,
+    availableAt: `${YM}-01T14:00:00Z`,
+    releaseEvidence: { releaseContractVersion: 2, availableAt: `${YM}-01T14:00:00Z` },
+  }
+  const decision = decide({
+    awardId: 'card:monthly:' + YM + ':full-month',
+    completedChallengeIds: [canonical(YM, 1), canonical(YM, 2), canonical(YM, 3)],
+    month: found(v2Month),
+  })
+  assert.deepEqual(decision, { decision: 'deferVersionedMonth' })
 })

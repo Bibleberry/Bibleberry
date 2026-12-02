@@ -76,15 +76,12 @@ test('ordinary web and unrelated PR changes need neither macOS job', async t => 
     ['.github/dependabot.yml', 'none'],
     ['.github/workflows/ci.yml', 'none'],
     ['.github/workflows/collections-browser.yml', 'none'],
-    ['.github/workflows/merge-queue-batch.yml', 'none'],
     ['.github/workflows/pr-assignment-identity.yml', 'none'],
     ['scripts/ci/check-scope.mjs', 'none'],
-    ['scripts/ci/merge-queue-batch-lib.ts', 'none'],
     ['scripts/release/r06-preflight.mjs', 'none'],
     ['scripts/performance/r06-release-report.ts', 'none'],
     ['scripts/accountSupabase/run-local-supabase-acceptance.sh', 'none'],
     ['scripts/performance-baseline.ts', 'none'],
-    ['tests/ci/merge-queue-batch.test.ts', 'none'],
     ['tests/ci/check-scope.test.ts', 'none'],
   ]) {
     await t.test(file, t => {

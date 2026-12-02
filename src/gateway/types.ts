@@ -149,6 +149,7 @@ export type GatewayMonthSlotPreview =
 
 export interface GatewayMonthPreviewResponse {
   readonly ok: true
+  readonly releaseContractVersion?: 2
   readonly serverContext: GatewayServerContext
   readonly month: {
     readonly monthId: string
@@ -188,6 +189,11 @@ export type GatewayMonthSlot =
   | {
       readonly dayOfMonth: number
       readonly date: string
+      readonly availability: 'noChallenge'
+    }
+  | {
+      readonly dayOfMonth: number
+      readonly date: string
       readonly availability: 'unavailable'
       readonly formerChallengeId?: string
     }
@@ -201,6 +207,7 @@ export interface GatewayMonthDiscoverySummary {
 
 export interface GatewayMonthDetailResponse {
   readonly ok: true
+  readonly releaseContractVersion?: 2
   readonly serverContext: GatewayServerContext
   readonly month: {
     readonly monthId: string
@@ -209,7 +216,7 @@ export interface GatewayMonthDetailResponse {
     readonly month: number
     readonly daysInMonth: number
     readonly phase: 'active' | 'historical'
-    readonly rosterVersion: number
+    readonly rosterVersion?: number
     readonly totalChallenges: number
     readonly title: string
     readonly subtitle?: string
@@ -258,9 +265,10 @@ export interface GatewayMonthProgressDiscovery {
 
 export interface GatewayMonthProgressResponse {
   readonly ok: true
+  readonly releaseContractVersion?: 2
   readonly serverContext: GatewayServerContext
   readonly monthId: string
-  readonly rosterVersion: number
+  readonly rosterVersion?: number
   readonly completedInMonthCount: number
   readonly totalChallenges: number
   readonly thematicEarnedCount: number
