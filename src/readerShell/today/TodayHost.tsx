@@ -96,9 +96,10 @@ export function TodayHost({
   getNow,
 }: TodayHostProps) {
   const participationSnapshot = useReaderParticipation(participationStore)
+  // The setting is gone from More; new readers get announcements, and an earlier
+  // explicit opt-out stored on this device is still honored (and never rewritten).
   const announcementController = useHubCardAnnouncements({
     store: participationStore,
-    preferencesStore: null,
     isHubActive: true,
     awardSource: 'committed',
   })

@@ -4,7 +4,6 @@ import type { ReaderParticipationStore } from '../../participation/store.ts'
 import { useReaderParticipation } from '../../participation/useReaderParticipation.ts'
 import {
   defaultAnnouncementPreferencesStore,
-  defaultBehaviorAnnouncementPreferences,
   useAnnouncementPreferences,
   type AnnouncementPreferencesStore,
 } from './announcementPreferencesStorage.ts'
@@ -28,8 +27,7 @@ import {
 
 export interface UseHubCardAnnouncementsOptions {
   readonly store?: ReaderParticipationStore
-  /** `null` uses the default behavior without reading a stored preference. */
-  readonly preferencesStore?: AnnouncementPreferencesStore | null
+  readonly preferencesStore?: AnnouncementPreferencesStore
   /**
    * Optional declarative surface state. When provided, transitions into `'hub'` trigger
    * Hub arrival and transitions away from `'hub'` close any un-dismissed dialog without
@@ -118,7 +116,7 @@ export function useHubCardAnnouncements(
 ): UseHubCardAnnouncementsResult {
   const {
     store = defaultGuestParticipationStore,
-    preferencesStore: requestedPreferencesStore = defaultAnnouncementPreferencesStore,
+    preferencesStore = defaultAnnouncementPreferencesStore,
     surface,
     isHubActive: isHubActiveProp,
     awardSource = 'optimistic',
@@ -131,7 +129,6 @@ export function useHubCardAnnouncements(
         ? isHubActiveProp
         : undefined
 
-  const preferencesStore = requestedPreferencesStore ?? defaultBehaviorAnnouncementPreferences
   const participationSnapshot = useReaderParticipation(store)
   const preferencesSnapshot = useAnnouncementPreferences(preferencesStore)
   const evaluatedData = awardSource === 'committed'

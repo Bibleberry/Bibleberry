@@ -910,7 +910,10 @@ test('G09 J6 Saved Scripture stays independent: recent-first records, search, an
   await main.getByRole('button', { name: 'Saved Scripture', exact: true }).click()
   const references = main.locator('.saved-scripture-card__reference')
   await expect(references).toHaveText(['Psalm 23:1', 'Romans 8:28', 'John 3:16'])
-  await main.getByRole('searchbox').or(main.getByRole('textbox')).first().fill('psalm')
+  // Collections search is deferred; Bible-book browsing still narrows the list.
+  await expect(main.getByRole('searchbox')).toHaveCount(0)
+  await main.getByRole('button', { name: 'Browse by Bible Book', exact: true }).click()
+  await main.getByRole('button', { name: 'Psalms: 1 saved reference' }).click()
   await expect(references).toHaveText(['Psalm 23:1'])
   await page.goBack()
   await main.getByRole('button', { name: 'Field Notebook', exact: true }).click()

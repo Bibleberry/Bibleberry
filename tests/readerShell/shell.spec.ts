@@ -330,13 +330,15 @@ test('J6 Collections previews only persisted earned Cards and keeps Notebook and
   await expect(notebookEntry).not.toHaveAccessibleDescription('New Discoveries')
 
   await savedEntry.click()
-  const savedSearch = main.getByRole('searchbox', { name: 'Search Saved Scripture' })
-  await savedSearch.fill('John')
-  await expect(main.getByText('John 1:1', { exact: true })).toBeVisible()
+  await expect(main.getByRole('searchbox')).toHaveCount(0)
+  const byBook = main.getByRole('button', { name: 'Browse by Bible Book', exact: true })
+  await byBook.click()
+  const johnBook = main.getByRole('button', { name: 'John: 1 saved reference' })
+  await johnBook.focus()
   await selectTab(page, 'More')
   await selectTab(page, 'Collections')
-  await expect(savedSearch).toHaveValue('John')
-  await expect(savedSearch).toBeFocused()
+  await expect(byBook).toHaveAttribute('aria-pressed', 'true')
+  await expect(johnBook).toBeFocused()
   await main.getByRole('button', { name: 'Back to Collections' }).click()
   await expect(savedEntry).toBeFocused()
   expect((await participation(page)).earnedAwards).toEqual(afterViewing.earnedAwards)
@@ -1831,27 +1833,61 @@ test('G09 J6 View Discoveries shows only the announced batch, clears New Discove
   expect(Object.keys(stored.earnedAwards).sort()).toEqual([olderAwardId, currentFullMonthAwardId, currentThematicAwardId].sort())
 })
 
-test('G09 J6 a stored announcement opt-out from an earlier version is ignored and left untouched', async ({ page }) => {
-  await mockGateway(page)
-  const stored = JSON.stringify({ schemaVersion: 1, earnedCardAnnouncementsEnabled: false })
-  await page.addInitScript(value => {
-    if (!localStorage.getItem('bibleberry-card-announcement-prefs-v1')) {
-      localStorage.setItem('bibleberry-card-announcement-prefs-v1', value)
+const announcementPrefsKey = 'bibleberry-card-announcement-prefs-v1'
+
+for (const stored of [null, false] as const) {
+  test(`G09 J6 ${stored === null ? 'a new reader gets announcements by default' : 'an earlier explicit opt-out is still honored and never rewritten'}, with no setting on More`, async ({ page }) => {
+    await mockGateway(page)
+    const storedValue = stored === null ? null : JSON.stringify({ schemaVersion: 1, earnedCardAnnouncementsEnabled: stored })
+    if (storedValue) {
+      await page.addInitScript(({ key, value }) => {
+        if (!localStorage.getItem(key)) localStorage.setItem(key, value)
+      }, { key: announcementPrefsKey, value: storedValue })
     }
-  }, stored)
-  await page.goto(readerUrl() + '#/more')
-  await expect(page.getByRole('switch')).toHaveCount(0)
-  await expect(page.getByText(/Scripture Card announcements/)).toHaveCount(0)
-  await selectTab(page, 'Today')
-  await page.getByTestId('today-primary-cta').click()
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await page.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect.poll(async () => Object.keys((await participation(page))?.earnedAwards ?? {}).length).toBeGreaterThan(0)
-  await selectTab(page, 'More')
-  await selectTab(page, 'Today')
-  await expect(announcement(page)).toHaveCount(1)
-  expect(await page.evaluate(() => localStorage.getItem('bibleberry-card-announcement-prefs-v1'))).toBe(stored)
-})
+    await page.goto(readerUrl() + '#/more')
+    await expect(page.getByRole('switch')).toHaveCount(0)
+    await expect(page.getByText(/Scripture Card announcements/)).toHaveCount(0)
+
+    await selectTab(page, 'Today')
+    await page.getByTestId('today-primary-cta').click()
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
+    await page.getByRole('button', { name: 'Finish', exact: true }).click()
+    // The award, its earned date and its New marker are recorded either way.
+    await expect.poll(async () => (await participation(page))?.earnedAwards?.[currentThematicAwardId]).toMatchObject({
+      hubAnnouncementAcked: false,
+      cardViewed: false,
+    })
+    await expect(page.getByTestId('today-primary-status')).toHaveText('Completed')
+    await selectTab(page, 'More')
+    await selectTab(page, 'Today')
+
+    if (stored === false) {
+      await expect(announcement(page)).toHaveCount(0)
+      await page.reload()
+      await expect(page.getByTestId('today-primary-status')).toHaveText('Completed')
+      await expect(announcement(page)).toHaveCount(0)
+      // Opting out suppresses only the notice: nothing is acknowledged on the reader's behalf.
+      expect((await participation(page)).earnedAwards[currentThematicAwardId]).toMatchObject({
+        hubAnnouncementAcked: false,
+        cardViewed: false,
+      })
+    } else {
+      await expect(announcement(page)).toHaveCount(1)
+      await expect(announcement(page)).toHaveAttribute('data-award-count', '1')
+      await page.getByTestId('today-dismiss-announcement').click()
+      await expect(announcement(page)).toHaveCount(0)
+      await expect.poll(async () => (await participation(page)).earnedAwards[currentThematicAwardId]).toMatchObject({
+        hubAnnouncementAcked: true,
+        cardViewed: false,
+      })
+    }
+    await selectTab(page, 'Collections')
+    await expect(page.getByRole('button', { name: 'Field Notebook' })).toHaveAccessibleDescription('New Discoveries')
+    expect(Object.keys((await participation(page)).earnedAwards)).toEqual([currentThematicAwardId])
+    // The reader never writes the preference: a stored value stays byte-identical, and none is created.
+    expect(await page.evaluate(key => localStorage.getItem(key), announcementPrefsKey)).toBe(storedValue)
+  })
+}
 
 test('G09 J6 keeps a Today batch pending when its acknowledgement cannot be saved', async ({ page }) => {
   await mockGateway(page)

@@ -95,7 +95,7 @@ test('verified account renders existing reader views and guest data is byte-inva
   await expect(page.getByText(/Shelf|Active Focus/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Finish|Browse Library to Add/ })).toHaveCount(0)
 
-  await page.getByRole('searchbox', { name: 'Search Saved Scripture' }).fill('John')
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
   const citationDetails = page.getByRole('button', { name: /View details for John 3:16/ })
   await citationDetails.focus()
   await page.keyboard.press('Enter')

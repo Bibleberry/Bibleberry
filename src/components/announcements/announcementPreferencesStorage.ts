@@ -529,27 +529,6 @@ export function createPlatformAnnouncementPreferencesStore(
 export const defaultAnnouncementPreferencesStore: AnnouncementPreferencesStore =
   createPlatformAnnouncementPreferencesStore()
 
-const DEFAULT_BEHAVIOR_SNAPSHOT: AnnouncementPreferencesSnapshot = Object.freeze({
-  status: 'ready',
-  data: DEFAULT_PREFERENCES_DATA,
-  hasPendingWrites: false,
-  health: 'ok',
-})
-
-/**
- * The R06 reader has no announcement setting: it always uses the default behavior and never
- * reads or rewrites a preference an earlier version stored.
- */
-export const defaultBehaviorAnnouncementPreferences: AnnouncementPreferencesStore = Object.freeze({
-  getSnapshot: () => DEFAULT_BEHAVIOR_SNAPSHOT,
-  subscribe: () => () => {},
-  whenReady: async () => {},
-  setAnnouncementsEnabled: async () => {},
-  flushPending: async () => {},
-  clearLocalData: async () => {},
-  dispose: () => {},
-})
-
 export function useAnnouncementPreferences(
   store: AnnouncementPreferencesStore,
 ): AnnouncementPreferencesSnapshot {

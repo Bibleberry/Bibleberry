@@ -5,7 +5,7 @@
 > **Supersession rule:** Later explicit owner approvals supersede conflicting earlier exploratory requirements, working notes, mockups, Issue proposals, and code fixtures. This file stays at its existing canonical path so all repository and Issue references resolve to **one** authoritative reader-experience specification.  
 > **Scope & authorization boundary:** Governs approved reader behavior, global information architecture, participation/security invariants, and integrated prototype/alpha acceptance criteria. **This document is not evidence that the connected R06 application has been built or accepted**, and it does **not** authorize coding, schema/service mutations, merging, content publication, event production, or an internal-alpha/public release Go.  
 > **Primary owners:** Aaron Waid approves product, UX, creative implementation, engineering scope, and merge/release decisions. Alexis Waid creates and holds editorial/theological authority over substantive teaching; participation and achievement mechanics are derived from her teaching and may never dictate it.  
-> **December 2, 2026 launch scope simplification** ([#531](https://github.com/Bibleberry/Bibleberry/issues/531)): Aaron reduced launch scope after hands-on use of the populated December corpus. The Shelf, Active Focus, `Continue Your Study`, the Today account invitation, Browse All Months, Library search and year groups, Field Notebook year/month calendars and search, the Appearance & Settings screen, seasonal and manual palettes, and the earned-Card announcement setting are **retired from launch scope**. See [Launch scope simplification](#launch-scope-simplification-december-2-2026); the affected sections below are rewritten to match. Earlier text about those features is history, not a requirement.  
+> **December 2, 2026 launch scope simplification** ([#531](https://github.com/Bibleberry/Bibleberry/issues/531)): Aaron reduced launch scope after hands-on use of the populated December corpus. The Shelf, Active Focus, `Continue Your Study`, the Today account invitation, Browse All Months, Library search and year groups, Field Notebook year/month calendars, Collections search (Cards and Saved Scripture), the Appearance & Settings screen, seasonal and manual palettes, the earned-Card announcement setting and the independent one-time post-rollover continuation (G02) are **retired from launch scope**. See [Launch scope simplification](#launch-scope-simplification-december-2-2026); the affected sections below are rewritten to match. Earlier text about those features is history, not a requirement.  
 > **Read with:** [Canonical Six-Phase Roadmap](application-development-roadmap.md) (sole implementation sequence), [CMS Content & Publishing Architecture](../architecture/content-management-and-publishing.md), [Gamification & Achievements](gamification-and-achievements.md), [Responsive Layout & Orientation](responsive-layout-and-orientation.md), [Accounts & Sync](../architecture/user-accounts-and-sync.md), [Internal Alpha Readiness](../project/internal-alpha-readiness.md), [Current Project Status](../project/current-status.md), and [AI Development Protocol](../ai-development-protocol.md).
 
 ---
@@ -21,15 +21,15 @@ Owner decisions recorded on [#531](https://github.com/Bibleberry/Bibleberry/issu
 
 | Area | Launch behavior | Retired or deferred |
 |---|---|---|
-| **Today** | Today's teaching (open, resume, Read Again, Explore This Month), the compact current-month link, Ministry News, and the inline earned-Card announcement. | Optional account invitation panel; `Continue Your Study`, Active Focus and the one-time post-rollover continuation. Saved reading positions, completions and Cards are kept; historical teaching resumes from its Month Screen. |
+| **Today** | Today's teaching (open, resume, Read Again, Explore This Month), the compact current-month link, Ministry News, and the inline earned-Card announcement. | Optional account invitation panel; `Continue Your Study` and Active Focus; the independent one-time post-rollover continuation (G02), removed by Aaron's [owner decision, December 2](https://github.com/Bibleberry/Bibleberry/pull/532#issuecomment-7358154144) with no replacement reminder. Saved reading positions, completions and Cards are kept; historical teaching resumes from its Month Screen. |
 | **Library** | Titled **Library**. Shows **Foundations** and **Resources** navigation blocks, then every available past month as one simple newest-first list that opens the month's Month Screen. An empty list is a normal state; a delivery failure is shown as an error with Try Again. | The Shelf (membership, capacity, protection, eviction, replacement, Active Focus, rollover admission), Browse All Months, month/theme search, year groups, "Past Studies" and "Explore Library" copy. Historical months keep full reading, resume, completion and Card credit. |
 | **Foundations & Resources** | Each has its own destination reached from Library. Podcasts & Resources moved from More to Library. Both show a plain empty state until real content exists. | Resource categorization (later decision). Nothing is fabricated. |
-| **Collections** | Earned Scripture Card preview, **Field Notebook** and **Saved Scripture**. The Field Notebook shows earned Cards grouped by original publication month, newest month first, and only months that hold earned Cards. | Year browsing, the twelve-month calendar, empty or future month placeholders, and Card search (deferred). Card rules, identities, awards and Saved Scripture are unchanged. |
-| **More** | Ministry News (featured item and full list), Account & Progress, About Bibleberry, Review Introduction, App Tutorial, and an inline **Light / Dark / System** appearance control (System by default, saved in the reader profile). | The Appearance & Settings screen, seasonal and manual palettes, the earned-Card announcement setting. Announcements use the default (on) behavior; an earlier stored opt-out is left in storage but no longer read. |
+| **Collections** | Earned Scripture Card preview, **Field Notebook** and **Saved Scripture**. The Field Notebook shows earned Cards grouped by original publication month, newest month first, and only months that hold earned Cards. | Year browsing, the twelve-month calendar, empty or future month placeholders, and all Collections search (earned Cards and Saved Scripture), deferred. Card rules, identities, awards, Saved Scripture records, recent/by-book browsing, details and removal are unchanged. |
+| **More** | Ministry News (featured item and full list), Account & Progress, About Bibleberry, Review Introduction, App Tutorial, and an inline **Light / Dark / System** appearance control (System by default, saved in the reader profile). | The Appearance & Settings screen, seasonal and manual palettes, the earned-Card announcement setting. New readers get announcements (the default); a reader's earlier explicit opt-out stored on the device is still honored and never rewritten. |
 | **Challenge Player** | Previous, Next, Finish, autosave, resume and Read Again unchanged. **Start from Beginning** appears only as a secondary action on the final screen. | The recurring Start from Beginning control on earlier screens. |
 | **Language** | Short reader-facing labels; genuine errors and data-loss disclosures stay. | Explanatory paragraphs about implementation limits, administrative rules or unavailable features. |
 
-Stored data is not migrated or deleted. Retired local records (the guest Shelf store, the prior-month offer marker, the announcement preference) stay where they are and are no longer read or written by the R06 reader; the reader profile keeps carrying its retired palette and invitation fields unchanged. The account sync contract keeps accepting a stored account Shelf so existing account data is untouched; the reader no longer sends or displays it.
+Stored data is not migrated or deleted. Retired local records (the guest Shelf store, the prior-month offer marker) stay where they are and are no longer read or written by the R06 reader; the announcement preference is still read but no longer written; the reader profile keeps carrying its retired palette and invitation fields unchanged. The account sync contract keeps accepting a stored account Shelf so existing account data is untouched; the reader no longer sends or displays it.
 
 ## 1. Authority, Precedence & Retained Core Principles
 
@@ -90,7 +90,7 @@ Bibleberry uses **four persistent primary destinations**, in this exact order ([
 | **Foundations** | Optional foundational reading (`Foundations` destination first; adaptive `Resume Reading` / `Begin with the First Reading` once content exists). |
 | **Resources** | Podcasts and other ministry resources, reached from `Library`. Organization is a later decision. |
 | **Field Notebook** | Permanent **earned-only** Scripture Card archive: lifetime status at top, then earned Cards grouped by original publication month, newest first, showing only months with earned Cards. No personal journaling. |
-| **Saved Scripture** | App-wide collection of reader-saved passages (recently saved first, Bible-book browser, search), fully independent of Challenges, earned Cards, and mandatory memorization. |
+| **Saved Scripture** | App-wide collection of reader-saved passages (recently saved first, Bible-book browser; search deferred), fully independent of Challenges, earned Cards, and mandatory memorization. |
 | **Ministry News** | Editorial ministry updates, announcements, and monthly previews (`More` featured item + `Ministry News` unified newest-first feed with category filter). Never an achievement notification stream. |
 | **Challenge Reader** | Distraction-free, full-screen teaching view with `Exit`, subtle progress bar, visible `Previous`/`Next` + optional swipe, autosave/auto-resume, explicit `Finish`, and `Start from Beginning` on the final screen. |
 
@@ -120,7 +120,7 @@ Bibleberry uses **four persistent primary destinations**, in this exact order ([
 
 ### 3.2 Historical continuation (retired December 2, 2026)
 
-`Continue Your Study`, Active Historical Focus and the one-time post-rollover prior-month continuation are retired from launch scope ([December 2](#launch-scope-simplification-december-2-2026)). `Today` shows no historical continuation. Saved reading positions in earlier months never expire: opening that month from `Library` and then the Challenge resumes at the saved position, with normal `Finish` and earning rules.
+`Continue Your Study`, Active Historical Focus and the one-time post-rollover prior-month continuation are retired from launch scope ([December 2](#launch-scope-simplification-december-2-2026)). Aaron explicitly approved removing the G02 offer even though it was independent of the Shelf ([owner decision, December 2](https://github.com/Bibleberry/Bibleberry/pull/532#issuecomment-7358154144)); do not restore it or add a replacement reminder. `Today` shows no historical continuation. Saved reading positions in earlier months never expire: opening that month from `Library` and then the Challenge resumes at the saved position, with normal `Finish` and earning rules.
 
 ### 3.3 Hub-exclusive combined inline earned-Card announcements & `New` semantics
 
@@ -131,7 +131,7 @@ Bibleberry uses **four persistent primary destinations**, in this exact order ([
   - **Dismissing/acknowledging** the inline announcement acknowledges that announcement batch once; it never deletes earned Cards or dates, never clears `New Discoveries`, and never marks individual Cards viewed.
   - The **`New Discoveries` indicator** clears when the reader **enters the Field Notebook** (including via the focused `View Discoveries` gallery).
   - Each individual Card's **`New` marker** persists until **that specific full Card view is opened** (whether from `Month Screen`, `View Discoveries`, `Field Notebook`, `All Earned Cards`, or Card search). Seeing a thumbnail preview never clears `New`.
-- **No announcement setting at launch** ([December 2](#launch-scope-simplification-december-2-2026)): announcements always use the default behavior. A preference stored by an earlier version is left untouched and no longer read.
+- **No announcement setting at launch** ([December 2](#launch-scope-simplification-december-2-2026)): `More` has no toggle and new readers get announcements. A reader who explicitly switched them off in an earlier version keeps that choice: the stored opt-out is honored and never rewritten, and earning, dates, `New Discoveries` and per-Card `New` markers are unaffected.
 
 ### 3.4 Ministry News shortcut
 
@@ -271,7 +271,7 @@ Card search is deferred. Card identities, qualification rules, award records and
 ### 7.4 Saved Scripture
 
 - Independent app-wide collection of reader-saved Scripture passages (saving a passage never counts as Challenge completion, confers a Card, or imposes memorization).
-- **Browse and find** ([Nov 20](https://github.com/Bibleberry/Bibleberry/issues/22#issuecomment-7054125640)): Opens by default to **recently saved first** (descending saved date), with separately accessible **browse by Bible book** and **search** (over saved reference/book text) pathways. Clear nonpunitive empty/no-results states.
+- **Browse and find** ([Nov 20](https://github.com/Bibleberry/Bibleberry/issues/22#issuecomment-7054125640)): Opens by default to **recently saved first** (descending saved date), with separately accessible **browse by Bible book**. Saved Scripture search is deferred ([December 2](#launch-scope-simplification-december-2-2026)). Clear nonpunitive empty states.
 
 ---
 
@@ -379,7 +379,7 @@ Run **one connected R06 candidate build/prototype** using clearly marked synthet
 3. **Current month & advance preview:** `Today` → first intentional `Month Screen` entry (one-time full Introduction + Welcome) → continuous weekly agenda → direct available Challenge → `Finish` → same Month Screen & scroll; later Month entry skips intro; `Read Monthly Introduction` replays safely; preceding-28th / Feb 27 preview withholds Welcome, embargoed bodies, and Monthly Discoveries until month start (with `Skip to Welcome`).
 4. **Historical continuity & rollover:** After a month rollover the previous month appears in `Library`; an interrupted Challenge from it resumes at its saved position when opened from that Month Screen; `Today` shows no historical continuation ([December 2](#launch-scope-simplification-december-2-2026)).
 5. **Library:** `Foundations` and `Resources` destinations and `Back`; newest-first past months with load-more and return; empty versus failed catalogue; opening a past month, reading, resuming and finishing with full completion and Card credit.
-6. **Earned collections & Saved Scripture:** `Finish` genuine teaching → silent Month Screen discovery progress + Hub-only combined inline Card announcement → `View Discoveries` focused gallery + `Browse Full Field Notebook`; Month Screen direct earned-Card viewer; Field Notebook lifetime status and earned Cards grouped by publication month (only months with earned Cards), conditional `Foundations & Learning` and event-grouped `Special Experiences` visibility, full single-scroll Card view, full-view-only `Share` with subtle lower-right text-only `Bibleberry` export watermark, full original Card and required attribution, broken-art fallback, `New Discoveries` / per-Card `New` clearing; independent `Saved Scripture` (recent-first, Bible-book browse, search). Zero unearned art, phantom awards, or duplicates.
+6. **Earned collections & Saved Scripture:** `Finish` genuine teaching → silent Month Screen discovery progress + Hub-only combined inline Card announcement → `View Discoveries` focused gallery + `Browse Full Field Notebook`; Month Screen direct earned-Card viewer; Field Notebook lifetime status and earned Cards grouped by publication month (only months with earned Cards), conditional `Foundations & Learning` and event-grouped `Special Experiences` visibility, full single-scroll Card view, full-view-only `Share` with subtle lower-right text-only `Bibleberry` export watermark, full original Card and required attribution, broken-art fallback, `New Discoveries` / per-Card `New` clearing; independent `Saved Scripture` (recent-first, Bible-book browse). Zero unearned art, phantom awards, or duplicates.
 7. **More, News, Appearance & Replay:** `More` featured News → direct article → `Back`; `Ministry News` unified newest-first feed + category filters + empty/error/retry; Light / Dark / System applied and persisted (System default); `More → Review Introduction` and `More → App Tutorial` independent replay/return with zero data loss; `More → Account & Progress` always reachable.
 8. **Accounts (conditional on account-enabled scope):** In an account-enabled candidate or dedicated post-guest-alpha gate, verify automatic guest → new/existing account merge, G08 verified-success one-time confirmation, and failure/retry with no false success claim. **Do not fabricate a live auth demo in a guest-only internal alpha.**
 
@@ -404,7 +404,7 @@ Run **one connected R06 candidate build/prototype** using clearly marked synthet
 
 ## 11. Terminology Reconciliation & Supersession Register
 
-> **December 2, 2026:** Entries below about the Shelf, Active Focus, `Continue Your Study`, G02/G03, `Browse All Months`, Library or Card search, palettes and the Today account invitation are historical. Those features are retired from launch scope; see [Launch scope simplification](#launch-scope-simplification-december-2-2026).
+> **December 2, 2026:** Entries below about the Shelf, Active Focus, `Continue Your Study`, G02/G03, `Browse All Months`, Library, Card or Saved Scripture search, palettes and the Today account invitation are historical. Those features are retired from launch scope; see [Launch scope simplification](#launch-scope-simplification-december-2-2026).
 
 | Legacy / Conflicting Term or Proposal | Binding Authoritative Direction | Authority |
 |---|---|---|
@@ -425,7 +425,7 @@ Run **one connected R06 candidate build/prototype** using clearly marked synthet
 
 ## 12. Residual Contradictions, Open Boundaries & Deferred Decisions
 
-> **December 2, 2026:** Entries below about the Shelf, Active Focus, `Continue Your Study`, G02/G03, `Browse All Months`, Library or Card search, palettes and the Today account invitation are historical. Those features are retired from launch scope; see [Launch scope simplification](#launch-scope-simplification-december-2-2026).
+> **December 2, 2026:** Entries below about the Shelf, Active Focus, `Continue Your Study`, G02/G03, `Browse All Months`, Library, Card or Saved Scripture search, palettes and the Today account invitation are historical. Those features are retired from launch scope; see [Launch scope simplification](#launch-scope-simplification-december-2-2026).
 
 Unless explicitly marked resolved, items below **cannot be resolved unilaterally from recorded owner authority** and must not be silently decided in code. Escalate genuine product contradictions to Aaron; handle routine implementation details through scoped technical/prototype review.
 
@@ -451,7 +451,7 @@ The November 24 G02 consumption and tie-break decision (§3.2) and November 29 e
 
 ## 13. Decision Traceability Index
 
-> **December 2, 2026:** Entries below about the Shelf, Active Focus, `Continue Your Study`, G02/G03, `Browse All Months`, Library or Card search, palettes and the Today account invitation are historical. Those features are retired from launch scope; see [Launch scope simplification](#launch-scope-simplification-december-2-2026).
+> **December 2, 2026:** Entries below about the Shelf, Active Focus, `Continue Your Study`, G02/G03, `Browse All Months`, Library, Card or Saved Scripture search, palettes and the Today account invitation are historical. Those features are retired from launch scope; see [Launch scope simplification](#launch-scope-simplification-december-2-2026).
 
 | Decision / Topic | Issue Reference | Consolidated Section(s) |
 |---|---|---|

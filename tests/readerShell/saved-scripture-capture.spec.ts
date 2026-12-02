@@ -508,31 +508,15 @@ test('captures Scripture across R06 teaching, Month Intro/Welcome, and Earned Ca
     'Colossians',
   ])
 
-  // Search matching + keyboard delete to empty + Clear search buttons keep focus on Search input inside a selected book
-  await main.getByRole('button', { name: 'Psalms: 1 saved reference' }).click()
+  // A selected book shows only its references and focuses its heading; Back restores the book button
+  const psalmsBook = main.getByRole('button', { name: 'Psalms: 1 saved reference' })
+  await psalmsBook.click()
   const psalmsHeading = main.getByRole('heading', { name: 'Psalms', level: 2 })
   await expect(psalmsHeading).toBeFocused()
-
-  const searchBox = main.getByRole('searchbox', { name: 'Search Saved Scripture' })
-  await searchBox.focus()
-  await page.keyboard.type('23')
-  await page.keyboard.press('Backspace')
-  await page.keyboard.press('Backspace')
-  await expect(psalmsHeading).toBeVisible()
-  await expect(searchBox).toBeFocused()
-
-  await page.keyboard.type('Revelation 22:21')
-  await expect(searchBox).toHaveValue('Revelation 22:21')
-  await expect(main.getByRole('heading', { name: 'No matching Saved Scripture' })).toBeVisible()
-  await main.getByRole('button', { name: 'Clear search', exact: true }).click()
-  await expect(psalmsHeading).toBeVisible()
-  await expect(searchBox).toBeFocused()
-  await page.keyboard.type('Isaiah')
-  await expect(searchBox).toHaveValue('Isaiah')
-  await expect(main.locator('.saved-scripture-card__reference')).toHaveText(['Isaiah 40:31'])
-  await main.getByRole('button', { name: 'Clear search text' }).click()
-  await expect(psalmsHeading).toBeVisible()
-  await expect(searchBox).toBeFocused()
+  await expect(main.locator('.saved-scripture-card__reference')).toHaveText(['Psalm 23:1'])
+  await expect(main.getByRole('searchbox')).toHaveCount(0)
+  await main.getByRole('button', { name: 'Back to Bible books' }).click()
+  await expect(psalmsBook).toBeFocused()
 
   // Reload confirms durable 5 records and intact completed Challenge / earned Card
   await page.reload()
