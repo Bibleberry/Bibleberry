@@ -223,16 +223,12 @@ function evaluateChallengeMetadata(
       hasScriptureRightsIssue = true
       blockingIssues.push(`Challenge "${baseId}" contains passage text while textStatus is "referenceOnly".`)
     }
-    if (target.hasScripturePassage && target.scriptureRightsConfirmed !== true) {
-      hasScriptureRightsIssue = true
-      blockingIssues.push(`Challenge "${baseId}" includes passage text without confirmed app usage rights.`)
-    }
     if (
       target.practiceStatus === 'configured' &&
-      (target.scriptureTextStatus !== 'provided' || !target.hasScripturePassage || target.scriptureRightsConfirmed !== true)
+      (target.scriptureTextStatus !== 'provided' || !target.hasScripturePassage)
     ) {
       hasScriptureRightsIssue = true
-      blockingIssues.push(`Challenge "${baseId}" configures memorization practice without provided, rights-cleared passage text.`)
+      blockingIssues.push(`Challenge "${baseId}" configures memorization practice without provided passage text.`)
     }
   }
 
@@ -350,22 +346,8 @@ function evaluateLinkedCardMetadata(
   if (!isNonEmptyString(target.scriptureReference)) {
     blockingIssues.push(`Scripture Card "${cardBaseId}" is missing required scriptureCitation.reference.`)
   }
-  if (
-    target.scriptureRightsConfirmed !== undefined &&
-    target.scriptureRightsConfirmed !== null &&
-    typeof target.scriptureRightsConfirmed !== 'boolean'
-  ) {
-    blockingIssues.push(
-      `Scripture Card "${cardBaseId}" has an invalid scriptureCitation.usageRightsConfirmed value (must be boolean).`,
-    )
-  }
   if (!isNonEmptyString(target.translation)) {
     blockingIssues.push(`Scripture Card "${cardBaseId}" is missing required scriptureCitation.translation.`)
-  } else if (
-    target.translation.trim().toLowerCase() !== 'not configured' &&
-    target.scriptureRightsConfirmed !== true
-  ) {
-    blockingIssues.push(`Scripture Card "${cardBaseId}" is missing confirmed Scripture translation usage rights (${target.translation}).`)
   }
 
   if (presence === 'publishedWithDraftEdits') {

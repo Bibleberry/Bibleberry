@@ -652,14 +652,13 @@ test('fails closed with byte-identical neutral 404 across all invalid, embargoed
       }),
     },
     {
-      label: 'unconfirmed Scripture rights on slotted Challenge',
+      label: 'malformed Scripture on slotted Challenge',
       doc: makeSlottedChallengeDoc({
         primaryScripture: {
           reference: 'John 15:1',
           translation: 'ESV',
-          textStatus: 'provided',
+          textStatus: 'referenceOnly',
           passage: 'RESTRICTED_SECRET_PASSAGE',
-          usageRightsConfirmed: false,
           practiceStatus: 'notConfigured',
         },
       }),

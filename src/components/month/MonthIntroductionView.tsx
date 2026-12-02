@@ -56,7 +56,6 @@ function mapIntroBlockToCmsBlock(rawBlock: Record<string, unknown>, fallbackId: 
         : 'Not configured'
     const textStatus = s.textStatus === 'provided' ? 'provided' : 'referenceOnly'
     const practiceStatus = s.practiceStatus === 'configured' ? 'configured' : 'notConfigured'
-    const usageRightsConfirmed = s.usageRightsConfirmed === true
     const passage = typeof s.passage === 'string' ? s.passage : undefined
     if (!reference) return null
 
@@ -66,7 +65,6 @@ function mapIntroBlockToCmsBlock(rawBlock: Record<string, unknown>, fallbackId: 
       translation,
       textStatus,
       practiceStatus,
-      usageRightsConfirmed,
       ...(passage ? { passage } : {}),
     }
     return {

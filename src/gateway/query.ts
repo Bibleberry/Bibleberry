@@ -149,7 +149,6 @@ export const CHALLENGE_SCREENS_PROJECTION_GROQ = `
           translation,
           textStatus,
           passage,
-          usageRightsConfirmed,
           practiceStatus
         },
         body,
@@ -174,7 +173,6 @@ export const CHALLENGE_SCREENS_PROJECTION_GROQ = `
           translation,
           textStatus,
           passage,
-          usageRightsConfirmed,
           practiceStatus
         },
         paragraphs
@@ -223,7 +221,6 @@ export const CATALOG_GROQ_QUERY = `
       translation,
       textStatus,
       passage,
-      usageRightsConfirmed,
       practiceStatus
     },
     ${CHALLENGE_SCREENS_PROJECTION_GROQ},
@@ -255,7 +252,6 @@ const CHALLENGE_DETAIL_FIELDS_GROQ = `
       translation,
       textStatus,
       passage,
-      usageRightsConfirmed,
       practiceStatus
     },
     ${CHALLENGE_SCREENS_PROJECTION_GROQ},
@@ -300,7 +296,6 @@ const INTRO_SCREEN_PROJECTION_GROQ = `
       translation,
       textStatus,
       passage,
-      usageRightsConfirmed,
       practiceStatus
     }
   }
@@ -331,8 +326,7 @@ const LINKED_SCRIPTURE_CARD_PROJECTION_GROQ = `
     scriptureCitation{
       book,
       reference,
-      translation,
-      usageRightsConfirmed
+      translation
     },
     theologicalThemes,
     keywords,
@@ -401,7 +395,6 @@ export const MONTHLY_PREVIEW_BY_ID_GROQ_QUERY = `
           translation,
           textStatus,
           passage,
-          usageRightsConfirmed,
           practiceStatus
         },
         "assignedMonthIds": *[_type == "monthlyPublication" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && ^._id in slots[].challenge._ref]._id
@@ -459,7 +452,6 @@ const MONTHLY_DETAIL_FIELDS_GROQ = `
           translation,
           textStatus,
           passage,
-          usageRightsConfirmed,
           practiceStatus
         },
         "assignedMonthIds": *[_type == "monthlyPublication" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && ^._id in slots[].challenge._ref]._id

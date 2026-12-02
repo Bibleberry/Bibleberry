@@ -523,7 +523,7 @@ export async function runMonthlyPublicationAudit(
       env,
       {
         getNow: () => aprDate,
-        fetchImpl: createOfflineMockFetch(() => bundle.unlicensedScriptureChallengeDoc),
+        fetchImpl: createOfflineMockFetch(() => bundle.invalidScriptureChallengeDoc),
       },
     )
     const unlicensedText = await unlicensedRes.text()
@@ -536,7 +536,7 @@ export async function runMonthlyPublicationAudit(
       )
     }
     const leaked = assertNoLeakedMarkers([...collectedPayloads], auditMarkers).filter(
-      id => id === 'unauthorized_asset_reference' || id === 'unlicensed_scripture_passage',
+      id => id === 'unauthorized_asset_reference' || id === 'invalid_scripture_passage',
     )
     if (leaked.length > 0) {
       issues.push(`Unauthorized asset/scripture marker IDs leaked: ${leaked.join(', ')}.`)

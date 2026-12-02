@@ -287,7 +287,7 @@ function evaluateScriptureCardLegacy(document: InspectedDocument): {
   const citation = isPlainObject(document.raw.scriptureCitation) ? document.raw.scriptureCitation : undefined
   const translation = typeof citation?.translation === 'string' ? citation.translation.trim() : ''
   if (translation.toLowerCase() !== 'not configured' && citation?.usageRightsConfirmed !== true) {
-    return { currentlyReleased: false, releasePhase: 'unreleased', releaseReason: 'unlicensedScripture' }
+    return { currentlyReleased: false, releasePhase: 'unreleased', releaseReason: 'invalidScripture' }
   }
   return { currentlyReleased: true, releasePhase: 'released' }
 }

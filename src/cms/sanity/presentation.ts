@@ -54,7 +54,7 @@ export type CmsScripturePresentation =
   | { status: 'referenceOnly' }
 
 export function presentCmsScripture(scripture: CmsScripture): CmsScripturePresentation {
-  return scripture.textStatus === 'provided' && scripture.usageRightsConfirmed && scripture.passage
+  return scripture.textStatus === 'provided' && scripture.passage
     ? { status: 'provided', passage: scripture.passage }
     : { status: 'referenceOnly' }
 }

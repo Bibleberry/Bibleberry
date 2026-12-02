@@ -296,7 +296,7 @@ function isV2ChallengeTechnicallyEligible(
   if (!isNotWithdrawnFlag(ch.withdrawn)) return { ok: false, cause: 'malformedWithdrawnFlag' }
   if (!hasValidChallengeScreens(ch.screens)) return { ok: false, cause: 'invalidScreens' }
   if (!hasValidCompanionLinks(ch.companionLinks)) return { ok: false, cause: 'invalidCompanionLinks' }
-  if (!sanitizeScripture(ch.primaryScripture)) return { ok: false, cause: 'unlicensedScripture' }
+  if (!sanitizeScripture(ch.primaryScripture)) return { ok: false, cause: 'invalidScripture' }
   const title = typeof ch.title === 'string' ? ch.title.trim() : ''
   const slug = typeof ch.slug === 'string' ? ch.slug.trim() : ''
   if (!title || !slug) return { ok: false, cause: 'missingTitleOrSlug' }
@@ -699,7 +699,7 @@ function validateMonthlyBase(
       return { ok: false, reason: 'malformedDocument' }
     }
     if (!sanitizeScripture(ch.primaryScripture)) {
-      return { ok: false, reason: 'unlicensedScripture' }
+      return { ok: false, reason: 'invalidScripture' }
     }
 
     const challengeTitle = typeof ch.title === 'string' ? ch.title.trim() : ''
@@ -977,16 +977,8 @@ function validateAndProjectLinkedCard(
   if (!book || !reference || !translation) {
     return { linked: true, cardId }
   }
-  if (
-    citation.usageRightsConfirmed !== undefined &&
-    citation.usageRightsConfirmed !== null &&
-    typeof citation.usageRightsConfirmed !== 'boolean'
-  ) {
-    return { linked: true, cardId }
-  }
-  if (translation.toLowerCase() !== 'not configured' && citation.usageRightsConfirmed !== true) {
-    return { linked: true, cardId }
-  }
+  // The Card's Scripture citation is publisher-supplied metadata. Artwork/media rights below
+  // remain a real delivery requirement; a legacy per-citation `usageRightsConfirmed` is ignored.
 
   if (!isPlainObject(card.rightsAndAttribution)) {
     return { linked: true, cardId }

@@ -64,14 +64,12 @@ const scriptureShape = {
   translation: requiredText,
   textStatus: z.enum(['provided', 'referenceOnly']),
   passage: optionalText,
-  usageRightsConfirmed: z.boolean().nullish().transform(value => value ?? false),
   practiceStatus: z.enum(['configured', 'notConfigured']),
 }
 
 type ScriptureValidationValue = {
   textStatus: 'provided' | 'referenceOnly'
   passage?: string | null
-  usageRightsConfirmed: boolean
   practiceStatus: 'configured' | 'notConfigured'
 }
 
@@ -82,9 +80,6 @@ function validateScripture(value: ScriptureValidationValue, ctx: z.RefinementCtx
   }
   if (value.textStatus === 'referenceOnly' && hasPassage) {
     ctx.addIssue({ code: 'custom', path: ['passage'], message: 'Reference-only Scripture must not contain passage text.' })
-  }
-  if (hasPassage && !value.usageRightsConfirmed) {
-    ctx.addIssue({ code: 'custom', path: ['usageRightsConfirmed'], message: 'Passage text requires confirmed app usage rights.' })
   }
   if (value.practiceStatus === 'configured' && (value.textStatus !== 'provided' || !hasPassage)) {
     ctx.addIssue({ code: 'custom', path: ['practiceStatus'], message: 'Memorization requires provided passage text.' })
@@ -389,7 +384,6 @@ function mapScripture(value: RawScripture, id: string): CmsScripture {
     passage: value.passage ?? undefined,
     textStatus: value.textStatus,
     practiceStatus: value.practiceStatus,
-    usageRightsConfirmed: value.usageRightsConfirmed,
   }
 }
 

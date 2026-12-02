@@ -82,7 +82,6 @@ function isCmsScripture(value: unknown): value is CmsScripture {
     && (item.passage === undefined || typeof item.passage === 'string')
     && (item.textStatus === 'provided' || item.textStatus === 'referenceOnly')
     && (item.practiceStatus === 'configured' || item.practiceStatus === 'notConfigured')
-    && typeof item.usageRightsConfirmed === 'boolean'
 }
 
 function normalizeCmsSavedScripture(value: unknown): CmsSavedScripture | null {

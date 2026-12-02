@@ -4,7 +4,6 @@ type ScriptureValue = {
   textStatus?: 'provided' | 'referenceOnly'
   practiceStatus?: 'configured' | 'notConfigured'
   passage?: string
-  usageRightsConfirmed?: boolean
 }
 
 export const scriptureReference = defineType({
@@ -23,7 +22,8 @@ export const scriptureReference = defineType({
       name: 'translation',
       title: 'Translation or edition',
       type: 'string',
-      description: 'Use “Not configured” when only a citation is available.',
+      description: 'Normally WEBP, the ministry’s launch translation. Record the translation actually quoted; never relabel another translation’s text.',
+      initialValue: 'WEBP',
       validation: Rule => Rule.required(),
     }),
     defineField({
@@ -39,17 +39,18 @@ export const scriptureReference = defineType({
     }),
     defineField({
       name: 'passage',
-      title: 'Licensed passage text',
+      title: 'Passage text',
       type: 'text',
       rows: 4,
-      description: 'Leave empty until app quotation rights are confirmed. Do not infer permission from a source manuscript.',
+      description: 'The quotation exactly as the reader should see it. Accuracy is the publisher’s responsibility; Bibleberry does not verify it against a Bible source.',
     }),
     defineField({
       name: 'usageRightsConfirmed',
-      title: 'App usage rights confirmed',
+      title: 'Retired rights flag',
       type: 'boolean',
-      description: 'Required before passage text can be published.',
-      initialValue: false,
+      hidden: true,
+      readOnly: true,
+      description: 'Retired. Passage text no longer needs a per-passage rights flag; any legacy value is ignored.',
     }),
     defineField({
       name: 'practiceStatus',
@@ -72,11 +73,8 @@ export const scriptureReference = defineType({
     if (scripture.textStatus === 'referenceOnly' && scripture.passage?.trim()) {
       return 'Passage text is present while text availability is reference only.'
     }
-    if (scripture.passage?.trim() && !scripture.usageRightsConfirmed) {
-      return 'Confirm app quotation rights before publishing passage text.'
-    }
     if (scripture.practiceStatus === 'configured' && (scripture.textStatus !== 'provided' || !scripture.passage?.trim())) {
-      return 'Memorization practice requires provided, rights-cleared passage text.'
+      return 'Memorization practice requires provided passage text.'
     }
     return true
   }),

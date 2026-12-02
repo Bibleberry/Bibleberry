@@ -22,10 +22,6 @@ const scriptureShape = {
   translation: requiredText,
   textStatus: z.enum(['provided', 'referenceOnly']),
   passage: optionalText,
-  usageRightsConfirmed: z
-    .boolean()
-    .nullish()
-    .transform(value => value ?? false),
   practiceStatus: z.enum(['configured', 'notConfigured']),
 }
 
@@ -45,13 +41,6 @@ const scriptureSchema = z
         code: 'custom',
         path: ['passage'],
         message: 'Reference-only Scripture must not contain passage text.',
-      })
-    }
-    if (hasPassage && !val.usageRightsConfirmed) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['usageRightsConfirmed'],
-        message: 'Passage text requires confirmed app usage rights.',
       })
     }
     if (
@@ -205,7 +194,6 @@ export function mapReleasedCatalog(rawChallenges: readonly unknown[]): ReleasedC
       translation: item.primaryScripture.translation.trim(),
       textStatus: item.primaryScripture.textStatus,
       practiceStatus: item.primaryScripture.practiceStatus,
-      usageRightsConfirmed: item.primaryScripture.usageRightsConfirmed,
       ...(item.primaryScripture.passage?.trim()
         ? { passage: item.primaryScripture.passage.trim() }
         : {}),

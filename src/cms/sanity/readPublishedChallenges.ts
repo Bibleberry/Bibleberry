@@ -40,7 +40,6 @@ export const PUBLISHED_CHALLENGE_QUERY = `
       translation,
       textStatus,
       passage,
-      usageRightsConfirmed,
       practiceStatus
     },
     ${CHALLENGE_SCREENS_PROJECTION_GROQ},

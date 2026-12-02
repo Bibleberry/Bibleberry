@@ -10,7 +10,6 @@ const referenceOnlyScripture = {
   reference: 'Fixture Reference 1:1',
   translation: 'Not configured',
   textStatus: 'referenceOnly',
-  usageRightsConfirmed: false,
   practiceStatus: 'notConfigured',
 }
 
@@ -150,7 +149,6 @@ export const validChallengeFixture = {
               translation: 'Fixture translation',
               textStatus: 'provided',
               passage: 'Development-only placeholder passage.',
-              usageRightsConfirmed: true,
               practiceStatus: 'notConfigured',
             },
           ],

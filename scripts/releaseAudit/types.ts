@@ -69,7 +69,7 @@ export interface AuditFixtureBundle {
   readonly draftChallengeDoc: Record<string, unknown>
   readonly withdrawnChallengeDoc: Record<string, unknown>
   readonly invalidBlockChallengeDoc: Record<string, unknown>
-  readonly unlicensedScriptureChallengeDoc: Record<string, unknown>
+  readonly invalidScriptureChallengeDoc: Record<string, unknown>
   readonly duplicateSlotDetailDoc: Record<string, unknown>
   readonly foreignSlotDetailDoc: Record<string, unknown>
   readonly immediateWithdrawalDetailDoc: Record<string, unknown>

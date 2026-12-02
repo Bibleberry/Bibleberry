@@ -16,7 +16,7 @@ export type ValidationFailureReason =
   | 'invalidTimestamp'
   | 'malformedDocument'
   | 'missingScreens'
-  | 'unlicensedScripture'
+  | 'invalidScripture'
   | 'withdrawn'
   | 'duplicateSlotAssignment'
   | 'invalidCalendarAssignment'
@@ -297,14 +297,17 @@ function sanitizeSeries(series: unknown): GatewayCatalogSummary['series'] | unde
 }
 
 /**
- * Validates and sanitizes core Scripture fields according to the rights and status invariants:
+ * Validates and sanitizes core Scripture fields (structure only):
  * 1. Reference and translation must be non-empty strings.
  * 2. Text status must be 'provided' or 'referenceOnly'.
  * 3. Practice status must be 'configured' or 'notConfigured'.
  * 4. Provided status requires non-empty passage text.
  * 5. Reference-only status must NOT contain passage text.
- * 6. Passage text strictly requires confirmed app usage rights (usageRightsConfirmed === true).
- * 7. Memorization practice requires provided text with confirmed rights.
+ * 6. Memorization practice requires provided passage text.
+ *
+ * Quotation accuracy and the choice of translation (WEBP at launch) are the publisher's
+ * responsibility. The gateway does not certify passage text against a Bible source and no
+ * longer requires a per-passage rights flag; a legacy `usageRightsConfirmed` value is ignored.
  */
 function validateAndSanitizeScriptureCore(
   scripture: unknown,
@@ -315,7 +318,6 @@ function validateAndSanitizeScriptureCore(
   const reference = typeof s.reference === 'string' ? s.reference.trim() : ''
   const translation = typeof s.translation === 'string' ? s.translation.trim() : ''
   const textStatus = s.textStatus
-  const usageRightsConfirmed = s.usageRightsConfirmed === true
   const practiceStatus = s.practiceStatus
 
   if (!reference || !translation) return { valid: false }
@@ -331,17 +333,13 @@ function validateAndSanitizeScriptureCore(
   // 2. Reference-only Scripture must not contain passage text
   if (textStatus === 'referenceOnly' && hasPassage) return { valid: false }
 
-  // 3. Passage text requires confirmed app usage rights
-  if (hasPassage && !usageRightsConfirmed) return { valid: false }
-
-  // 4. Memorization practice requires provided passage text
+  // 3. Memorization practice requires provided passage text
   if (practiceStatus === 'configured' && (textStatus !== 'provided' || !hasPassage)) return { valid: false }
 
   const clean: Record<string, unknown> = {
     reference,
     translation,
     textStatus,
-    usageRightsConfirmed,
     practiceStatus,
   }
 
@@ -745,7 +743,7 @@ function validateAndProjectBase(
   // Validate primary Scripture and rights
   const primaryScripture = sanitizeScripture(doc.primaryScripture)
   if (!primaryScripture) {
-    return { ok: false, reason: 'unlicensedScripture' }
+    return { ok: false, reason: 'invalidScripture' }
   }
 
   const series = sanitizeSeries(doc.series)

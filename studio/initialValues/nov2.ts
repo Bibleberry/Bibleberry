@@ -8,7 +8,6 @@ const primaryScripture = {
   reference: '1 Thessalonians 5:16–18',
   translation: 'NIV',
   textStatus: 'referenceOnly',
-  usageRightsConfirmed: false,
   practiceStatus: 'notConfigured',
 }
 
@@ -17,7 +16,6 @@ const referenceOnly = (reference: string) => ({
   reference,
   translation: 'Not configured',
   textStatus: 'referenceOnly',
-  usageRightsConfirmed: false,
   practiceStatus: 'notConfigured',
 })
 
