@@ -684,8 +684,7 @@ for (const width of [320, 375] as const) {
 
     await page.getByRole('main').getByRole('button', { name: 'Psalms: 1 saved reference' }).click()
     await audit('Saved Scripture Selected Bible Book')
-
-    await page.getByRole('main').getByRole('searchbox', { name: 'Search Saved Scripture' }).fill('Psalm')
-    await audit('Saved Scripture Active Search')
+    // Collections search is deferred, so there is no search surface to audit.
+    await expect(page.getByRole('main').getByRole('searchbox')).toHaveCount(0)
   })
 }
