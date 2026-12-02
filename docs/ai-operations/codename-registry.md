@@ -1,5 +1,8 @@
-# Codename Registry — Superseded
+# Codename registry and allocation convention — retired
 
-The fixed inventory and allocation procedure formerly kept at this path were retired when the alphabetical convention in [AI Development Protocol §2B](../ai-development-protocol.md#2b-assignment-identity-issue-creation--handoff-all-departments) was accepted on `main`.
+**Retired December 2, 2026** with the departmental operating model ([Mnemonic North #508](https://github.com/Bibleberry/Bibleberry/issues/508)). It is kept here only so that existing links still resolve. It is not current guidance.
 
-Use §2B as the sole current allocation policy. The former 100-name list remains in repository history; existing Issues, PRs and branches keep their original identities. This pointer does not authorize sequence markers, word-availability scans, registry maintenance or reconciliation.
+- Last full version: [`docs/ai-operations/codename-registry.md` at `407a92a`](https://github.com/Bibleberry/Bibleberry/blob/407a92aa7a8aa6aa9065d3d9a35b7dd2efcd1491/docs/ai-operations/codename-registry.md).
+- How the work runs now: [AI Development Protocol](../ai-development-protocol.md), [Admin](../ai-operations/departments/general-administration.md), [Admin memory](../ai-operations/admin-memory.md).
+
+Codenames are optional for new work, and the alphabetical cycle in the former protocol §2B has been retired. Existing codenames stay exactly as they are. The original 100-name registry is in Git history before `407a92a`.

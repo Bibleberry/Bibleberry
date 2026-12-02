@@ -1,57 +1,76 @@
-# Bibleberry — Current Project Status
+# Bibleberry — Current Status
 
-This is an evidence and navigation entry point, not a live dashboard or an authorization to work. Verify the current `main` SHA, relevant Issues **including comments**, PR heads, source and applicable checks before acting. A dated checkpoint, Issue state, merged PR, or green check alone does not establish full acceptance or release.
+This page gives orientation: where the project broadly stands, what is active, and what comes next. It is not a live board. Issues, PRs and `main` are the record, so check them when a decision depends on exact state.
 
-## Find the source for the task
+**Last updated:** December 2, 2026, at accepted `main` [`407a92a`](https://github.com/Bibleberry/Bibleberry/commit/407a92aa7a8aa6aa9065d3d9a35b7dd2efcd1491) (Mnemonic North #508).
 
-| Need | Start here |
-| --- | --- |
-| Current assignments, ownership and next actions | [Open Issues](https://github.com/Bibleberry/Bibleberry/issues?q=is%3Aissue+is%3Aopen), the Bibleberry Development project board where accessible, and [open PRs](https://github.com/Bibleberry/Bibleberry/pulls). Read the originating Issue and its comments, linked PRs and exact heads; metadata can be incomplete or misleading. A closed Issue can still have outstanding work. |
-| Accepted implementation and verification | Inspect [main commits](https://github.com/Bibleberry/Bibleberry/commits/main/), relevant merged PRs, source and their exact-SHA review and [Actions runs](https://github.com/Bibleberry/Bibleberry/actions). Verify what actually ran, including skipped jobs, and whether evidence covers the candidate and environment. |
-| Sequence and dependencies | The [canonical roadmap](../product/application-development-roadmap.md#3-authoritative-dependency-based-implementation-phases) and its [remaining program](../product/application-development-roadmap.md#6-dependency-aware-remaining-engineering-program), not a dated “next action” here. |
-| Alpha acceptance | [Internal Alpha Readiness](internal-alpha-readiness.md#internal-alpha-gates--initial-status) defines gates and scope decisions. Use its dated evidence checkpoint and the linked live acceptance Issues; obtain candidate-specific evidence before claiming a pass or Go. |
-| Product, editorial and implementation authority | [Approved reader specification](../product/2026-11-08-approved-reader-experience-and-month-screen.md), [CMS architecture](../architecture/content-management-and-publishing.md), and the specific authorized Issue. The [AI Development Protocol](../ai-development-protocol.md) and [development workflow](../development-workflow.md) govern process. Dev owns delegated technical scope and dispatch; Review owns protected merge; Aaron retains the reserved decisions in [§1A](../ai-development-protocol.md#1a-owner-authority-and-standing-delegation), including production release. Alexis retains theological and editorial authority. Approval, implementation, verification, merge and release are distinct. |
-| Reader implementation | [R06 shell](../../src/readerShell/README.md) is the active reader path; `src/App.tsx` is the frozen legacy shell, bug-fix-only pending authorized retirement. Feature-gated source is not proof of a connected or accepted experience. |
+## How we work
 
-### Exceptional obligations
+Aaron directs the project and commissions work directly. Admin is his continuing AI collaborator. Engineering agents deliver coherent commissions under one short protocol. There are no departments.
 
-Do not rely only on open-assignment metadata. For Review's continuing naturally occurring negative-check evidence obligation, see [Ancient Codex #377 owner direction](https://github.com/Bibleberry/Bibleberry/issues/377#issuecomment-7245254161) and [partial evidence](https://github.com/Bibleberry/Bibleberry/issues/377#issuecomment-7250870096); intentional failures or attempted mutations require separate authorization. The Issue body predates those comments.
+- [Admin](../ai-operations/departments/general-administration.md): who Admin is and how Admin works.
+- [Admin memory](../ai-operations/admin-memory.md): decisions, reasons and lessons.
+- [Admin succession](../ai-operations/handoff-standard.md): the two changeover prompts.
+- [AI Development Protocol](../ai-development-protocol.md): who decides, commissions, PRs, verification, merge and safety.
 
-[Drifting Comet #333](https://github.com/Bibleberry/Bibleberry/issues/333) was reopened for its remaining live rehearsal obligations ([Dev reconciliation](https://github.com/Bibleberry/Bibleberry/issues/333#issuecomment-7259420793)). [Merged PR #396](https://github.com/Bibleberry/Bibleberry/pull/396) is preparation, not completed rehearsal. Consult the Issue and [procedure](../testing/drifting-comet-stage-a1-preflight.md) for the actual pending decisions, operator authorization and evidence. [Tidal Marlin #334](https://github.com/Bibleberry/Bibleberry/issues/334) likewise retains final candidate replay and operational obligations after its interim preflight merge.
+<a id="evidence-and-limits"></a>
 
-## Evidence and limits
+## Where the product stands
 
-**November 30, 2026 checkpoint (ET):** scoped maintenance pilot at accepted [main `8134f5b`](https://github.com/Bibleberry/Bibleberry/commit/8134f5b1bfb9170ed887e5ebe25b22a21744f3fe). See [Copper Dune #462](https://github.com/Bibleberry/Bibleberry/issues/462) for the checked scope and limitations. This supersedes the November 29 status summary, not the underlying dated acceptance records.
+- **Reader.** The R06 shell (`src/readerShell/`) is the active reader. Its four tabs are Today, Library, Collections and More. It is connected to the release gateway and covered by synthetic-fixture browser suites. The legacy `src/App.tsx` shell is frozen and will be retired before launch ([Dawn Elm #519](https://github.com/Bibleberry/Bibleberry/issues/519)).
+- **Content delivery.** On December 1, Aaron settled fourteen product decisions on [Golden Harvest #504](https://github.com/Bibleberry/Bibleberry/issues/504); [Admin memory](../ai-operations/admin-memory.md#product-decisions-worth-remembering) summarizes them. Accepted on `main` since then:
+  - Technical publication eligibility replacing editorial approval gates ([#520](https://github.com/Bibleberry/Bibleberry/pull/520)).
+  - Monthly release compatibility and versioned monthly delivery ([#522](https://github.com/Bibleberry/Bibleberry/pull/522), [#525](https://github.com/Bibleberry/Bibleberry/pull/525)).
+  - The offline content-package validator and lifecycle planner ([#521](https://github.com/Bibleberry/Bibleberry/pull/521), [#524](https://github.com/Bibleberry/Bibleberry/pull/524)).
 
-- **M1 connected reader:** [#454](https://github.com/Bibleberry/Bibleberry/pull/454) merged with local and hosted verified-artifact evidence for 15 G09 (including flag-off), 4 Notebook and 6 tablet tests, using synthetic gateway fixtures; F1/F3/F4 positive regressions passed. [#458](https://github.com/Bibleberry/Bibleberry/pull/458) merged focused fallback-font coverage and non-reproduction evidence for F5; actual Lora/Poppins binary metrics were not tested. [Saffron Pavilion #328](https://github.com/Bibleberry/Bibleberry/issues/328) and [Quartz Ridge #419](https://github.com/Bibleberry/Bibleberry/issues/419) govern final disposition and exact-candidate replay, including visual acceptance. Do not treat either merge as M1 acceptance or live staging proof.
-- **M2 private internal alpha:** [#260 owner scope](https://github.com/Bibleberry/Bibleberry/issues/260#issuecomment-7042529764) remains protected web, guest-only, manual Studio in existing private staging. Follow [#333](https://github.com/Bibleberry/Bibleberry/issues/333), [#334](https://github.com/Bibleberry/Bibleberry/issues/334), [#335](https://github.com/Bibleberry/Bibleberry/issues/335) and [#336](https://github.com/Bibleberry/Bibleberry/issues/336). No complete live-month rehearsal, final alpha candidate acceptance or Go established by the checked records.
-- **Later account/native qualification:** [#445](https://github.com/Bibleberry/Bibleberry/pull/445) established disposable real-local email OTP in isolation. [Timber Union #456](https://github.com/Bibleberry/Bibleberry/pull/456) adds a dedicated R06 guest-to-account integration harness; Review explicitly approved only the safe isolated increment, with **real-local acceptance HOLD**. Managed stack startup blocked four real-account browser cases, including actual OTP/transfer/readback; no ordinary reader activation, hosted account or production recovery proof. [#452](https://github.com/Bibleberry/Bibleberry/issues/452) remains the follow-up record. Native ingress [#441](https://github.com/Bibleberry/Bibleberry/pull/441) is not installed-device acceptance.
+  v2 monthly publication on the live staging service is still held until delivery is qualified.
+- **Staging.** Private staging (Sanity datasets `production` and `staging` only) has historical single-Challenge proof ([#63](https://github.com/Bibleberry/Bibleberry/issues/63)). The deployed staging Worker predates the current delivery code ([#334](https://github.com/Bibleberry/Bibleberry/issues/334)).
+- **Not yet established:**
+  - Full M1 connected-reader acceptance ([#328](https://github.com/Bibleberry/Bibleberry/issues/328), [#419](https://github.com/Bibleberry/Bibleberry/issues/419)).
+  - A live month rehearsal and the M2 private alpha Go ([#333](https://github.com/Bibleberry/Bibleberry/issues/333)–[#336](https://github.com/Bibleberry/Bibleberry/issues/336)).
+  - Real hosted accounts ([#452](https://github.com/Bibleberry/Bibleberry/issues/452)).
+  - Native device acceptance.
+  - Public launch.
 
-Recheck live state rather than treating this checkpoint as current indefinitely.
+  The [Internal Alpha Readiness](internal-alpha-readiness.md) gates and the [roadmap](../product/application-development-roadmap.md) still describe what remains.
 
-The [R05 #63](https://github.com/Bibleberry/Bibleberry/issues/63) live staging acceptance is a **single-Challenge** historical proof, not full-month, hosted-account, physical-device or whole-application acceptance. [PR #396](https://github.com/Bibleberry/Bibleberry/pull/396) records additional checks and explicit unperformed steps at its own checkpoint. For other claims, follow their scoped evidence; absence of evidence here is not a claim of failure.
+## Active work
 
-The approved dataset boundary is `production` and `staging` only; the former `berrymark-development` dataset was deleted, not a third environment to recreate. See the [historical owner-confirmed checkpoint](https://github.com/Bibleberry/Bibleberry/blob/4b36187cb3423756724ae191aad8ad58af6a8d1f/docs/project/current-status.md#L93) and [standing protocol](../ai-development-protocol.md#0-project-context-and-continuity-between-ai-sessions). Verify actual service state separately before any authorized operation.
+- **Golden Harvest: get real content into the reader** ([#504](https://github.com/Bibleberry/Bibleberry/issues/504)). This is the current priority. [PR #527](https://github.com/Bibleberry/Bibleberry/pull/527) is open and awaiting Aaron. It contains the structural Scripture contract (no per-passage rights flag or source proof; artwork rights kept) and a working `check`/`apply`/`remove` staging import. After it merges:
+  1. Convert the December corpus into an import package and run `check`.
+  2. Aaron authorizes the staging `apply`.
+  3. Read the content through the local Worker until the staging Worker is redeployed.
+  4. Resume hands-on testing.
+
+  [#526](https://github.com/Bibleberry/Bibleberry/pull/526) (Draft) and the source-proof scope of [#513](https://github.com/Bibleberry/Bibleberry/issues/513) and [#514](https://github.com/Bibleberry/Bibleberry/issues/514) are superseded by #527. Close or narrow them when #527 merges.
+- **Remaining December 1 program.** Open Issues exist for:
+  - availability and awards ([#515](https://github.com/Bibleberry/Bibleberry/issues/515)),
+  - flexible blocks ([#516](https://github.com/Bibleberry/Bibleberry/issues/516)),
+  - launch publishing and communications ([#517](https://github.com/Bibleberry/Bibleberry/issues/517)),
+  - notifications ([#518](https://github.com/Bibleberry/Bibleberry/issues/518)),
+  - legacy retirement ([#519](https://github.com/Bibleberry/Bibleberry/issues/519)),
+  - live cutover of publication eligibility ([#512](https://github.com/Bibleberry/Bibleberry/issues/512)).
+
+  Commission them as coherent outcomes when they become the priority.
+- **Open obligations that are easy to miss:**
+  - [Ancient Codex #377](https://github.com/Bibleberry/Bibleberry/issues/377) still wants naturally occurring negative evidence for the required CI checks ([owner direction](https://github.com/Bibleberry/Bibleberry/issues/377#issuecomment-7245254161)). Collect it when it arises; do not stage failures.
+  - [#333](https://github.com/Bibleberry/Bibleberry/issues/333) and [#334](https://github.com/Bibleberry/Bibleberry/issues/334) keep their live rehearsal and candidate obligations after their preparatory merges.
+
+## Next steps
+
+1. Aaron reviews and merges #527, then authorizes the first staging import.
+2. Populated hands-on testing with Admin, with fixes commissioned directly from what testing shows.
+3. Commission the remaining December 1 program in coherent pieces, ordered by what testing shows matters most.
 
 ## Historical checkpoints
 
-- [November 29 reconciled status](https://github.com/Bibleberry/Bibleberry/blob/fb8b7f565103e8ddb7772e033a39fcb74ab1faa6/docs/project/current-status.md) retains Gilded Hinge's accepted evidence summary and its precise earlier PR links.
-- [November 29 first compact status snapshot](https://github.com/Bibleberry/Bibleberry/blob/b18e3d79ea37a4bedcbb766cc659406213fb484b/docs/project/current-status.md) preserves the earlier Gilded Hinge navigation/evidence checkpoint.
-- [Complete preceding status file at accepted main `4b36187`](https://github.com/Bibleberry/Bibleberry/blob/4b36187cb3423756724ae191aad8ad58af6a8d1f/docs/project/current-status.md): November 22 substantive reconciliation and older snapshots, with the November 27 date stamp explicitly **not** a new reconciliation. Headings such as “LATEST” and proposed next actions in that file are historical, not current instructions.
-- [November 5 baseline](status-history/2026-11-05.md) and [legacy prototype README](status-history/legacy-prototype-readme.md) remain frozen historical records. Their relative links should be read in their original context.
+These are frozen records. Their next actions and role assignments are historical.
 
-## Maintenance
+- [Status as of December 2, 2026, before the governance reset](https://github.com/Bibleberry/Bibleberry/blob/407a92aa7a8aa6aa9065d3d9a35b7dd2efcd1491/docs/project/current-status.md): the November 30 evidence checkpoint, which covers M1/M2/account evidence limits in detail, plus the Librarian maintenance procedure.
+- [November 29 reconciled status](https://github.com/Bibleberry/Bibleberry/blob/fb8b7f565103e8ddb7772e033a39fcb74ab1faa6/docs/project/current-status.md) and the [first compact snapshot](https://github.com/Bibleberry/Bibleberry/blob/b18e3d79ea37a4bedcbb766cc659406213fb484b/docs/project/current-status.md).
+- [Full status file at `4b36187`](https://github.com/Bibleberry/Bibleberry/blob/4b36187cb3423756724ae191aad8ad58af6a8d1f/docs/project/current-status.md): the November 22 reconciliation and older snapshots.
+- [November 5 baseline](status-history/2026-11-05.md) and [legacy prototype README](status-history/legacy-prototype-readme.md).
 
-Follow the [protocol's checkpoint and one-writer rules](../ai-development-protocol.md#0-project-context-and-continuity-between-ai-sessions): add a concise dated entry only for a meaningful verified milestone or blocker, with evidence, limitations and next step. Keep assignments, detailed diagnostics and reviews in their Issues/PRs; do not mirror live GitHub inventories here. Preserve prior evidence and distinguish proposals from accepted work and owner decisions.
+## Keeping this page useful
 
-### Incremental Librarian maintenance
-
-Use this procedure when the Librarian is activated for maintenance, when a department reports a material discrepancy, or when an owner decision, meaningful accepted change or blocker warrants reconciliation. It implements the existing [Librarian charter](../ai-operations/departments/librarian.md) and [protocol §0](../ai-development-protocol.md#0-project-context-and-continuity-between-ai-sessions); it creates no new authorization, periodic job, mandatory report, or approval step.
-
-1. **Recover the last applicable checkpoint.** Start with the dated evidence above and the most recent scoped documentation Issue/PR or recorded reconciliation. Check current accepted `main` and compare the last verified source SHA with it; inspect changed paths and relevant merged PR dispositions, not every diff. An earlier checkpoint may be scoped rather than global. If the comparison is truncated, unavailable or too broad, narrow by task/source and record the gap rather than claiming complete coverage.
-2. **Include changes outside commits.** Inspect recently updated relevant Issues/PRs and their comments for owner decisions, acceptance, exceptions, new blockers or supersession. Recheck known open obligations directly: search results and Issue state alone can omit critical information. A merge-only scan cannot discover all decisions. Use the previous verification time as a starting point where recorded; keep unresolved items on their originating records.
-3. **Classify by documentation impact.** A settled requirement or owner decision belongs in the authoritative specification; a changed dependency in the canonical roadmap; an accepted gate result in the readiness register; a meaningful project milestone or blocker in this status entry point; changed commands or constraints in the affected developer guidance. Routine fixes, ordinary assignments, test logs and unchanged decisions stay on their existing Issues/PRs. Do not update a document merely because a PR merged. Distinguish implementation, verification, acceptance and release.
-4. **Act only on verified discrepancies.** Reuse existing scope and ownership where available; route unresolved substantive decisions to their responsible owners. Batch only related knowledge-only corrections in a bounded authorized Issue/PR; check current main and overlapping writers before changing files. Librarian can make Markdown changes directly. Preserve authoritative requirements, evidence limitations, historical references and independent Review; never infer authority from a scan.
-5. **Leave a recoverable scoped checkpoint.** On the existing Issue/PR record the checked SHA or range, verification date, relevant decisions/records, actual changes, remaining gaps and next responsible party. Update the dated status checkpoint only for material project-level evidence. For a read-only pass with no material change, no new Issue, PR or routine report is required; record an exception or useful cursor on an existing relevant record only if needed for continuity. Do not advance a global freshness claim over unexamined sources. A successor can resume from the last durable scoped checkpoint even if the preceding conversation is unavailable.
-
-The Librarian performs this on activation or explicit task, not continuously in the background. Other departments continue recording their normal work in GitHub; no separate submission to Librarian is required. The procedure is intentionally small: measure meaningful corrections, checked source scope and retrieval friction rather than number of maintenance PRs or claimed token savings.
+Update this page when something material changes: a milestone, a new priority, a blocker or a decision. Keep it short. Keep the detail in Issues and PRs. Don't mirror live inventories here.

@@ -12,7 +12,7 @@
 
 The goal is to launch a trustworthy, accessible, Scripture-grounded formation app without sacrificing the substance of Alexis's teaching, reader privacy, or recoverability simply to hit a date. A release date is a **target, not automatic permission to publish**. Aaron makes the final technical Go/No-Go decision; Alexis approves content, adaptations, and relevant visual decisions. Both approvals are needed where their domains intersect.
 
-Follow [AI Development Protocol](../ai-development-protocol.md), [Development Workflow](../development-workflow.md), and [Regression Smoke-Test Checklist](../testing/regression-smoke-checklist.md). Every implementation needs its own approved scope/Issue, branch, PR, checks, and acceptance. This plan does **not** silently approve proposed features or publishing.
+Follow the [AI Development Protocol](../ai-development-protocol.md) and [Regression Smoke-Test Checklist](../testing/regression-smoke-checklist.md). Every implementation needs an owner commission, branch, PR, checks and acceptance. This plan does **not** silently approve proposed features or publishing.
 
 ## 2. Verified repository position (November 1, 2026)
 
