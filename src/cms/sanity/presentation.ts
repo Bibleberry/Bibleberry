@@ -25,6 +25,30 @@ export function formatCmsCalendarDate(publicationDate: string): string {
   return `${monthName} ${dayNum}`
 }
 
+/**
+ * Format a calendar-slot civil date (YYYY-MM-DD) as the long teaching date shown in the reader,
+ * for example "Thursday, December 3, 2026". The date is the Challenge's assigned teaching date,
+ * so it is formatted as a civil date (UTC calendar arithmetic only, never the reader's zone or
+ * clock). Returns `null` for anything that is not a real calendar date so callers omit the date
+ * instead of showing a guessed or garbled one.
+ */
+export function formatCmsTeachingDate(publicationDate: string): string | null {
+  const match = ISO_CALENDAR_DATE_REGEX.exec(publicationDate.trim())
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date)
+}
+
 export function formatCmsReleaseDate(releaseAtUtc: string) {
   return new Intl.DateTimeFormat('en', {
     month: 'short',

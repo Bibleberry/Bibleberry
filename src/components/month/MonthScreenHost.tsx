@@ -544,6 +544,7 @@ function MonthScreen({
             reference={scripture.reference}
             translation={scripture.translation}
             store={store}
+            compact
           />
         )}
       />

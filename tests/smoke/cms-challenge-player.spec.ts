@@ -97,16 +97,20 @@ test.describe('Shared CMS Challenge Player and Content Blocks (A1)', () => {
     await expect(progressbar).toHaveAttribute('aria-valuemax', '2');
     await expect(progressbar).toHaveAttribute('aria-valuetext', '1 of 2');
 
-    // Primary reference-only Scripture
-    const primaryScripture = page.locator('section[aria-label="Primary Scripture"]');
+    // The Challenge's focus Scripture (reference-only) is carried by the authored opening block, so it
+    // appears once, where the teaching placed it, not again in a persistent panel above the screen.
+    const primaryScripture = page.locator('section[aria-label="Focus Scripture"]');
+    await expect(primaryScripture).toHaveCount(1);
     await expect(primaryScripture).toContainText('Fixture Reference 1:1');
     await expect(primaryScripture).toContainText('Reference only · No passage text supplied · Translation not configured');
     await expect(primaryScripture).toContainText('Memorization practice not configured');
+    // Developer Studio keeps the translation diagnostics that the ordinary reader hides.
+    await expect(primaryScripture.locator('.section-label')).toHaveText('Focus Scripture · Not configured');
 
     // Verify authored order of Screen 1 blocks (CB1-CB5)
     const screen1Blocks = page.locator('.lab-screen__blocks > *');
     await expect(screen1Blocks).toHaveCount(5);
-    await expect(screen1Blocks.nth(0)).toHaveAttribute('aria-label', 'Scripture focus');
+    await expect(screen1Blocks.nth(0)).toHaveAttribute('aria-label', 'Focus Scripture');
     await expect(screen1Blocks.nth(0)).toContainText('Fixture Reference 1:1');
 
     await expect(screen1Blocks.nth(1)).toHaveClass(/lab-teaching-text/);
@@ -143,21 +147,19 @@ test.describe('Shared CMS Challenge Player and Content Blocks (A1)', () => {
     // -------------------------------------------------------------
     // Part 3: Save Challenge and Save Scripture remain separate from completion
     // -------------------------------------------------------------
-    const saveChallengeBtn = page.locator('button.lab-save-challenge');
-    await expect(saveChallengeBtn).toHaveAttribute('aria-pressed', 'false');
-    await saveChallengeBtn.click();
-    await expect(saveChallengeBtn).toHaveAttribute('aria-pressed', 'true');
-    await expect(saveChallengeBtn).toContainText('Remove Saved Challenge');
+    // Save Challenge is offered only at the end of the final screen (checked in Part 4).
+    const saveChallengeBtn = page.getByRole('button', { name: /^(Save Challenge|Remove Saved Challenge)$/ });
+    await expect(saveChallengeBtn).toHaveCount(0);
 
     const primarySaveBtn = primaryScripture.locator('button.lab-scripture-save');
     await expect(primarySaveBtn).toHaveAttribute('aria-pressed', 'false');
     await primarySaveBtn.click();
     await expect(primarySaveBtn).toHaveAttribute('aria-pressed', 'true');
-    // Matching Scripture block on Screen 1 reflects controlled saved state immediately
+    await expect(primarySaveBtn).toHaveText('Saved');
     await expect(screen1Blocks.nth(0).locator('button.lab-scripture-save')).toHaveAttribute('aria-pressed', 'true');
 
     const stateAfterSaves = await page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}'), CMS_LAB_STORAGE_KEY);
-    expect(stateAfterSaves.savedChallengeIds).toEqual([FIXTURE_CHALLENGE_KEY]);
+    expect(stateAfterSaves.savedChallengeIds).toEqual([]);
     expect(stateAfterSaves.completedChallengeIds).toEqual([]);
     expect(stateAfterSaves.scripture).toHaveLength(1);
     expect(stateAfterSaves.scripture[0].reference).toBe('Fixture Reference 1:1');
@@ -181,6 +183,18 @@ test.describe('Shared CMS Challenge Player and Content Blocks (A1)', () => {
     await expect(page.locator('#screen-response-title')).toBeFocused();
     const stateOnScreen2 = await page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}'), CMS_LAB_STORAGE_KEY);
     expect(stateOnScreen2.positions[FIXTURE_CHALLENGE_KEY]).toBe('screen-response');
+
+    // Save Challenge closes the final screen's teaching, after the authored blocks and before the
+    // completion navigation. It is separate from completion and absent from the header.
+    await expect(page.locator('.lab-challenge-header button')).toHaveCount(0);
+    const finalSaveChallenge = page.getByRole('button', { name: 'Save Challenge' });
+    await expect(finalSaveChallenge).toHaveAttribute('aria-pressed', 'false');
+    await finalSaveChallenge.click();
+    const removeSavedChallenge = page.getByRole('button', { name: 'Remove Saved Challenge' });
+    await expect(removeSavedChallenge).toHaveAttribute('aria-pressed', 'true');
+    const stateAfterChallengeSave = await page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}'), CMS_LAB_STORAGE_KEY);
+    expect(stateAfterChallengeSave.savedChallengeIds).toEqual([FIXTURE_CHALLENGE_KEY]);
+    expect(stateAfterChallengeSave.completedChallengeIds).toEqual([]);
 
     // Verify authored order of Screen 2 blocks (CB6-CB9)
     const screen2Blocks = page.locator('.lab-screen__blocks > *');
