@@ -35,7 +35,6 @@ export type CmsScripture = {
   passage?: string
   textStatus: 'provided' | 'referenceOnly'
   practiceStatus: 'configured' | 'notConfigured'
-  usageRightsConfirmed: boolean
 }
 
 type CmsBlockBase = {

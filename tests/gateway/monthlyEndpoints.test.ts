@@ -475,13 +475,12 @@ test('month endpoints return byte-identical neutral 404 across nonexistent, malf
   const invalidBlockSlotDoc = makeMonthlyPublicationDoc('2098-04')
   ;(invalidBlockSlotDoc.slots[3].challenge as Record<string, unknown>).screens = [{ _key: 'invalid', _type: 'challengeScreen', blocks: [] }]
 
-  const unlicensedScriptureSlotDoc = makeMonthlyPublicationDoc('2098-04')
-  ;(unlicensedScriptureSlotDoc.slots[3].challenge as Record<string, unknown>).primaryScripture = {
+  const invalidScriptureSlotDoc = makeMonthlyPublicationDoc('2098-04')
+  ;(invalidScriptureSlotDoc.slots[3].challenge as Record<string, unknown>).primaryScripture = {
     reference: 'John 3:16',
     translation: 'ESV',
-    textStatus: 'provided',
+    textStatus: 'referenceOnly',
     passage: 'RESTRICTED_TEXT',
-    usageRightsConfirmed: false,
     practiceStatus: 'notConfigured',
   }
 
@@ -508,7 +507,7 @@ test('month endpoints return byte-identical neutral 404 across nonexistent, malf
     { label: 'duplicate assignment across months', path: '/api/months/2098-04', doc: duplicateCrossMonthDoc },
     { label: 'slot Challenge without screens', path: '/api/months/2098-04', doc: missingScreensDoc },
     { label: 'invalid block in slot Challenge', path: '/api/months/2098-04', doc: invalidBlockSlotDoc },
-    { label: 'unlicensed Scripture slot Challenge', path: '/api/months/2098-04', doc: unlicensedScriptureSlotDoc },
+    { label: 'malformed Scripture slot Challenge', path: '/api/months/2098-04', doc: invalidScriptureSlotDoc },
     { label: 'coverImage missing alt', path: '/api/months/2098-04', doc: missingAltCoverDoc },
   ]
 
@@ -915,7 +914,7 @@ test('enforces route-specific CORS preflight, 405 method guards, and 502 upstrea
   }
 })
 
-test('fails closed on unconfirmed Scripture rights in introduction and rejects streaming > 8 KiB POST bodies without Content-Length', async () => {
+test('fails closed on malformed Scripture in introduction and rejects streaming > 8 KiB POST bodies without Content-Length', async () => {
   const docWithUnlicensedIntro = makeMonthlyPublicationDoc('2098-04')
   docWithUnlicensedIntro.introduction.previewScreens = [
     {
@@ -930,9 +929,8 @@ test('fails closed on unconfirmed Scripture rights in introduction and rejects s
           scripture: {
             reference: 'John 15:1',
             translation: 'ESV',
-            textStatus: 'provided',
+            textStatus: 'referenceOnly',
             passage: 'SECRET_UNLICENSED_INTRO_TEXT',
-            usageRightsConfirmed: false,
             practiceStatus: 'notConfigured',
           },
         } as unknown as { _key: string; _type: string; text: string },
@@ -989,9 +987,8 @@ test('emergency withdrawn Challenge with retracted title/Scripture/review keeps 
     primaryScripture: {
       reference: 'Psalm 23:1',
       translation: 'ESV',
-      textStatus: 'provided',
+      textStatus: 'referenceOnly',
       passage: 'SECRET_RETRACTED_PASSAGE_DAY_05',
-      usageRightsConfirmed: false,
       practiceStatus: 'notConfigured',
     },
     assignedMonthIds: ['month-2098-04'],

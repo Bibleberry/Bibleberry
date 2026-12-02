@@ -25,7 +25,7 @@ export const AUDIT_FIXTURE_MARKERS: readonly SecretMarker[] = [
   { markerId: 'draft_manuscript_text', token: 'SENTINEL_DRAFT_MANUSCRIPT' },
   { markerId: 'withdrawn_manuscript_text', token: 'SENTINEL_WITHDRAWN_MANUSCRIPT' },
   { markerId: 'invalid_block_text', token: 'SENTINEL_INVALID_BLOCK_TEXT' },
-  { markerId: 'unlicensed_scripture_passage', token: 'SECRET_UNLICENSED_R08A_PASSAGE' },
+  { markerId: 'invalid_scripture_passage', token: 'SECRET_UNLICENSED_R08A_PASSAGE' },
   { markerId: 'withdrawn_challenge_title', token: 'SECRET_WITHDRAWN_DAY_18_TITLE' },
   { markerId: 'retracted_withdrawn_passage', token: 'SECRET_RETRACTED_DAY_18_PASSAGE' },
 ] as const
@@ -215,7 +215,7 @@ export function buildAuditFixtureBundle(): AuditFixtureBundle {
   ]
 
   const negativeVariants = buildR08aNegativeVariants()
-  const unlicensedSlots = negativeVariants.unlicensedScriptureChallengeGateway
+  const unlicensedSlots = negativeVariants.invalidScriptureChallengeGateway
     .slots as Record<string, unknown>[]
   const unlicensedChallengeRaw = cloneObj(unlicensedSlots[6].challenge as Record<string, unknown>)
   unlicensedChallengeRaw.assignedMonthIds = ['month-2098-04']
@@ -256,7 +256,7 @@ export function buildAuditFixtureBundle(): AuditFixtureBundle {
     draftChallengeDoc,
     withdrawnChallengeDoc,
     invalidBlockChallengeDoc,
-    unlicensedScriptureChallengeDoc: unlicensedChallengeRaw,
+    invalidScriptureChallengeDoc: unlicensedChallengeRaw,
     duplicateSlotDetailDoc: negativeVariants.duplicateIntraMonthSlotGateway,
     foreignSlotDetailDoc: negativeVariants.foreignMonthSlotRefGateway,
     immediateWithdrawalDetailDoc: negativeVariants.immediateWithdrawalLiveGateway,
@@ -298,7 +298,7 @@ const REQUIRED_MARKER_INJECTION_DOCS: Readonly<Record<string, readonly (keyof Au
   draft_manuscript_text: ['draftChallengeDoc'],
   withdrawn_manuscript_text: ['withdrawnChallengeDoc'],
   invalid_block_text: ['invalidBlockChallengeDoc'],
-  unlicensed_scripture_passage: ['unlicensedScriptureChallengeDoc'],
+  invalid_scripture_passage: ['invalidScriptureChallengeDoc'],
   withdrawn_challenge_title: ['immediateWithdrawalDetailDoc'],
   retracted_withdrawn_passage: ['retractedWithdrawalDetailDoc'],
 }
@@ -335,7 +335,7 @@ export function validateAuditFixtureBundle(bundle: unknown): {
     'draftChallengeDoc',
     'withdrawnChallengeDoc',
     'invalidBlockChallengeDoc',
-    'unlicensedScriptureChallengeDoc',
+    'invalidScriptureChallengeDoc',
     'duplicateSlotDetailDoc',
     'foreignSlotDetailDoc',
     'immediateWithdrawalDetailDoc',

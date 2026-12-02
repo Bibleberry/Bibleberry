@@ -686,15 +686,14 @@ test('fails closed for invalid, draft, withdrawn, mislinked, unverified, or dupl
       },
     },
     {
-      label: 'unconfirmed Scripture translation rights for WEBP',
+      label: 'missing Scripture citation reference',
       mutate: d => {
         d.discoveries[0].card = {
           ...baseCard,
           scriptureCitation: {
             book: 'John',
-            reference: 'John 15:1-5',
+            reference: '   ',
             translation: 'WEBP',
-            usageRightsConfirmed: false,
           },
         }
       },

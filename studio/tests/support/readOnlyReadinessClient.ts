@@ -24,14 +24,12 @@ function isInvalidScriptureCore(raw: unknown): boolean {
   const textStatus = s.textStatus
   const practiceStatus = s.practiceStatus
   const hasPassage = typeof s.passage === 'string' && s.passage.length > 0
-  const rightsConfirmed = s.usageRightsConfirmed === true
   if (!hasRef || !hasTrans) return true
   if (textStatus !== 'provided' && textStatus !== 'referenceOnly') return true
   if (practiceStatus !== 'configured' && practiceStatus !== 'notConfigured') return true
   if (textStatus === 'provided' && !hasPassage) return true
   if (textStatus === 'referenceOnly' && hasPassage) return true
-  if (hasPassage && !rightsConfirmed) return true
-  if (practiceStatus === 'configured' && (textStatus !== 'provided' || !hasPassage || !rightsConfirmed)) {
+  if (practiceStatus === 'configured' && (textStatus !== 'provided' || !hasPassage)) {
     return true
   }
   return false
@@ -219,7 +217,6 @@ export function projectChallengeToMetadata(doc: Record<string, unknown>) {
     scriptureTranslation: ps.translation as string | undefined,
     scriptureTextStatus: ps.textStatus as string | undefined,
     hasScripturePassage: typeof ps.passage === 'string' && ps.passage.length > 0,
-    scriptureRightsConfirmed: ps.usageRightsConfirmed as boolean | undefined,
     practiceStatus: ps.practiceStatus as string | undefined,
     screenCount: screens.length,
     screensMissingKeyCount,
@@ -300,7 +297,6 @@ export function projectCardToMetadata(
     book: citation.book as string | undefined,
     scriptureReference: citation.reference as string | undefined,
     translation: citation.translation as string | undefined,
-    scriptureRightsConfirmed: citation.usageRightsConfirmed as boolean | undefined,
   }
 }
 

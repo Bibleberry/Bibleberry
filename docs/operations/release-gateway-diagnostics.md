@@ -20,7 +20,7 @@ The gateway fails closed. Readers get the same neutral `404 Month not found` or 
 | `itemsRejected` | A list route (catalog, News, Library) dropped `rejected` of `inspected` documents, counted by `reasons` | Usually expected embargo; investigate unexpected reasons |
 | `configurationError` | Named Worker bindings are missing or invalid | Worker vars and secrets |
 
-`reason` values for `stage: projection` are the gateway's `ValidationFailureReason` values: `malformedDocument`, `invalidCalendarAssignment`, `duplicateSlotAssignment`, `draftDocument`, `unreviewed`, `unapprovedBlocks`, `unlicensedScripture`, `withdrawn`, `embargoed`, `invalidTimestamp`, `missingScreens`.
+`reason` values for `stage: projection` are the gateway's `ValidationFailureReason` values: `malformedDocument`, `invalidCalendarAssignment`, `duplicateSlotAssignment`, `draftDocument`, `unreviewed`, `unapprovedBlocks`, `invalidScripture`, `withdrawn`, `embargoed`, `invalidTimestamp`, `missingScreens`.
 
 ## Event fields
 

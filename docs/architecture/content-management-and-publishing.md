@@ -52,6 +52,14 @@ The regression contract covers valid newly published documents with no review me
 
 `monthlyPublication` supports an explicit opt-in `releaseContractVersion: 2` alongside legacy civil-day months. A scheduled v2 month requires a strict UTC `availableAt` instant, an optional UTC `previewAvailableAt` instant (`<= availableAt`), and a sparse dated `slots[]` roster with `scheduled`, `break`, and `withdrawn` entries. Only a `scheduled` slot may override `availableAt` (at or after the month instant). Managed v2 Challenges declare `releasePolicy: 'monthly'`, cannot set standalone `releaseAt`, and never fall back to standalone release. Studio authoring, Studio readiness, Gateway queries/projections, and trusted readers use field-presence-preserving private projections (`releaseEvidence`, `slotReleaseEvidence`, `challengeReleaseEvidence`) so explicit `null`, unknown, or mixed markers fail closed rather than degrading to legacy. Existing legacy publications retain the Olive Passage technical eligibility contract. See [Umber Vineyard versioned monthly delivery](r08a-0-monthly-publication-release-contract.md#umber-vineyard-versioned-monthly-delivery).
 
+### Golden Harvest consolidation: Scripture text and content import
+
+Bibleberry delivers teaching the ministry has already prepared. It does not govern how that teaching is produced ([#504 direction](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7334485735)).
+
+- **Scripture.** The ministry quotes the World English Bible (WEBP) and is responsible for the accuracy of its quotations. A Scripture record stores the reference, the translation actually quoted, the passage text when supplied, and the optional practice setting. Software checks only structure: a non-empty reference and translation, `provided` text has a passage, `referenceOnly` has none, and memorization practice needs provided text. There is no per-passage rights flag, source download, digest or canonical-text comparison. A stored legacy `usageRightsConfirmed` value is ignored and no longer projected. Existing records keep their translation label; never relabel another translation's wording as WEBP. Card artwork and other media still need confirmed rights and attribution, because that is genuine third-party material.
+- **Teaching without prerequisites.** A version 2 month (above) delivers its teaching without Cards, finalized rosters, artwork, daily filler or human approval records. Discoveries and Cards may be added later. Earned-Card delivery for version 2 months is not implemented yet.
+- **Import.** Prepared content reaches staging as a private package of Sanity documents through `scripts/contentImport` ([reference](../../scripts/contentImport/README.md), [operator runbook](../operations/content-import.md)). The package can come from any preparation source, such as hand-written or AI-assisted JSON or BerryMark output. The importer validates the package with the gateway's own validators, previews reader delivery, and writes only to the pinned staging dataset after a confirmed read-only plan. It works in one atomic transaction with revision guards and readback, and only updates or removes the package's own unedited documents. Ministry manuscripts never enter the public repository.
+
 ### 2.2 Dataset policy and privacy boundary
 
 The approved Sanity Growth target has **exactly two permitted datasets**: `production` for real ministry content and `staging` for development/synthetic tests. A third paid dataset is outside the approved budget/design. Historical mentions of `berrymark-development` are obsolete and must not be adopted as a live third-dataset plan. Current live dataset inventory and privacy settings must be verified before using staging or placing embargoed teaching in production.
@@ -270,7 +278,7 @@ Normal operation is automatic after schedule approval. A content date change upd
 
 - Use secure eligible-content search across released Challenges, News and Resources. Card search must respect earned/hidden rules.
 - Scripture reference records are reusable but quotations and presentation can vary by editorial context; track source translation/edition, passage, provenance and rights.
-- The intended launch Bible text is **WEBP** (World English Bible Protestant, 66-book LORD edition), with pinned exact source and correct edition/rights contract. The existing generic rights checks must not be disabled casually; commercial translations are not launch prerequisites.
+- The launch Bible text is **WEBP** (World English Bible Protestant, 66-book LORD edition), a public-domain translation. The ministry obtains accurate quotations when preparing content; Bibleberry stores and delivers the supplied text and translation label without independently certifying it (see the Golden Harvest consolidation in §2). Commercial translations are not launch prerequisites.
 - Reusable media should be optimized automatically while retaining suitable originals, attribution/credit, descriptive alt text, rights and dependency information.
 - Accessibility-critical fields block relevant publication; advisory quality improvements warn. Finished card graphics require access to embedded meaningful text for assistive technology.
 - External links are validated and checked periodically; exported share links use stable URLs and safe previews; deliberate slug changes need redirects.
@@ -318,7 +326,7 @@ Evidence below is based on the two checked repository commits named in the heade
 | Notifications | Editorial rules approved | CMS message model, delivery transport, audience/preferences, cancel/reschedule, testing and monitoring not confirmed | Implement before any notification feature is enabled |
 | Backups and operations | Code/test and release rollback documentation | Production content+media backup and restore, reader data backup, monitoring, review packet, link checks, audit dashboards | Core recoverability plus later administrative refinements |
 | Accessible final cards | Product decision on graphic-first assets | Embedded text accessibility, export watermark, responsive artwork and art direction unbuilt | Before card feature goes public |
-| Scripture rights | Existing conservative reference/rights logic; deliberate WEBP launch translation direction | Pin WEBP edition/source, provenance/rights evidence and supplied-text tests; do not quietly strip validation | Before distributing full provided text |
+| Scripture text | Structural Scripture validation; supplied WEBP text delivered without a per-passage rights flag (Golden Harvest) | None for delivery; quotation accuracy is a content-preparation responsibility | Resolved |
 
 ### 9.3 Most consequential integration mismatches
 
@@ -351,7 +359,7 @@ A public build must satisfy these regardless of editorial convenience:
 3. Truthful editorial review, appropriate permissions, safe draft/publish lifecycle, stable IDs and withdrawal/review recovery.
 4. Real daily Challenge delivery in the ordinary reader, not only development labs; no content-specific source-code changes for ordinary new teaching.
 5. A reliable completion/persistence model appropriate to the chosen public platform; no duplicate earned awards when applicable.
-6. Licensed/rights-cleared Scripture and media with accessibility-critical validation.
+6. Publisher-supplied WEBP Scripture with structural validation; rights-cleared media with accessibility-critical validation.
 7. Basic operational failure handling and tested editorial/reader data recoverability.
 8. Approved safe separation of `production`/`staging`; no third dataset.
 

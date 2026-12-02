@@ -310,7 +310,7 @@ export function runOfflineGatewayContractValidation(): OfflineGatewayValidationS
     ['foreignMonthSlotRef', variants.foreignMonthSlotRefGateway, 'duplicateSlotAssignment'],
     ['draftChallengeRef', variants.draftChallengeRefGateway, 'draftDocument'],
     ['invalidScreensChallenge', variants.invalidScreensChallengeGateway, 'invalidScreens'],
-    ['unlicensedScriptureChallenge', variants.unlicensedScriptureChallengeGateway, 'unlicensedScripture'],
+    ['invalidScriptureChallenge', variants.invalidScriptureChallengeGateway, 'invalidScripture'],
     ['invalidSlotDate', variants.invalidSlotDateGateway, 'invalidCalendarAssignment'],
   ]
   for (const [label, variantDoc, expectedReason] of negativePairs) {

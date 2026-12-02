@@ -231,8 +231,8 @@ test('month 404 paths record stage and reason on preview, detail and progress ro
       label: 'detail with unlicensed Scripture',
       path: '/api/months/2098-04',
       now: '2098-04-20T12:00:00Z',
-      result: variants.unlicensedScriptureChallengeGateway,
-      expected: { route: 'monthDetail', stage: 'projection', reason: 'unlicensedScripture', level: 'warn' },
+      result: variants.invalidScriptureChallengeGateway,
+      expected: { route: 'monthDetail', stage: 'projection', reason: 'invalidScripture', level: 'warn' },
     },
     {
       label: 'detail with malformed Challenge screens',

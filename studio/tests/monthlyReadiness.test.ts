@@ -592,7 +592,7 @@ test('surfaces diagnostics aligned with @sanity/validation across Challenge, Car
       expectedFindingMatch: r =>
         r.findings.some(f => f.category === 'cards' && /illustrationAlt or accessibleTranscription/i.test(f.message)) &&
         r.findings.some(f => f.category === 'cards' && /artwork usage rights/i.test(f.message)) &&
-        r.findings.some(f => f.category === 'cards' && /Scripture translation usage rights/i.test(f.message)),
+        !r.findings.some(f => /Scripture translation usage rights/i.test(f.message)),
     })
   }
 

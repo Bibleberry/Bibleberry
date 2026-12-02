@@ -73,14 +73,14 @@ export function decodeUtf8(bytes: Buffer, path: string): string {
   }
 }
 
-export function parseDocuments(bytes: Buffer, format: 'json' | 'ndjson'): unknown[] {
-  const text = decodeUtf8(bytes, 'documents')
+export function parseDocuments(bytes: Buffer, format: 'json' | 'ndjson', path = 'documents'): unknown[] {
+  const text = decodeUtf8(bytes, path)
   if (format === 'json') {
-    const value = parseJson(text, 'documents')
-    if (!Array.isArray(value)) throw new InputError('documents', 'expected an array of documents')
+    const value = parseJson(text, path)
+    if (!Array.isArray(value)) throw new InputError(path, 'expected an array of documents')
     return value
   }
   return text.split(/\r?\n/).flatMap((line, index) =>
-    line.trim() ? [parseJson(line, `documents:line:${index + 1}`)] : [],
+    line.trim() ? [parseJson(line, `${path}:line:${index + 1}`)] : [],
   )
 }
