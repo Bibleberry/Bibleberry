@@ -16,6 +16,7 @@ export function HistoricalLibraryCard({ item, onOpenMonth }: HistoricalLibraryCa
       className="library-card"
       data-year-month={item.yearMonth}
       data-library-focus={`month:${item.yearMonth}`}
+      aria-label={`${monthHeading}: ${item.title}`}
       onClick={() => onOpenMonth(item.yearMonth)}
     >
       <span className="library-card__body">

@@ -18,10 +18,6 @@ function readQueryFlag(name: string): boolean {
   return new URLSearchParams(window.location.search).get(name) === '1'
 }
 
-function readReferenceYearMonth(): string {
-  return new URLSearchParams(window.location.search).get('refMonth') ?? '2026-11'
-}
-
 function makeFixtureAwards(): readonly EarnedAwardInput[] {
   const ym2026 = parsePublicationYearMonth('2026-11')!
   const ym2024Feb = parsePublicationYearMonth('2024-02')!
@@ -139,7 +135,6 @@ function makeFixtureAwards(): readonly EarnedAwardInput[] {
 
 export function FieldNotebookTestHarness() {
   const [largeText] = useState(() => readQueryFlag('large'))
-  const [referenceYearMonth] = useState(() => readReferenceYearMonth())
   const snapshot = useReaderParticipation(defaultGuestParticipationStore)
 
   const seedFixtures = async () => {
@@ -201,7 +196,6 @@ export function FieldNotebookTestHarness() {
 
       <FieldNotebookHost
         store={defaultGuestParticipationStore}
-        referenceYearMonth={referenceYearMonth}
       />
     </main>
   )

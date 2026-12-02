@@ -195,17 +195,12 @@ function createScenarioProvider(scenario: string): LibraryMonthIndexProvider {
 export function HarnessApp() {
   const scenario = readScenario()
   const [openedMonth, setOpenedMonth] = useState<string | null>(null)
-  const [exitCalled, setExitCalled] = useState(false)
 
   const provider = createScenarioProvider(scenario)
 
   const handleOpenMonth = useCallback((ym: string) => {
     setOpenedMonth(ym)
   }, [setOpenedMonth])
-
-  const handleExit = useCallback(() => {
-    setExitCalled(true)
-  }, [setExitCalled])
 
   return (
     <div>
@@ -221,14 +216,11 @@ export function HarnessApp() {
       >
         <span>Scenario: {scenario}</span>
         <span data-testid="last-opened-month">Opened: {openedMonth ?? 'none'}</span>
-        <span data-testid="exit-status">Exit: {exitCalled ? 'called' : 'none'}</span>
       </div>
 
       <HistoricalLibraryHost
         provider={provider}
         onOpenMonth={handleOpenMonth}
-        onExit={handleExit}
-        exitLabel="Return to Hub"
       />
     </div>
   )

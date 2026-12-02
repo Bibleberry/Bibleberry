@@ -2,7 +2,6 @@ import { createRoot } from 'react-dom/client'
 import { createLocalSupabaseMergeAcknowledgements } from '../../../src/accountFeedback/supabaseMergeAcknowledgements.ts'
 import { LocalAccountReader } from '../../../src/accountIntegration/LocalAccountReader.tsx'
 import { createLocalAccountIntegration } from '../../../src/accountIntegration/localAccountIntegration.ts'
-import { defaultGuestShelfStore } from '../../../src/shelfPersistence/defaultGuestShelfStore.ts'
 import { testAcknowledgements } from './acknowledgements.ts'
 import { createControlledSessionInputs } from './sessionInputs.ts'
 import { createHeldResponse } from './heldResponse.ts'
@@ -84,12 +83,6 @@ const timberTest = {
     }
   },
   receiptSummary,
-  async selectShelfFixture(yearMonth: string) {
-    await defaultGuestShelfStore.whenReady()
-    return (await defaultGuestShelfStore.select({
-      yearMonth, referenceCurrentYearMonth: '2026-11', admittedOn: '2026-11-15', updatedOn: '2026-11-15',
-    })).ok
-  },
   async retryOriginal() {
     const state = integration.controller.getState()
     if (state.status !== 'authenticated' || !state.lastSyncOutcome?.receipt) return

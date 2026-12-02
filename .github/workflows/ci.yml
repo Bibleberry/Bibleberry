@@ -58,10 +58,6 @@ jobs:
         if: steps.scope.outputs.should_run == 'true'
         run: node --experimental-strip-types --test tests/ci/*.test.ts
 
-      - name: Run Shelf persistence unit tests
-        if: steps.scope.outputs.should_run == 'true'
-        run: npm run test:shelf-persistence
-
       - name: Run reader profile unit tests
         if: steps.scope.outputs.should_run == 'true'
         run: npm run test:reader-profile
@@ -89,16 +85,9 @@ jobs:
           tests/deepLinkIngress/authorizer.test.ts
           tests/deepLinkIngress/controller.test.ts
           tests/deepLinkIngress/parser.test.ts
-          tests/hubContinue/hubContinueAppInput.test.ts
-          tests/hubContinue/hubContinueEngine.test.ts
           tests/onboardingReplay/onboardingReplayModel.test.ts
           tests/scriptureCapture/scriptureCapture.test.ts
           tests/cardSharing/cardSharingService.test.ts
-          tests/shelf/shelfAccountPrecedence.test.ts
-          tests/shelf/shelfActiveFocusAndSeparation.test.ts
-          tests/shelf/shelfProtectionAndRollover.test.ts
-          tests/shelf/shelfSelectionAndPutAway.test.ts
-          tests/shelf/shelfValidation.test.ts
           tests/news/newsModel.test.ts
           tests/news/newsProvider.test.ts
           tests/library/historicalLibraryHost.test.ts
@@ -110,9 +99,7 @@ jobs:
           tests/accountDatabase/accountVerify1Static.test.ts
           tests/appIntegration/teachingScripture.test.ts
           tests/challenge/challengeReaderControls.test.ts
-          tests/r06Library/r06LibraryModel.test.ts
           tests/releaseAudit/monthlyPublicationAudit.test.ts
-          tests/shelfUI/shelfModel.test.ts
           tests/accountAuth/sessionLifecycleCoordinator.test.ts
           tests/accountFeedback/supabaseMergeAcknowledgements.test.ts
           tests/accountRecovery/projection.test.ts
@@ -297,68 +284,6 @@ jobs:
         run: |
           echo "Change-scope skip (irrelevant files; not Draft PR suppression): R06 reader shell acceptance shard 2/2 skipped because no reader source or shared dependencies changed."
 
-  reader-library-shelf:
-    name: Reader Library-to-Shelf coverage
-    # Brisk Current (#427): part of Build reader application; see the reader-app aggregate.
-    # Standard ephemeral GitHub-hosted Ubuntu runner; no dependency on home machines.
-    runs-on: ubuntu-24.04
-    outputs:
-      should_run: ${{ steps.scope.outputs.should_run }}
-      sha: ${{ steps.commit.outputs.sha }}
-      verified: ${{ steps.verified.outputs.verified }}
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Record verified commit
-        id: commit
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Evaluate change scope
-        id: scope
-        run: node scripts/ci/check-scope.mjs --target reader
-
-      - name: Install dependencies
-        if: steps.scope.outputs.should_run == 'true'
-        run: npm ci
-
-      - name: Install Playwright Chromium
-        # Runner image supplies OS libraries; avoid apt mirrors during browser provisioning.
-        # Browser suites still launch actual Chromium and fail if runtime libraries are missing.
-        if: steps.scope.outputs.should_run == 'true'
-        run: npx playwright install chromium
-
-      - name: Run Library-to-Shelf unit and browser coverage
-        if: steps.scope.outputs.should_run == 'true'
-        run: npm run test:library-shelf
-
-      - name: Upload Library-to-Shelf failure artifacts
-        if: failure() && steps.scope.outputs.should_run == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: library-shelf-results-${{ github.sha }}
-          path: test-results/
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Record completed reader verification
-        # Runs only after every verification step above succeeded; the aggregate requires it.
-        id: verified
-        if: steps.scope.outputs.should_run == 'true'
-        run: echo "verified=true" >> "$GITHUB_OUTPUT"
-
-      - name: Report skipped reader verification
-        if: steps.scope.outputs.should_run != 'true'
-        run: |
-          echo "Change-scope skip (irrelevant files; not Draft PR suppression): Library-to-Shelf coverage skipped because no reader source or shared dependencies changed."
-
   reader-smoke:
     name: Reader regression smoke suite
     # Brisk Current (#427): part of Build reader application; see the reader-app aggregate.
@@ -431,7 +356,6 @@ jobs:
       - reader-core
       - reader-shell-acceptance-1
       - reader-shell-acceptance-2
-      - reader-library-shelf
       - reader-smoke
     if: always()
     # Standard ephemeral GitHub-hosted Ubuntu runner; no dependency on home machines.
@@ -520,10 +444,6 @@ jobs:
         if: steps.scope.outputs.should_run == 'true'
         run: npx playwright test --config tests/challenge/playwright.config.ts
 
-      - name: Run Hub Continue browser suite
-        if: steps.scope.outputs.should_run == 'true'
-        run: npx playwright test --config tests/hubContinue/playwright.config.ts
-
       - name: Run Historical Library browser suite
         if: steps.scope.outputs.should_run == 'true'
         run: npx playwright test --config tests/library/playwright.config.ts
@@ -541,17 +461,9 @@ jobs:
         if: steps.scope.outputs.should_run == 'true'
         run: npx playwright test --config tests/onboardingReplay/playwright.config.ts
 
-      - name: Run R06 Library landing browser suite
-        if: steps.scope.outputs.should_run == 'true'
-        run: npx playwright test --config tests/r06Library/playwright.config.ts
-
       - name: Run Scripture Capture browser suite
         if: steps.scope.outputs.should_run == 'true'
         run: npx playwright test --config tests/scriptureCapture/playwright.config.ts
-
-      - name: Run Shelf UI browser suite
-        if: steps.scope.outputs.should_run == 'true'
-        run: npx playwright test --config tests/shelfUI/playwright.config.ts
 
       - name: Upload browser failure artifacts
         if: failure() && steps.scope.outputs.should_run == 'true'

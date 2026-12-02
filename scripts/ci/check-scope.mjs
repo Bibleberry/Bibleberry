@@ -78,7 +78,7 @@ export const KNOWN_UNRELATED_PATTERNS = [
 /**
  * Pattern definitions per target subsystem.
  *
- * - `reader`: the parallel reader browser lanes (R06 shell shards, Library-to-Shelf, smoke).
+ * - `reader`: the parallel reader browser lanes (R06 shell shards, smoke).
  * - `reader-core`: lint, build, unit, hermetic and CI policy tests. A superset of `reader`, plus
  *   everything those jobs lint or read outside the reader tree (tests/scope-boundaries.test.ts
  *   keeps the read list aligned with the code).

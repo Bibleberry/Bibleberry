@@ -29,12 +29,8 @@ test('projects one account revision with released records and detached readback 
   assert.deepEqual(projection.awardProvenance[award.awardId], {
     dateProvenance: 'clientReported', clientClaimedOn: '2026-11-14',
   })
-  assert.deepEqual(projection.shelf?.model.entries.map(entry => [entry.yearMonth, entry.isProtected]), [
-    ['2026-08', true], ['2026-10', false],
-  ])
-  assert.equal(projection.shelf?.model.activeFocusMonth, '2026-09')
-  assert.equal(projection.shelf?.model.activeFocusOutsideShelf, true)
-  assert.equal(projection.shelf?.updatedOn, '2026-11-05')
+  // Retired Shelf state stays stored on the account but is not projected.
+  assert.equal('shelf' in projection, false)
   envelope.data.savedScriptures[0].reference = 'Changed after read'
   assert.equal(projection.citations[0].reference, 'John 3:16')
 })
@@ -69,9 +65,6 @@ test('release allowlist and earned rows gate all rendering, independently of dat
   assert.equal(projection.lastOpened, null)
   assert.deepEqual(projection.notebook.allEarnedCards, [])
   assert.deepEqual(projection.citations.map(c => c.reference), ['Mark 4:1'])
-  assert.equal(projection.shelf?.filtered, true)
-  assert.equal(projection.shelf?.model.slotCount, 0)
-  assert.equal(projection.shelf?.model.activeFocusMonth, null)
   assert.doesNotMatch(JSON.stringify(projection), /2026-12|2026-07|Embargoed test metadata/)
 })
 
@@ -92,25 +85,19 @@ test('unreleased or unmatched art cannot replace the catalog asset', () => {
   assert.equal(project('withdrawn-art').hasCardSnapshot, false)
 })
 
-test('absent Shelf, explicitly empty Shelf and inconsistent readbacks are distinct', () => {
+test('stored Shelf state is ignored while inconsistent readbacks are still refused', () => {
   const envelope = accountEnvelope(accountB)
   const b = { ...binding, accountId: accountB }
-  assert.equal(projectAccountRecovery(envelope, b, 4, catalog)?.shelf?.model.slotCount, 0)
+  const stored = projectAccountRecovery(envelope, b, 4, catalog)
+  assert.ok(stored)
   const absent = { ...envelope, data: { ...envelope.data, shelf: undefined } }
-  assert.equal(projectAccountRecovery(absent, b, 4, catalog)?.shelf, null)
-  const emptyWithUnreleasedFocus = {
-    ...envelope,
-    data: { ...envelope.data, shelf: { months: [], activeFocusMonth: '2026-12' } },
+  assert.deepEqual(projectAccountRecovery(absent, b, 4, catalog), stored)
+  const malformedShelf = {
+    ...envelope, data: { ...envelope.data, shelf: { months: [], activeFocusMonth: 'tomorrow' } },
   }
-  const emptyShelf = projectAccountRecovery(emptyWithUnreleasedFocus, b, 4, catalog)?.shelf
-  assert.equal(emptyShelf?.model.slotCount, 0)
-  assert.equal(emptyShelf?.model.activeFocusMonth, null)
-  assert.equal(emptyShelf?.filtered, false)
+  assert.deepEqual(projectAccountRecovery(malformedShelf, b, 4, catalog), stored)
   assert.equal(projectAccountRecovery(envelope, binding, 4, catalog), null)
   assert.equal(projectAccountRecovery(envelope, b, 5, catalog), null)
   assert.equal(projectAccountRecovery({ ...envelope, namespace: 'pilot' }, b, 4, catalog), null)
   assert.equal(projectAccountRecovery({ ...envelope, data: { ...envelope.data, savedScriptures: null } }, b, 4, catalog), null)
-  assert.equal(projectAccountRecovery({
-    ...envelope, data: { ...envelope.data, shelf: { months: [], activeFocusMonth: 'tomorrow' } },
-  }, b, 4, catalog), null)
 })

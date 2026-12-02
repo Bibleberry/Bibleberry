@@ -118,10 +118,14 @@ export function HistoricalLibraryHost({
   }, [])
 
   useLayoutEffect(() => {
-    setRestorationReady(false)
-    dispatch({ type: 'RESET' })
     void fetchMonths('initial')
-    return () => controllerRef.current?.abort()
+    return () => {
+      controllerRef.current?.abort()
+      // Hidden by the reader shell (or replaced): clear the list now so a return never shows,
+      // or restores focus into, months that have not been reauthorized by the gateway.
+      setRestorationReady(false)
+      dispatch({ type: 'RESET' })
+    }
   }, [fetchMonths, entry])
 
   function handleLoadMore() {

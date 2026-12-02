@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { emptyReaderParticipationData } from '../../src/participation/model.ts'
 import { GUEST_PARTICIPATION_STORAGE_KEY } from '../../src/participation/defaultGuestStore.ts'
-import { GUEST_SHELF_STORAGE_KEY } from '../../src/shelfPersistence/types.ts'
+const GUEST_SHELF_STORAGE_KEY = 'bibleberry-guest-shelf-v1'
 import {
   RESTRICTED_CARD_ART_SENTINEL,
   RESTRICTED_CARD_IMAGE_URL,
@@ -91,13 +91,8 @@ test('verified account renders existing reader views and guest data is byte-inva
   await expect(page.getByText('reader-reported date', { exact: false })).toBeVisible()
   await expect(page.getByText('Saved reading positions are retained.', { exact: false })).toBeVisible()
   await expect(page.getByText('unknown-opaque-key')).toHaveCount(0)
-  const shelf = page.getByRole('main', { name: 'Shelf' })
-  await expect(shelf.getByRole('listitem')).toHaveCount(2)
-  await expect(shelf.getByRole('listitem').nth(0)).toContainText('August 2026')
-  await expect(shelf.getByRole('listitem').nth(0)).toContainText(/protected/i)
-  await expect(shelf.getByRole('listitem').nth(1)).toContainText('October 2026')
-  await expect(shelf.getByRole('region', { name: /Active Focus outside Shelf/ })).toContainText('September 2026')
-  for (const button of await shelf.getByRole('button').all()) await expect(button).toBeDisabled()
+  // The account's retired Shelf state stays stored but is not shown.
+  await expect(page.getByText(/Shelf|Active Focus/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Finish|Browse Library to Add/ })).toHaveCount(0)
 
   await page.getByRole('searchbox', { name: 'Search Saved Scripture' }).fill('John')

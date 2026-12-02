@@ -221,8 +221,7 @@ test('acknowledges Discoveries when returning to the retained Notebook after ear
   await page.goto(readerUrl())
   await selectTab(page, 'Collections')
   await page.getByRole('button', { name: 'Field Notebook' }).click()
-  await page.getByRole('button', { name: 'All Earned Cards' }).click()
-  await expect(page.getByRole('heading', { name: 'No Earned Scripture Cards Yet' })).toBeVisible()
+  await expect(page.getByRole('main').getByText('No Scripture Cards yet.')).toBeVisible()
 
   await selectTab(page, 'Today')
   await page.getByTestId('today-primary-cta').click()
@@ -235,7 +234,7 @@ test('acknowledges Discoveries when returning to the retained Notebook after ear
   expect((await participation(page)).notebookAcknowledgedAwardIds).toBeUndefined()
 
   await selectTab(page, 'Collections')
-  await expect(page.getByRole('button', { name: 'All Earned Cards' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
   const card = page.getByRole('button', { name: new RegExp(currentThematicEarnedCard.title) })
   await expect(card.getByText('New', { exact: true })).toBeVisible()
   await expect.poll(async () => (await participation(page))?.notebookAcknowledgedAwardIds)
@@ -260,7 +259,7 @@ test('J6 Collections previews only persisted earned Cards and keeps Notebook and
   const notebookEntry = main.getByRole('button', { name: 'Field Notebook', exact: true })
   const savedEntry = main.getByRole('button', { name: 'Saved Scripture', exact: true })
   const preview = main.getByRole('region', { name: 'Earned Scripture Cards', exact: true })
-  await expect(preview.getByRole('status')).toContainText('There are no Scripture Cards in your collection yet')
+  await expect(preview.getByRole('status')).toContainText('No Scripture Cards yet.')
   await expect(preview.getByRole('img')).toHaveCount(0)
   await expect(notebookEntry).toBeVisible()
   await savedEntry.click()
@@ -310,22 +309,18 @@ test('J6 Collections previews only persisted earned Cards and keeps Notebook and
   await expect(thumbnail.getByText('New', { exact: true })).toHaveCount(0)
   await expect(notebookEntry).toHaveAccessibleDescription('New Discoveries')
   await notebookEntry.click()
-  await expect(main.getByRole('heading', { name: '1 Distinct Challenge Completed' })).toBeVisible()
+  await expect(main.getByText('1 Challenge Completed', { exact: true })).toBeVisible()
   await expect(main.getByText(/Foundations & Learning|Special Experiences/)).toHaveCount(0)
-  const search = main.getByRole('searchbox', { name: 'Search Your Cards' })
-  await search.fill('Psalms')
-  const results = main.getByRole('region', { name: 'Matching Earned Cards' })
-  await expect(results.getByText('Psalm 23:1', { exact: true })).toBeVisible()
-  await expect(results.getByRole('img')).toHaveAttribute('src', currentThematicCardImageUrl)
-  await search.fill('John 1:1')
-  await expect(results.getByRole('heading', { name: 'No Matching Earned Scripture Cards' })).toBeVisible()
-  await search.fill('Psalms')
+  await expect(main.getByRole('searchbox')).toHaveCount(0)
+  const november = main.getByRole('region', { name: 'November 2026', exact: true })
+  await expect(november.getByText('Psalm 23:1', { exact: true })).toBeVisible()
+  await expect(november.getByRole('img')).toHaveAttribute('src', currentThematicCardImageUrl)
+  const notebookCard = november.getByRole('button')
+  await notebookCard.focus()
 
   await selectTab(page, 'More')
   await selectTab(page, 'Collections')
-  await expect(search).toHaveValue('Psalms')
-  await expect(search).toBeFocused()
-  await expect(results).toBeVisible()
+  await expect(notebookCard).toBeFocused()
   await main.getByRole('button', { name: 'Back to Collections' }).click()
   await expect(notebookEntry).toBeFocused()
   await expect(notebookEntry).not.toHaveAccessibleDescription('New Discoveries')
@@ -383,7 +378,6 @@ test('J6 preserves unavailable Card New markers independently of Notebook entry'
   await notebookEntry.click()
   await expect.poll(async () => (await participation(page))?.notebookAcknowledgedAwardIds)
     .toEqual([viewedId, unviewedId].sort())
-  await page.getByRole('button', { name: 'All Earned Cards' }).click()
   await assertUnavailableCards(main)
   const awards = (await participation(page)).earnedAwards
   expect(Object.keys(awards).sort()).toEqual([viewedId, unviewedId].sort())
@@ -443,9 +437,7 @@ test('J6 Collections withholds corrupt art and reflows verified Cards when illus
     await expect(thumbnail).toBeFocused()
   }
   await main.getByRole('button', { name: 'Field Notebook', exact: true }).click()
-  const search = main.getByRole('searchbox', { name: 'Search Your Cards' })
-  await search.fill('Psalms')
-  await expect(main.getByRole('region', { name: 'Matching Earned Cards' }).getByRole('button')).toHaveCount(1)
+  await expect(main.getByRole('region', { name: 'November 2026', exact: true }).getByRole('button')).toHaveCount(1)
   expect(await page.locator('.r06-viewport').evaluate(element => element.scrollWidth)).toBe(375)
   expect(restrictedRequests).toEqual([])
 })
@@ -462,7 +454,7 @@ test('J6 keeps Collections truthful when progress reconciliation fails after Fin
   expect((await progressResponse).status()).toBe(503)
   await selectTab(page, 'Collections')
   const preview = page.getByRole('region', { name: 'Earned Scripture Cards' })
-  await expect(preview.getByRole('status')).toContainText('There are no Scripture Cards in your collection yet')
+  await expect(preview.getByRole('status')).toContainText('No Scripture Cards yet.')
   await expect(preview.getByRole('img')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Field Notebook' })).not.toHaveAccessibleDescription('New Discoveries')
   const afterFailure = await participation(page)
@@ -496,15 +488,15 @@ test('retains each tab’s screen, scroll, and focus and resets the selected tab
   await selectTab(page, 'Collections')
   await page.getByRole('button', { name: 'Field Notebook' }).click()
   await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
-  const allCards = page.getByRole('button', { name: 'All Earned Cards' })
-  await allCards.click()
-  await expect(allCards).toHaveAttribute('aria-pressed', 'true')
+  const notebookBack = page.getByRole('button', { name: 'Back to Collections' })
+  await notebookBack.focus()
   const viewport = page.locator('.r06-viewport')
+  await page.addStyleTag({ content: '.notebook-page { min-height: 200vh; }' })
   await viewport.evaluate(element => { element.scrollTop = 100 })
   await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(100)
 
   await selectTab(page, 'More')
-  await page.getByRole('button', { name: 'View All News' }).click()
+  await page.getByRole('button', { name: 'Ministry News' }).click()
   await expect(page.getByRole('heading', { name: 'Ministry News' })).toBeVisible()
   await expect(page.getByText('Test ministry announcement')).toBeVisible()
   await page.getByRole('tab', { name: 'Announcements' }).click()
@@ -512,8 +504,7 @@ test('retains each tab’s screen, scroll, and focus and resets the selected tab
 
   await selectTab(page, 'Collections')
   await expect(page).toHaveURL(/#\/notebook$/)
-  await expect(allCards).toHaveAttribute('aria-pressed', 'true')
-  await expect(allCards).toBeFocused()
+  await expect(notebookBack).toBeFocused()
   await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(100)
 
   await selectTab(page, 'Collections')
@@ -533,15 +524,14 @@ test('opens a Month teaching, restores scroll and unfinished progress, and prese
   await mockGateway(page)
   await page.goto(readerUrl())
   await selectTab(page, 'Library')
-  await expect(page.getByRole('main', { name: 'Shelf', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
   await page.getByRole('button', { name: 'Foundations', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'No Foundations readings are available yet' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Foundations', exact: true, level: 1 })).toBeVisible()
   await page.getByRole('button', { name: 'Back to Library', exact: true }).click()
-  await page.getByRole('button', { name: 'Browse All Months' }).click()
 
-  await expect(page.getByRole('heading', { name: 'Historical Library' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Past Months' })).toBeVisible()
   await expect(page.getByRole('main')).toHaveCount(1)
-  const openMonth = page.getByRole('button', { name: /Open October 2026/ })
+  const openMonth = page.getByRole('button', { name: /October 2026/ })
   await openMonth.click()
   await expect(page.getByRole('heading', { name: 'Test month overview' })).toBeVisible()
   await expect(primaryNav(page)).toBeHidden()
@@ -563,6 +553,8 @@ test('opens a Month teaching, restores scroll and unfinished progress, and prese
   await expect(position).toHaveAttribute('aria-valuetext', 'Screen 1 of 2')
   await expect(primaryNav(page)).toBeHidden()
   await expect(button('Previous')).toBeDisabled()
+  // Start from Beginning is offered only on the final screen.
+  await expect(button('Start from Beginning')).toHaveCount(0)
   await button('Next').click()
   await expect(button('Start from Beginning')).toBeEnabled()
   await expect(position).toHaveAttribute('aria-valuetext', 'Screen 2 of 2')
@@ -617,7 +609,7 @@ test('restores browser entries and safely handles invalid routes and a failed ga
   await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
   expect(await page.evaluate(() => window.history.state.unrelated)).toBe('preserved')
   await selectTab(page, 'More')
-  await page.getByRole('button', { name: 'View All News' }).click()
+  await page.getByRole('button', { name: 'Ministry News' }).click()
   await expect(page).toHaveURL(/#\/news$/)
   await page.goBack()
   await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
@@ -686,7 +678,7 @@ test('an available Month selection rejects a different document at the same slug
     json: { ok: true, challenge: { ...challenge, slug: 'test-challenge-2' } },
   }))
   await page.goto(readerUrl() + '#/library')
-  await page.getByRole('button', { name: /Open October 2026/ }).click()
+  await page.getByRole('button', { name: /October 2026/ }).click()
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('button', { name: 'Begin the Month' }).click()
   await page.getByRole('button', { name: /Test Challenge 2,/ }).click()
@@ -996,10 +988,10 @@ test('recovers Today across gateway month boundaries (ready wrong-month and 404 
   expect(case3MonthRequests.length).toBeLessThanOrEqual(2)
 })
 
-test('renders Explore This Month when today’s slot is unreleased or withdrawn, and renders at most one eligible historical Continue', async ({ page }) => {
+test('renders Explore This Month when today’s slot is unreleased or withdrawn, and never a historical continuation even with legacy Shelf data', async ({ page }) => {
   await mockGateway(page)
 
-  // Seed an eligible historical Active Focus (2026-10) with an in-progress Challenge (day 25)
+  // Seed a former Active Focus (2026-10) in the retired Shelf store with an in-progress Challenge (day 25)
   await page.addInitScript(
     ({ sKey, pKey, mId, docId }) => {
       localStorage.setItem(
@@ -1070,21 +1062,11 @@ test('renders Explore This Month when today’s slot is unreleased or withdrawn,
   await expect(page.getByTestId('today-primary-cta')).toHaveText('Explore This Month')
   await expect(page.getByText('Embargoed Future Title Nov 15')).toHaveCount(0)
 
-  // Single secondary historical Continue card is rendered below the primary teaching
-  const continueSection = page.getByTestId('today-continue-study')
-  await expect(continueSection).toHaveCount(1)
-  await expect(continueSection.locator('.hub-continue')).toHaveCount(1)
-  await expect(continueSection.getByRole('heading', { name: 'Test Challenge 25' })).toBeVisible()
-
-  // Clicking Continue Your Study opens the historical Challenge directly at saved Screen 2 and returns to Today on Finish
-  await continueSection.getByRole('button', { name: /Continue Your Study: Test Challenge 25/ }).click()
-  const position = page.getByRole('progressbar', { name: 'Challenge screen position' })
-  await expect(position).toHaveAttribute('aria-valuetext', 'Screen 2 of 2')
-  await page.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
-
-  // Secondary Continue updates to openFocusMonth for October 2026 since no saved in-progress Challenge remains in focus
-  await expect(continueSection.locator('.hub-continue')).toHaveAttribute('data-continue-kind', 'openFocusMonth')
+  // The retired Shelf store is ignored: no continuation card, and its stored value is left untouched.
+  await expect(page.getByTestId('today-continue-study')).toHaveCount(0)
+  await expect(page.locator('.hub-continue')).toHaveCount(0)
+  await expect(page.getByText('Test Challenge 25')).toHaveCount(0)
+  expect(JSON.parse((await page.evaluate(key => localStorage.getItem(key), shelfKey))!).state.activeFocusMonth).toBe(monthId)
 })
 
 test('prevents a stale in-flight Today gateway response from overriding a newer retry or re-entry state', async ({ page }) => {
@@ -1333,13 +1315,12 @@ test('completes the connected M1a current-Month walkthrough with context restora
 
   // Tab switching across Library, Collections (Field Notebook), More, and back to Today restores the nested Month Screen & scroll
   await selectTab(page, 'Library')
-  await expect(page.getByRole('main', { name: 'Shelf', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
   await selectTab(page, 'Collections')
   await page.getByRole('button', { name: 'Field Notebook' }).click()
   await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '1 Distinct Challenge Completed' })).toBeVisible()
-  await page.getByRole('button', { name: 'All Earned Cards' }).click()
-  await expect(page.getByText(currentThematicEarnedCard.title)).toBeVisible()
+  await expect(page.getByText('1 Challenge Completed', { exact: true })).toBeVisible()
+  await expect(page.getByRole('main').getByText(currentThematicEarnedCard.title)).toBeVisible()
   await selectTab(page, 'More')
   await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
 
@@ -1656,295 +1637,36 @@ test('fails closed on withdrawn and unauthorized Today or Month Challenges witho
   expect(stored?.earnedAwards ?? {}).toEqual({})
 })
 
-async function seedRolloverProgress(page: Page, completed: boolean) {
-  await page.addInitScript(({ key, id, completed }) => {
+test('J4 month rollover offers no continuation, writes no Shelf state, and keeps the interrupted prior-month position', async ({ page }) => {
+  await mockGateway(page)
+  await page.addInitScript(({ key, id }) => {
     if (localStorage.getItem(key)) return
     localStorage.setItem(key, JSON.stringify({
       schemaVersion: 2,
-      data: {
-        // Completion date belongs to a different month. Publication slot identity controls admission.
-        completedChallenges: completed ? { [`cms:${id}`]: { completedOn: '2026-11-01' } } : {},
-        inProgressChallenges: {
-          'cms:unfinished-october': { updatedOn: '2026-10-31', screenId: 'step-2' },
-        },
-        savedChallenges: {},
-        savedScriptures: [],
-        lastOpenedChallenge: null,
-        earnedAwards: {},
-      },
+      data: { completedChallenges: {}, inProgressChallenges: { [`cms:${id}`]: { updatedOn: '2026-10-31', screenId: 'step-2' } } },
     }))
-  }, { key: participationKey, id: documentId, completed })
-}
-
-async function storedRolloverShelf(page: Page) {
-  return page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), shelfKey)
-}
-
-test('J4 G03 admits the ended month on gateway time and preserves a subsequent Put Away across visits', async ({ page }) => {
-  await mockGateway(page)
-  await seedRolloverProgress(page, true)
+  }, { key: participationKey, id: documentId })
   await page.clock.setFixedTime(new Date('2026-10-31T12:00:00Z'))
   await page.goto(readerUrl())
   await expect(page.getByTestId('r06-today-authorized-date')).toHaveText(serverContext.authorizedLocalDate)
-  await expect(page.getByTestId('today-continue-study')).toHaveCount(0)
-  await expect.poll(() => storedRolloverShelf(page)).toMatchObject({
-    state: {
-      activeFocusMonth: null,
-      months: [{ yearMonth: monthId, admissionKind: 'autoAdmitted', isProtected: false }],
-    },
-    rolloverWatermark: {
-      lastEndingYearMonth: monthId,
-      lastNewCurrentYearMonth: currentMonthId,
-      lastDisposition: 'admittedToOpenSlot',
-    },
-  })
-
-  const progressBefore = await participation(page)
-  await selectTab(page, 'Library')
-  await expect(page.getByRole('heading', { name: 'Shelf', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: /put away October 2026 from Shelf/i }).click()
-  await expect.poll(() => storedRolloverShelf(page)).toMatchObject({ state: { months: [] } })
-  await page.reload()
-  await selectTab(page, 'Today')
-  await expect(page.getByTestId('r06-today-authorized-date')).toBeVisible()
-  await selectTab(page, 'More')
-  await selectTab(page, 'Today')
-  await expect(page.getByTestId('r06-today-authorized-date')).toBeVisible()
-  expect((await storedRolloverShelf(page)).state.months).toEqual([])
-  expect(await participation(page)).toEqual(progressBefore)
-})
-
-for (const allProtected of [false, true]) {
-  test(`J4 G03 ${allProtected ? 'retains an entirely protected Shelf' : 'replaces only the eligible auto-admitted month'}`, async ({ page }) => {
-    await mockGateway(page)
-    await seedRolloverProgress(page, true)
-    await page.addInitScript(({ key, allProtected }) => {
-      localStorage.setItem(key, JSON.stringify({
-        schemaVersion: 1,
-        state: {
-          activeFocusMonth: '2026-07',
-          months: [
-            { yearMonth: '2026-07', admissionKind: 'autoAdmitted', isProtected: false },
-            { yearMonth: '2026-08', admissionKind: 'readerSelected', isProtected: true },
-            { yearMonth: '2026-09', admissionKind: 'autoAdmitted', isProtected: allProtected },
-          ],
-        },
-      }))
-    }, { key: shelfKey, allProtected })
-    await page.goto(readerUrl())
-    await expect.poll(() => storedRolloverShelf(page)).toMatchObject({
-      state: {
-        activeFocusMonth: '2026-07',
-        months: [
-          { yearMonth: '2026-07', admissionKind: 'autoAdmitted', isProtected: false },
-          { yearMonth: '2026-08', admissionKind: 'readerSelected', isProtected: true },
-          { yearMonth: allProtected ? '2026-09' : monthId, isProtected: allProtected },
-        ],
-      },
-      rolloverWatermark: {
-        lastDisposition: allProtected ? 'retainedInLibraryAllProtected' : 'replacedOldestAutoAdmitted',
-      },
-    })
-    await expect(page.getByRole('dialog')).toHaveCount(0)
-  })
-}
-
-test('J4 G03 retries a qualifying Shelf admission on the next Today visit without interrupting reading', async ({ page }) => {
-  await mockGateway(page)
-  await seedRolloverProgress(page, true)
-  await page.addInitScript(key => {
-    const setItem = Storage.prototype.setItem
-    Storage.prototype.setItem = function (name, value) {
-      if (name === key && !sessionStorage.getItem('rollover-write-failed')) {
-        sessionStorage.setItem('rollover-write-failed', 'yes')
-        throw new DOMException('Test Shelf quota failure', 'QuotaExceededError')
-      }
-      return setItem.call(this, name, value)
-    }
-  }, shelfKey)
-  await page.goto(readerUrl())
   await expect(page.getByTestId('today-primary-cta')).toBeVisible()
-  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('rollover-write-failed'))).toBe('yes')
-  expect(await storedRolloverShelf(page)).toBeNull()
+  await expect(page.getByTestId('today-continue-study')).toHaveCount(0)
+  await expect(page.getByText(/Continue Your Study|Active Focus/)).toHaveCount(0)
   const before = await participation(page)
-  await selectTab(page, 'More')
-  await selectTab(page, 'Today')
-  await expect.poll(() => storedRolloverShelf(page)).toMatchObject({
-    state: { months: [{ yearMonth: monthId }], activeFocusMonth: null },
-    rolloverWatermark: { lastDisposition: 'admittedToOpenSlot' },
-  })
-  await page.reload()
-  await expect(page.getByTestId('today-primary-cta')).toBeVisible()
-  await expect(page.getByTestId('today-continue-study')).toHaveCount(0)
-  expect((await storedRolloverShelf(page)).state.months).toHaveLength(1)
-  expect(await participation(page)).toEqual(before)
-})
 
-async function seedValidPriorMonthPosition(page: Page, completedFocus?: string) {
-  await page.addInitScript(({ key, id, sKey, completedFocus }) => {
-    if (localStorage.getItem(key)) return
-    const completedChallenges = completedFocus
-      ? Object.fromEntries(Array.from({ length: 30 }, (_, index) => {
-          const day = index + 1
-          return [`cms:${completedFocus}-challenge-${day}`, { completedOn: '2026-09-30' }]
-        }))
-      : {}
-    localStorage.setItem(key, JSON.stringify({
-      schemaVersion: 2,
-      data: {
-        completedChallenges,
-        inProgressChallenges: { [`cms:${id}`]: { updatedOn: '2026-10-31', screenId: 'step-2' } },
-      },
-    }))
-    if (completedFocus) localStorage.setItem(sKey, JSON.stringify({
-      schemaVersion: 1,
-      state: { activeFocusMonth: completedFocus, months: [{ yearMonth: completedFocus, admissionKind: 'readerSelected', isProtected: true }] },
-    }))
-  }, { key: participationKey, id: documentId, sKey: shelfKey, completedFocus })
-}
-
-for (const action of ['Exit', 'Finish'] as const) {
-  test(`J4 G02 resumes a non-Shelf Challenge once and returns to Today on ${action}`, async ({ page }) => {
-    await mockGateway(page)
-    await seedValidPriorMonthPosition(page)
-    await page.clock.setFixedTime(new Date('2026-10-31T12:00:00Z'))
-    await page.goto(readerUrl())
-    await expect(page.getByTestId('r06-today-authorized-date')).toHaveText(serverContext.authorizedLocalDate)
-    const continuation = page.getByTestId('today-continue-study')
-    await expect(continuation).toHaveCount(1)
-    await expect(continuation.getByText('Active Focus')).toHaveCount(0)
-    await expect.poll(() => storedRolloverShelf(page)).toMatchObject({ state: { months: [], activeFocusMonth: null } })
-    await continuation.getByRole('button', { name: /Continue Your Study: Test Challenge 25/ }).click()
-    const position = page.getByRole('progressbar', { name: 'Challenge screen position' })
-    await expect(position).toHaveAttribute('aria-valuetext', 'Screen 2 of 2')
-    await page.getByRole('button', { name: action, exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
-    await expect(page.getByTestId('today-primary-cta')).toBeVisible()
-    await expect(continuation).toHaveCount(0)
-    await page.reload()
-    await expect(page.getByTestId('today-primary-cta')).toBeVisible()
-    await expect(continuation).toHaveCount(0)
-    const data = await participation(page)
-    if (action === 'Finish') {
-      expect(Object.keys(data.completedChallenges)).toEqual([`cms:${documentId}`])
-      await expect.poll(async () => Object.keys((await participation(page)).earnedAwards)).toEqual([awardId])
-    } else {
-      expect(data.inProgressChallenges[`cms:${documentId}`].screenId).toBe('step-2')
-      await selectTab(page, 'Library')
-      await page.getByRole('button', { name: 'Browse All Months' }).click()
-      await page.getByRole('button', { name: /Open October 2026/ }).click()
-      await page.getByRole('button', { name: 'Continue', exact: true }).click()
-      await page.getByRole('button', { name: 'Begin the Month', exact: true }).click()
-      await page.getByRole('button', { name: /Test Challenge 25/ }).click()
-      await expect(position).toHaveAttribute('aria-valuetext', 'Screen 2 of 2')
-    }
-  })
-}
-
-test('J4 G02 consumes on presentation and two concurrent Today visits share one offer', async ({ page, context }) => {
-  const duplicate = await context.newPage()
-  await Promise.all([mockGateway(page), mockGateway(duplicate), seedValidPriorMonthPosition(page), seedValidPriorMonthPosition(duplicate)])
-  await duplicate.clock.setFixedTime(new Date('2026-11-10T12:00:00Z'))
-  await Promise.all([page.goto(readerUrl()), duplicate.goto(readerUrl())])
-  const count = async () => (await page.getByTestId('today-continue-study').count())
-    + (await duplicate.getByTestId('today-continue-study').count())
-  await expect.poll(count).toBe(1)
-  await Promise.all([page.reload(), duplicate.reload()])
-  await expect(page.getByTestId('today-primary-cta')).toBeVisible()
-  await expect(duplicate.getByTestId('today-primary-cta')).toBeVisible()
-  await expect.poll(count).toBe(0)
-  expect((await participation(page)).inProgressChallenges[`cms:${documentId}`].screenId).toBe('step-2')
-})
-
-test('J4 G02 preserves completed Active Focus precedence', async ({ page }) => {
-  await mockGateway(page)
-  const completedFocus = '2026-09'
-  await page.route(`**/api/months/${completedFocus}`, route => route.fulfill({
-    json: buildMonthPayload({
-      yearMonth: completedFocus, year: 2026, month: 9, daysInMonth: 30,
-      phase: 'historical', title: 'Completed focus',
-    }),
-  }))
-  await seedValidPriorMonthPosition(page, completedFocus)
-  await page.goto(readerUrl())
-  const continuation = page.getByTestId('today-continue-study')
-  await expect(continuation).toHaveCount(1)
-  await expect(continuation.getByRole('button', { name: /Review This Month: September 2026/ })).toBeVisible()
-  await expect(continuation.getByRole('button', { name: /Continue Your Study/ })).toHaveCount(0)
-})
-
-test('J4 G02 does not present a prior-month Challenge that fails admission', async ({ page }) => {
-  await mockGateway(page)
-  await seedValidPriorMonthPosition(page)
-  await page.route(`**/api/challenges/${teachingSlug}`, route => route.fulfill({
-    json: { ok: true, challenge: { ...challenge, withdrawn: true } },
-  }))
-  await page.goto(readerUrl())
-  await expect(page.getByTestId('today-primary-cta')).toBeVisible()
-  await expect(page.getByTestId('today-continue-study')).toHaveCount(0)
-})
-
-test('J4 G02 permits a subsequent verification after an inconsistent gateway response', async ({ page }) => {
-  await mockGateway(page)
-  await seedValidPriorMonthPosition(page)
-  const challengeEndpoint = `**/api/challenges/${teachingSlug}`
-  let inconsistent = true
-  await page.route(challengeEndpoint, route => {
-    if (!inconsistent) return route.fallback()
-    return route.fulfill({
-      json: { ok: true, challenge: { ...challenge, _id: 'mismatched-doc' } },
-    })
-  })
-  const [response] = await Promise.all([
-    page.waitForResponse(challengeEndpoint),
-    page.goto(readerUrl()),
-  ])
-  await response.finished()
-  await expect(page.getByTestId('today-primary-cta')).toBeVisible()
-  await expect(page.getByTestId('today-continue-study')).toHaveCount(0)
-  inconsistent = false
-  await page.reload()
-  await expect(page.getByTestId('today-continue-study').getByRole('button', { name: /Continue Your Study/ })).toBeVisible()
-})
-
-test('J4 G03 preserves progress for an identity absent from the prior-month roster', async ({ page }) => {
-  await mockGateway(page)
-  await seedRolloverProgress(page, false)
-  await page.goto(readerUrl())
-  await expect.poll(() => storedRolloverShelf(page)).toMatchObject({
-    state: { months: [], activeFocusMonth: null },
-    rolloverWatermark: { lastDisposition: 'retainedInLibraryNoCompletions' },
-  })
-  await expect(page.getByTestId('today-continue-study')).toHaveCount(0)
-  expect((await participation(page)).inProgressChallenges['cms:unfinished-october']).toEqual({
-    updatedOn: '2026-10-31',
-    screenId: 'step-2',
-  })
-})
-
-test('J4 G03 uses the confirmed gateway date when the current publication is absent', async ({ page }) => {
-  await mockGateway(page)
-  await seedRolloverProgress(page, true)
-  await page.route(`**/api/months/${currentMonthId}`, route => route.fulfill({
-    status: 404,
-    json: { ok: false },
-  }))
-  await page.goto(readerUrl())
-  await expect(page.getByRole('heading', { name: 'Today’s teaching is unavailable' })).toBeVisible()
-  await expect(page.getByTestId('today-current-month-link')).toHaveCount(0)
-  await expect.poll(() => storedRolloverShelf(page)).toMatchObject({
-    state: { months: [{ yearMonth: monthId }], activeFocusMonth: null },
-    rolloverWatermark: { lastNewCurrentYearMonth: currentMonthId },
-  })
-})
-
-test('J4 G03 leaves corrupt Shelf data intact while Today remains readable', async ({ page }) => {
-  await mockGateway(page)
-  await seedRolloverProgress(page, true)
-  await page.addInitScript(key => localStorage.setItem(key, '{unreadable-shelf'), shelfKey)
-  await page.goto(readerUrl())
-  await expect(page.getByTestId('today-primary-cta')).toBeVisible()
-  expect(await page.evaluate(key => localStorage.getItem(key), shelfKey)).toBe('{unreadable-shelf')
+  await selectTab(page, 'Library')
+  await page.getByRole('button', { name: /October 2026/ }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByRole('button', { name: 'Begin the Month', exact: true }).click()
+  await page.getByRole('button', { name: /Test Challenge 25/ }).click()
+  const position = page.getByRole('progressbar', { name: 'Challenge screen position' })
+  await expect(position).toHaveAttribute('aria-valuetext', 'Screen 2 of 2')
+  await page.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(page.getByRole('heading', { name: monthTitle, exact: true })).toBeVisible()
+  await expect.poll(async () => Object.keys((await participation(page)).completedChallenges)).toEqual([`cms:${documentId}`])
+  await expect.poll(async () => Object.keys((await participation(page)).earnedAwards)).toEqual([awardId])
+  expect(before.inProgressChallenges[`cms:${documentId}`].screenId).toBe('step-2')
+  expect(await page.evaluate(key => localStorage.getItem(key), shelfKey)).toBeNull()
 })
 
 // Coastal Osprey (Issue #322): Today-only inline earned-Card announcements and View Discoveries.
@@ -2109,52 +1831,26 @@ test('G09 J6 View Discoveries shows only the announced batch, clears New Discove
   expect(Object.keys(stored.earnedAwards).sort()).toEqual([olderAwardId, currentFullMonthAwardId, currentThematicAwardId].sort())
 })
 
-test('G09 J6 opt-out suppresses Today notices without changing awards and re-enabling yields one catch-up', async ({ page }) => {
+test('G09 J6 a stored announcement opt-out from an earlier version is ignored and left untouched', async ({ page }) => {
   await mockGateway(page)
+  const stored = JSON.stringify({ schemaVersion: 1, earnedCardAnnouncementsEnabled: false })
+  await page.addInitScript(value => {
+    if (!localStorage.getItem('bibleberry-card-announcement-prefs-v1')) {
+      localStorage.setItem('bibleberry-card-announcement-prefs-v1', value)
+    }
+  }, stored)
   await page.goto(readerUrl() + '#/more')
-  const toggle = page.getByRole('switch', { name: 'Earned Scripture Card announcements' })
-  await expect(toggle).toHaveAttribute('aria-checked', 'true')
-  await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-checked', 'false')
-
+  await expect(page.getByRole('switch')).toHaveCount(0)
+  await expect(page.getByText(/Scripture Card announcements/)).toHaveCount(0)
   await selectTab(page, 'Today')
   await page.getByTestId('today-primary-cta').click()
   await page.getByRole('button', { name: 'Next', exact: true }).click()
   await page.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect.poll(async () => (await participation(page))?.earnedAwards?.[currentThematicAwardId]).toMatchObject({
-    hubAnnouncementAcked: false,
-    cardViewed: false,
-  })
-  await expect(page.getByTestId('today-primary-status')).toHaveText('Completed')
-  await expect(announcement(page)).toHaveCount(0)
-  await page.reload()
-  await expect(page.getByTestId('today-primary-status')).toHaveText('Completed')
-  await expect(announcement(page)).toHaveCount(0)
-  await selectTab(page, 'Collections')
-  await expect(page.getByRole('button', { name: 'Field Notebook' })).toHaveAccessibleDescription('New Discoveries')
-
+  await expect.poll(async () => Object.keys((await participation(page))?.earnedAwards ?? {}).length).toBeGreaterThan(0)
   await selectTab(page, 'More')
-  await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-checked', 'true')
   await selectTab(page, 'Today')
   await expect(announcement(page)).toHaveCount(1)
-  await expect(announcement(page)).toHaveAttribute('data-award-count', '1')
-  await expect(announcement(page).getByRole('heading', { name: 'New Scripture Card Earned' })).toBeVisible()
-  await page.getByTestId('today-dismiss-announcement').click()
-  await expect(announcement(page)).toHaveCount(0)
-
-  // Read Again issues no duplicate award and no repeated announcement.
-  await page.getByTestId('today-primary-cta').click()
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await page.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(page.getByTestId('today-primary-status')).toHaveText('Completed')
-  await selectTab(page, 'More')
-  await selectTab(page, 'Today')
-  await expect(page.getByTestId('today-primary-status')).toHaveText('Completed')
-  await expect(announcement(page)).toHaveCount(0)
-  const stored = await participation(page)
-  expect(Object.keys(stored.earnedAwards)).toEqual([currentThematicAwardId])
-  expect(stored.earnedAwards[currentThematicAwardId]).toMatchObject({ hubAnnouncementAcked: true, cardViewed: false })
+  expect(await page.evaluate(() => localStorage.getItem('bibleberry-card-announcement-prefs-v1'))).toBe(stored)
 })
 
 test('G09 J6 keeps a Today batch pending when its acknowledgement cannot be saved', async ({ page }) => {
@@ -2315,291 +2011,4 @@ test('G09 J6 an ineligible View Discoveries batch does not clear unrelated New D
   expect(Object.keys((await participation(page)).earnedAwards)).toEqual([awardId])
   await page.getByRole('button', { name: 'Browse Full Field Notebook' }).click()
   await expect.poll(async () => (await participation(page))?.notebookAcknowledgedAwardIds).toEqual([awardId])
-})
-
-test('G09 J7 guest invitation appears only after 3 distinct Finishes, yields to Card announcements, and dismisses permanently', async ({ page }) => {
-  const profileKey = 'bibleberry-reader-profile-v1'
-  const invite = () => page.getByTestId('today-guest-invite')
-  const announcement = () => page.getByTestId('today-card-announcement')
-
-  await mockGateway(page)
-  // Seed 2 distinct completed Challenges + 1 already-acked award (unrelated to 3rd Finish).
-  await page.addInitScript(({ key, data }) => {
-    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ schemaVersion: 3, data }))
-  }, {
-    key: participationKey,
-    data: {
-      completedChallenges: {
-        [`cms:${documentId}`]: { completedOn: '2026-11-10' },
-        [`cms:${currentMonthMultiScreenDocumentId}`]: { completedOn: '2026-11-14' },
-      },
-      earnedAwards: {
-        [awardId]: { earnedOn: '2026-11-10', hubAnnouncementAcked: true },
-      },
-    },
-  })
-
-  await page.goto(readerUrl())
-  await expect(page.getByTestId('today-primary-cta')).toBeVisible()
-  await expect(invite()).toHaveCount(0)
-
-  // Complete the 3rd distinct Challenge (todayDocumentId), which also earns currentThematicAwardId.
-  let releaseProgress!: () => void
-  const progressGate = new Promise<void>(resolve => { releaseProgress = resolve })
-  const progressPath = `/api/months/${currentMonthId}/progress`
-  await page.route(`**${progressPath}`, async route => {
-    await progressGate
-    await route.fallback()
-  })
-  const progressRequested = page.waitForRequest(request => request.url().includes(progressPath))
-  await page.getByTestId('today-primary-cta').click()
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await page.getByRole('button', { name: 'Finish', exact: true }).click()
-  try {
-    await progressRequested
-    await expect(page.getByRole('heading', { name: 'Today', exact: true, level: 1 })).toBeVisible()
-    await expect.poll(async () => Object.keys((await participation(page)).completedChallenges)).toHaveLength(3)
-    await expect(invite()).toHaveCount(0)
-  } finally {
-    releaseProgress()
-  }
-
-  // Award announcement takes precedence: guest invite must NOT show simultaneously.
-  await expect(announcement()).toHaveCount(1)
-  await expect(invite()).toHaveCount(0)
-
-  // Dismissing the award announcement allows the eligible guest invite to appear.
-  await page.getByTestId('today-dismiss-announcement').click()
-  await expect(announcement()).toHaveCount(0)
-  await expect(invite()).toHaveCount(1)
-  await expect(invite()).toContainText('3 Challenges')
-
-  // Navigating away without dismissing does not suppress the invitation.
-  await page.getByTestId('today-guest-invite-account').click()
-  await expect(page.getByTestId('account-progress-screen')).toBeVisible()
-  await expect(page.getByTestId('account-summary-completed')).toHaveText('3')
-  await page.getByTestId('account-progress-back').click()
-  await expect(invite()).toHaveCount(1)
-
-  // Read Again + repeat Finish on today's Challenge does not increase distinct count.
-  await page.getByTestId('today-primary-cta').click()
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await page.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(invite()).toHaveCount(1)
-  await expect(invite()).toContainText('3 Challenges')
-
-  // Explicit dismissal persists permanently across reloads.
-  await page.getByTestId('today-guest-invite-dismiss').click()
-  await expect(invite()).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: 'Today', exact: true, level: 1 })).toBeFocused()
-  await expect.poll(async () =>
-    page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}')?.profile?.guestInviteDismissed, profileKey),
-  ).toBe(true)
-
-  await page.reload()
-  await expect(page.getByTestId('today-primary-cta')).toBeVisible()
-  await expect(invite()).toHaveCount(0)
-
-  // More -> Account & Progress remains reachable with truthful device-local disclosure.
-  await selectTab(page, 'More')
-  await page.getByTestId('more-account-progress-button').click()
-  await expect(page.getByTestId('account-progress-screen')).toBeVisible()
-  await expect(page.getByTestId('account-status-card')).toContainText('Guest Mode')
-  await expect(page.getByTestId('account-status-card')).toContainText('stored only on this device')
-  await expect(page.getByTestId('account-status-card')).toContainText('guest-only alpha')
-  await expect(page.getByTestId('account-invite-dismissed-note')).toBeVisible()
-  await expect(page.getByTestId('account-summary-completed')).toHaveText('3')
-  await expect(page.getByRole('button', { name: /sign in|create account/i })).toHaveCount(0)
-})
-
-test('G09 J7 handles guest dismissal write failure honestly and reflows at 320px/375px and 200% text with keyboard access', async ({ page }) => {
-  const profileKey = 'bibleberry-reader-profile-v1'
-  await page.setViewportSize({ width: 320, height: 700 })
-  await mockGateway(page)
-  await page.addInitScript(({ key, data }) => {
-    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ schemaVersion: 3, data }))
-  }, {
-    key: participationKey,
-    data: {
-      completedChallenges: {
-        [`cms:${documentId}`]: { completedOn: '2026-11-10' },
-        [`cms:${currentMonthMultiScreenDocumentId}`]: { completedOn: '2026-11-14' },
-        [`cms:${todayDocumentId}`]: { completedOn: '2026-11-15' },
-      },
-    },
-  })
-
-  await page.goto(readerUrl())
-  await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
-  const invite = page.getByTestId('today-guest-invite')
-  await expect(invite).toBeVisible()
-  expect(await page.locator('.r06-viewport').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
-
-  // Fail profile write on dismiss: must surface alert and keep invitation visible.
-  await page.evaluate(key => {
-    const original = Storage.prototype.setItem
-    ;(window as unknown as { restoreSetItem: () => void }).restoreSetItem = () => { Storage.prototype.setItem = original }
-    Storage.prototype.setItem = function (name: string, value: string) {
-      if (name === key) throw new Error('quota')
-      return original.call(this, name, value)
-    }
-  }, profileKey)
-
-  await page.getByTestId('today-guest-invite-dismiss').click()
-  await expect(page.getByTestId('today-guest-invite-error')).toBeVisible()
-  await expect(invite).toBeVisible()
-
-  // Recover storage and verify 375px + keyboard navigation into More -> Account & Progress.
-  await page.evaluate(() => (window as unknown as { restoreSetItem: () => void }).restoreSetItem())
-  await page.setViewportSize({ width: 375, height: 700 })
-  await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
-
-  const retryBtn = page.getByTestId('today-guest-invite-dismiss')
-  await page.getByTestId('today-guest-invite-account').focus()
-  await page.keyboard.press('Tab')
-  await expect(retryBtn).toBeFocused()
-  expect(await retryBtn.evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe('none')
-  await page.keyboard.press('Enter')
-  await expect(invite).toHaveCount(0)
-
-  await selectTab(page, 'More')
-  const accountBtn = page.getByTestId('more-account-progress-button')
-  await page.getByRole('button', { name: 'Review Introduction' }).focus()
-  await page.keyboard.press('Shift+Tab')
-  await expect(accountBtn).toBeFocused()
-  expect(await accountBtn.evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe('none')
-  await page.keyboard.press('Enter')
-  await expect(page.getByTestId('account-progress-screen')).toBeVisible()
-  expect(await page.locator('.r06-viewport').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
-})
-
-test('G09 J7 does not trigger guest invite or increment Account & Progress saved count while 3rd Finish is unpersisted', async ({ page }) => {
-  const invite = () => page.getByTestId('today-guest-invite')
-
-  await mockGateway(page)
-  await page.addInitScript(({ key, data }) => {
-    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ schemaVersion: 3, data }))
-  }, {
-    key: participationKey,
-    data: {
-      completedChallenges: {
-        [`cms:${documentId}`]: { completedOn: '2026-11-10' },
-        [`cms:${currentMonthMultiScreenDocumentId}`]: { completedOn: '2026-11-14' },
-      },
-      earnedAwards: {
-        [awardId]: { earnedOn: '2026-11-10', hubAnnouncementAcked: true },
-      },
-    },
-  })
-
-  await page.goto(readerUrl())
-  await expect(page.getByTestId('today-primary-cta')).toBeVisible()
-
-  // Fail persistence for the 3rd Finish so it remains pending/uncommitted.
-  await page.evaluate(({ key, thirdDoc }) => {
-    const original = Storage.prototype.setItem
-    ;(window as unknown as { restoreSetItem: () => void }).restoreSetItem = () => { Storage.prototype.setItem = original }
-    Storage.prototype.setItem = function (name: string, value: string) {
-      if (name === key && JSON.parse(value).data?.completedChallenges?.[`cms:${thirdDoc}`]) throw new Error('quota')
-      return original.call(this, name, value)
-    }
-  }, { key: participationKey, thirdDoc: todayDocumentId })
-
-  await page.getByTestId('today-primary-cta').click()
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await page.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Retry Finish' })).toBeVisible()
-  await page.getByRole('button', { name: 'Exit', exact: true }).click()
-
-  await expect(page.getByRole('heading', { name: 'Today', exact: true, level: 1 })).toBeVisible()
-  await expect(invite()).toHaveCount(0)
-
-  // Account & Progress must report only the 2 durably saved Finishes and disclose pending writes.
-  await selectTab(page, 'More')
-  await page.getByTestId('more-account-progress-button').click()
-  await expect(page.getByTestId('account-summary-completed')).toHaveText('2')
-  await expect(page.getByTestId('account-summary-pending-note')).toBeVisible()
-
-  // Restore writes and retry the pending participation commands in this session.
-  await page.evaluate(async () => {
-    ;(window as unknown as { restoreSetItem: () => void }).restoreSetItem()
-    const modulePath = '/src/participation/defaultGuestStore.ts'
-    const { defaultGuestParticipationStore } = await import(modulePath)
-    await defaultGuestParticipationStore.flushPending()
-  })
-  await expect(page.getByTestId('account-summary-completed')).toHaveText('3')
-  await expect(page.getByTestId('account-summary-pending-note')).toHaveCount(0)
-  await selectTab(page, 'Today')
-  await expect(invite()).toHaveCount(1)
-  await expect(invite()).toContainText('3 Challenges')
-
-  await selectTab(page, 'More')
-  await expect(page.getByTestId('account-summary-completed')).toHaveText('3')
-})
-
-test('G09 J7 never flashes guest invite on initial render or after failed announcement ack ahead of a pending enabled batch', async ({ page }) => {
-  const invite = () => page.getByTestId('today-guest-invite')
-  const announcement = () => page.getByTestId('today-card-announcement')
-
-  await mockGateway(page)
-  await page.addInitScript(({ key, data }) => {
-    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ schemaVersion: 3, data }))
-    const win = window as unknown as { __sawGuestInvite?: boolean }
-    win.__sawGuestInvite = false
-    const selector = '[data-testid="today-guest-invite"]'
-    const observer = new MutationObserver(records => {
-      for (const { addedNodes } of records) {
-        for (const node of addedNodes) {
-          if (node instanceof Element && (node.matches(selector) || node.querySelector(selector))) {
-            win.__sawGuestInvite = true
-          }
-        }
-      }
-    })
-    observer.observe(document.documentElement, { childList: true, subtree: true })
-  }, {
-    key: participationKey,
-    data: {
-      completedChallenges: {
-        [`cms:${documentId}`]: { completedOn: '2026-11-10' },
-        [`cms:${currentMonthMultiScreenDocumentId}`]: { completedOn: '2026-11-14' },
-        [`cms:${todayDocumentId}`]: { completedOn: '2026-11-15' },
-      },
-      earnedAwards: {
-        [currentThematicAwardId]: { earnedOn: '2026-11-15', hubAnnouncementAcked: false },
-      },
-    },
-  })
-
-  await page.goto(readerUrl())
-  await expect(announcement()).toHaveCount(1)
-  await expect(invite()).toHaveCount(0)
-  expect(await page.evaluate(() => (window as unknown as { __sawGuestInvite?: boolean }).__sawGuestInvite)).toBe(false)
-
-  // Fail acknowledgement persistence and close the announcement for now: guest invite must stay suppressed.
-  await page.evaluate(key => {
-    const original = Storage.prototype.setItem
-    ;(window as unknown as { restoreSetItem: () => void }).restoreSetItem = () => { Storage.prototype.setItem = original }
-    Storage.prototype.setItem = function (name: string, value: string) {
-      if (name === key && value.includes('"hubAnnouncementAcked":true')) throw new Error('quota')
-      return original.call(this, name, value)
-    }
-  }, participationKey)
-
-  await page.getByTestId('today-dismiss-announcement').click()
-  await expect(page.getByRole('button', { name: 'Close for Now' })).toBeVisible()
-  await page.getByRole('button', { name: 'Close for Now' }).click()
-  await expect(announcement()).toHaveCount(0)
-  await expect(invite()).toHaveCount(0)
-
-  // Recover storage, reload, and acknowledge the pending batch cleanly -> guest invite now appears.
-  await page.evaluate(() => (window as unknown as { restoreSetItem: () => void }).restoreSetItem())
-  await page.reload()
-  await expect(announcement()).toHaveCount(1)
-  await expect(invite()).toHaveCount(0)
-  await page.getByTestId('today-dismiss-announcement').click()
-  await expect(announcement()).toHaveCount(0)
-  await expect(invite()).toHaveCount(1)
-  await page.reload()
-  await expect(invite()).toHaveCount(1)
 })

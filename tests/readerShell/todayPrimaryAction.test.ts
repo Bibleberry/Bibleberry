@@ -5,7 +5,6 @@ import type {
   MonthDetailResult,
   MonthSlot,
 } from '../../src/cms/reader/monthProvider.ts'
-import type { HubContinueResult } from '../../src/hubContinue/types.ts'
 import { emptyReaderParticipationData, reduceParticipationCommand } from '../../src/participation/model.ts'
 import type {
   CanonicalChallengeId,
@@ -136,7 +135,7 @@ describe('Amber Causeway — Today primary action projection', () => {
       monthTitle: 'Rejoice Always',
     })
     assert.deepEqual(result.currentMonthLink, { type: 'openMonth', yearMonth: '2026-11' })
-    assert.equal(result.secondary, null)
+    assert.equal('secondary' in result, false)
   })
 
   it('valid unfinished Challenge yields a resume intent without exposing the saved screen', () => {
@@ -327,89 +326,6 @@ describe('Amber Causeway — Today primary action projection', () => {
     } finally {
       Date.now = realNow
     }
-  })
-
-  describe('secondary Hub Continue composition', () => {
-    const resume: HubContinueResult = {
-      status: 'suggestion',
-      reason: 'inProgressInActiveFocus',
-      suggestion: {
-        kind: 'resumeInProgress',
-        yearMonth: ym('2026-09'),
-        monthTitle: 'September Theme',
-        monthHeading: 'September 2026',
-        formalFocusMonth: ym('2026-09'),
-        preservesFormalFocus: true,
-        challengeId: cmsId('sep3'),
-        challengeDocumentId: 'sep3',
-        challengeSlug: 'sep-3',
-        challengeTitle: 'Day 3 Teaching',
-        challengeType: 'teaching',
-        dayOfMonth: 3,
-        publicationDate: '2026-09-03',
-        isInProgress: true,
-        resumeScreenId: 'screen-9',
-        origin: { kind: 'hub' },
-      },
-    }
-
-    it('passes through the single G01 resume suggestion as a resume intent', () => {
-      const result = derive({ hubContinue: resume })
-      assert.deepEqual(result.secondary, {
-        kind: 'continueChallenge',
-        yearMonth: '2026-09',
-        monthHeading: 'September 2026',
-        challengeTitle: 'Day 3 Teaching',
-        action: {
-          type: 'openChallenge',
-          challengeId: cmsId('sep3'),
-          slug: 'sep-3',
-          expectedDocumentId: 'sep3',
-          entry: 'resume',
-          origin: { kind: 'hub' },
-          bypassesMonthIntro: true,
-        },
-      })
-      assert.equal(JSON.stringify(result.secondary).includes('screen-9'), false)
-    })
-
-    it('maps openFocusMonth / reviewFocusMonth to Month intents and keeps them independent of primary failures', () => {
-      for (const kind of ['openFocusMonth', 'reviewFocusMonth'] as const) {
-        const hubContinue: HubContinueResult = {
-          status: 'suggestion',
-          reason: kind === 'openFocusMonth' ? 'noSavedChallengeInActiveFocus' : 'activeFocusComplete',
-          suggestion: {
-            kind,
-            yearMonth: ym('2026-08'),
-            monthTitle: 'August',
-            monthHeading: 'August 2026',
-            formalFocusMonth: ym('2026-08'),
-            preservesFormalFocus: true,
-          },
-        }
-        const result = derive({ currentMonth: { status: 'requestError', message: 'x', source: 'gateway' }, hubContinue })
-        assert.deepEqual(result.secondary, {
-          kind,
-          yearMonth: '2026-08',
-          monthHeading: 'August 2026',
-          action: { type: 'openMonth', yearMonth: '2026-08' },
-        })
-      }
-    })
-
-    it('no suggestion, malformed input or duplicates of current teaching produce no secondary entry', () => {
-      assert.equal(derive({ hubContinue: { status: 'none', suggestion: null, reason: 'noActiveFocus' } }).secondary, null)
-      assert.equal(derive({ hubContinue: { status: 'suggestion' } as unknown as HubContinueResult }).secondary, null)
-      const sameMonth = { ...resume, suggestion: { ...resume.suggestion, yearMonth: ym('2026-11') } } as HubContinueResult
-      assert.equal(derive({ hubContinue: sameMonth }).secondary, null)
-      const sameChallenge = {
-        ...resume,
-        suggestion: { ...resume.suggestion, challengeId: cmsId('nov22') },
-      } as HubContinueResult
-      assert.equal(derive({ hubContinue: sameChallenge }).secondary, null)
-      const badSlug = { ...resume, suggestion: { ...resume.suggestion, challengeSlug: '' } } as HubContinueResult
-      assert.equal(derive({ hubContinue: badSlug }).secondary, null)
-    })
   })
 })
 

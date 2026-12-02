@@ -16,7 +16,7 @@ function navigate(...actions: NavigationAction[]) {
 
 const october = { kind: 'month', yearMonth: '2026-10' } as const
 const november = { kind: 'month', yearMonth: '2026-11' } as const
-const browse = { kind: 'browseMonths' } as const
+const browse = { kind: 'detail', screen: 'foundations' } as const
 const notebook = { kind: 'notebook' } as const
 const gallery = { kind: 'detail', screen: 'notebookGallery', id: '2026-11' } as const
 const article = { kind: 'detail', screen: 'newsArticle', id: 'update' } as const
@@ -54,7 +54,7 @@ test('starts on Today and restores each tab’s nested routes and restoration co
 test('active-tab reselection returns to its landing at top and preserves other tabs', () => {
   const state = navigate(
     { type: 'push', route: november },
-    { type: 'selectTab', tab: 'library' }, save(261, 'shelf'),
+    { type: 'selectTab', tab: 'library' }, save(261, 'library:foundations'),
     { type: 'push', route: browse }, { type: 'push', route: october },
     { type: 'selectTab', tab: 'library' },
   )
@@ -68,8 +68,7 @@ test('Challenge Exit, Finish and in-app Back restore each actual internal origin
   const cases = [
     [[], { kind: 'hub' }],
     [[{ type: 'push', route: november }], { kind: 'month', yearMonth: '2026-11' }],
-    [[{ type: 'selectTab', tab: 'library' }], { kind: 'shelf' }],
-    [[{ type: 'selectTab', tab: 'library' }, { type: 'push', route: browse }], { kind: 'library' }],
+    [[{ type: 'selectTab', tab: 'library' }], { kind: 'library' }],
   ] as const satisfies readonly (readonly [readonly NavigationAction[], object])[]
 
   for (const [actions, origin] of cases) {

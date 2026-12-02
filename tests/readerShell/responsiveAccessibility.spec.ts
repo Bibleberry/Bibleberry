@@ -479,7 +479,7 @@ test.describe('Quartz Ridge2 canonical artifact', () => {
         for (const index of [1, 2, 0]) {
           await tabs.nth(index).click()
           await expect(tabs.nth(index)).toHaveAttribute('aria-current', 'page')
-          await expect(page.getByRole('heading', { name: index === 1 ? 'Shelf' : labels[index], exact: true, level: 1 })).toBeVisible()
+          await expect(page.getByRole('heading', { name: labels[index], exact: true, level: 1 })).toBeVisible()
         }
         await expect(cta).toBeFocused()
         await expect.poll(scrollTop).toBe(100)

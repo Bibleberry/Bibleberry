@@ -251,7 +251,7 @@ test('independent pending tutorial launches when Intro is already completed, and
   await expect(page.getByTestId('today-primary-cta')).toHaveText('Open Today’s Reading')
 })
 
-test('More → App Tutorial replay starts at Today, returns reliably to More with restored focus, and never alters Intro, progress, Shelf, or Cards', async ({
+test('More → App Tutorial replay starts at Today, returns reliably to More with restored focus, and never alters Intro, progress, stored Shelf data, or Cards', async ({
   page,
   context,
 }) => {
@@ -350,13 +350,12 @@ test('More → App Tutorial replay starts at Today, returns reliably to More wit
   await page.goto(serverUrl())
   await primaryNav(page).getByRole('button', { name: 'More' }).click()
 
-  // Verify the runtime stores genuinely hydrated the seeded completion, Card, Saved Scripture, and Shelf before replay.
+  // Verify the runtime stores genuinely hydrated the seeded completion, Card and Saved Scripture before replay.
   await page.getByTestId('more-account-progress-button').click()
   await expect(page.getByTestId('account-progress-screen')).toBeVisible()
   await expect(page.getByTestId('account-summary-completed')).toHaveText('1')
   await expect(page.getByTestId('account-summary-cards')).toHaveText('1')
   await expect(page.getByTestId('account-summary-scripture')).toHaveText('1')
-  await expect(page.getByTestId('account-summary-shelf')).toHaveText('1 of 3')
   await page.getByTestId('account-progress-back').click()
 
   const readStorage = () =>
@@ -417,6 +416,8 @@ test('More → App Tutorial replay starts at Today, returns reliably to More wit
     tutorialStatus: 'completed',
     reminder: { enabled: true, time: '06:45' },
   })
+  // The retired Shelf record is left exactly as stored: never read, rewritten or deleted.
+  expect(storageAfterReplay.shelf).toBe(JSON.stringify(seededShelf))
   expect(JSON.parse(storageAfterReplay.shelf!).state).toMatchObject({
     activeFocusMonth: monthId,
     months: [{ yearMonth: monthId, admissionKind: 'readerSelected', isProtected: true }],
@@ -429,7 +430,6 @@ test('More → App Tutorial replay starts at Today, returns reliably to More wit
   await expect(page.getByTestId('account-summary-completed')).toHaveText('1')
   await expect(page.getByTestId('account-summary-cards')).toHaveText('1')
   await expect(page.getByTestId('account-summary-scripture')).toHaveText('1')
-  await expect(page.getByTestId('account-summary-shelf')).toHaveText('1 of 3')
 })
 
 test('nonvisual text guide, missing target fallback, resize repositioning, reduced motion, 320/375px and 200% text reflow', async ({

@@ -9,7 +9,6 @@ import {
   serializeReaderProfileEnvelope,
 } from '../../src/readerProfile/index.ts'
 import { GUEST_PARTICIPATION_STORAGE_KEY } from '../../src/participation/defaultGuestStore.ts'
-import { GUEST_SHELF_STORAGE_KEY } from '../../src/shelfPersistence/types.ts'
 import { MONTH_INTRO_STORAGE_KEY } from '../../src/components/month/monthIntroStorage.ts'
 import { LEGACY_FULL, UNRELATED_RECORDS, createMemoryDriver } from './helpers.ts'
 
@@ -24,7 +23,8 @@ test('profile key is isolated from every other owned storage key', () => {
   for (const other of [
     LEGACY_PROTOTYPE_STORAGE_KEY,
     GUEST_PARTICIPATION_STORAGE_KEY,
-    GUEST_SHELF_STORAGE_KEY,
+    // The retired Shelf store key stays untouched on readers' devices.
+    'bibleberry-guest-shelf-v1',
     MONTH_INTRO_STORAGE_KEY,
     ...Object.keys(UNRELATED_RECORDS),
   ]) {
@@ -196,38 +196,27 @@ test('Introduction and Tutorial persist and replay independently', async () => {
   assert.equal(kept.profile.tutorialStatus, 'pending')
 })
 
-test('guest invite dismissal persists permanently', async () => {
-  const driver = createMemoryDriver()
+test('retired stored preferences are preserved while contrast mode changes', async () => {
+  const stored = JSON.stringify({
+    schemaVersion: 1,
+    profile: {
+      ...createDefaultReaderProfile(),
+      guestInviteDismissed: true,
+      appearance: { mode: 'chooseColors', chosenPaletteId: 'evening-blue' },
+    },
+  })
+  const driver = createMemoryDriver({ [READER_PROFILE_STORAGE_KEY]: stored })
   const store = createReaderProfileStore({ driver, legacyDriver: driver })
   await store.load()
-  const dismissed = await store.dismissGuestInvite()
-  assert.equal(dismissed.ok && dismissed.profile.guestInviteDismissed, true)
-  const reloaded = await createReaderProfileStore({ driver, legacyDriver: driver }).load()
-  assert.equal(reloaded.profile.guestInviteDismissed, true)
+  await store.setContrastMode('dark')
+  const profile = (await store.load()).profile
+  assert.equal(profile.contrastMode, 'dark')
+  assert.equal(profile.guestInviteDismissed, true)
+  assert.deepEqual(profile.appearance, { mode: 'chooseColors', chosenPaletteId: 'evening-blue' })
 
   const undo = await store.update({ guestInviteDismissed: false } as never)
   assert.equal(undo.ok, false)
   assert.equal(!undo.ok && undo.error, 'invalidValue')
-  assert.equal(storedProfile(driver).profile.guestInviteDismissed, true)
-})
-
-test('appearance: manual palette survives; follow seasons remembers prior choice', async () => {
-  const driver = createMemoryDriver()
-  const store = createReaderProfileStore({ driver, legacyDriver: driver })
-  await store.load()
-  await store.chooseColors('evening-blue')
-  await store.setContrastMode('dark')
-  let profile = (await store.load()).profile
-  assert.deepEqual(profile.appearance, { mode: 'chooseColors', chosenPaletteId: 'evening-blue' })
-  assert.equal(profile.contrastMode, 'dark')
-
-  await store.followSeasons()
-  profile = (await store.load()).profile
-  assert.deepEqual(profile.appearance, { mode: 'followSeasons', chosenPaletteId: 'evening-blue' })
-  assert.equal(profile.contrastMode, 'dark', 'contrast is independent of palette mode')
-
-  const invalid = await store.chooseColors('Not A Slug')
-  assert.equal(invalid.ok, false)
 })
 
 test('text scale and reminder persist; invalid values are rejected without writing', async () => {
@@ -295,7 +284,7 @@ test('unknown older/garbage schema is corrupt; newer schema is never overwritten
   const loaded = await store.load()
   assert.equal(loaded.health, 'unsupportedNewerSchema')
   assert.deepEqual(loaded.profile, createDefaultReaderProfile())
-  const update = await store.dismissGuestInvite()
+  const update = await store.setContrastMode('dark')
   assert.equal(!update.ok && update.error, 'unsupportedNewerSchema')
   const recovery = await store.recoverCorruptProfile()
   assert.equal(!recovery.ok && recovery.error, 'unsupportedNewerSchema')
@@ -358,9 +347,6 @@ test('unrelated records (participation, Cards, Scripture, Shelf, sync) are never
   await store.load()
   await store.setIntroStatus('skipped')
   await store.setTutorialStatus('completed')
-  await store.dismissGuestInvite()
-  await store.chooseColors('moss')
-  await store.followSeasons()
   await store.setContrastMode('light')
   await store.setTextScale('compact')
   await store.setReminder({ enabled: false, time: '10:00' })
@@ -382,17 +368,15 @@ test('concurrent updates are serialized and none is lost (async driver)', async 
   const results = await Promise.all([
     store.setIntroStatus('completed'),
     store.setTutorialStatus('skipped'),
-    store.dismissGuestInvite(),
+    store.setContrastMode('dark'),
     store.setTextScale('large'),
-    store.chooseColors('dawn'),
   ])
   assert.ok(results.every(r => r.ok))
   const profile = (await store.load()).profile
   assert.equal(profile.introStatus, 'completed')
   assert.equal(profile.tutorialStatus, 'skipped')
-  assert.equal(profile.guestInviteDismissed, true)
+  assert.equal(profile.contrastMode, 'dark')
   assert.equal(profile.textScale, 'large')
-  assert.deepEqual(profile.appearance, { mode: 'chooseColors', chosenPaletteId: 'dawn' })
 })
 
 test('subscribers are notified only after successful durable writes', async () => {

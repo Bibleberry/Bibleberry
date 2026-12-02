@@ -238,7 +238,11 @@ export function groupNotebookCardsByMonth(
       .map(([yearMonth, monthCards]) => Object.freeze({
         yearMonth,
         monthHeading: formatPublicationMonthHeading(yearMonth),
-        cards: Object.freeze(monthCards),
+        // Within a month: thematic Cards first, then the full-month Card, in earned order.
+        cards: Object.freeze([...monthCards].sort((left, right) =>
+          (left.kind === right.kind ? 0 : left.kind === 'thematic' ? -1 : 1)
+          || left.earnedOn.localeCompare(right.earnedOn)
+          || left.awardId.localeCompare(right.awardId))),
       })),
   )
 }

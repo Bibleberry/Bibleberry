@@ -6,13 +6,8 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import {
   buildNotebookCollectionProjection,
-  buildNotebookYearEntries,
-  collectAvailableCuratedThemes,
-  daysInCivilMonth,
-  filterNotebookCards,
-  getAdjacentPublicationYearMonth,
+  groupNotebookCardsByMonth,
   projectValidatedEarnedAwards,
-  selectNotebookCardsForMonth,
 } from '../../src/components/notebook/fieldNotebookModel.ts'
 import { createRecordEarnedAwardsCommand } from '../../src/participation/awards.ts'
 import {
@@ -101,31 +96,15 @@ function makeMemoryDriver(): KeyValueStorageDriver {
   }
 }
 
-test('zero awards yields an empty earned-only collection and relevant reference year', () => {
-  const data = emptyReaderParticipationData()
-  const projection = buildNotebookCollectionProjection(data, {
-    referenceYearMonth: '2026-11',
-  })
+test('zero awards yields an empty collection with no month placeholders', () => {
+  const projection = buildNotebookCollectionProjection(emptyReaderParticipationData())
 
   assert.equal(projection.allEarnedCards.length, 0)
-  assert.deepEqual(projection.availableThemes, [])
-  assert.deepEqual(projection.relevantYears, [2026])
+  assert.deepEqual(projection.monthGroups, [])
   assert.equal(projection.lifetime.distinctCompletedChallenges, 0)
   assert.equal(projection.lifetime.earnedCardCount, 0)
   assert.equal(projection.lifetime.unviewedCardCount, 0)
-  assert.equal(projection.lifetime.headline, '0 Distinct Challenges Completed')
-
-  const entries = buildNotebookYearEntries(projection.allEarnedCards, 2026, {
-    referenceYearMonth: '2026-11',
-  })
-  assert.equal(entries.length, 12)
-  assert.equal(entries[10].yearMonth, '2026-11')
-  assert.equal(entries[10].status, 'empty')
-  assert.equal(entries[10].isFutureOrUnpublished, false)
-  assert.equal(entries[11].yearMonth, '2026-12')
-  assert.equal(entries[11].status, 'comingSoon')
-  assert.equal(entries[11].isFutureOrUnpublished, true)
-  assert.deepEqual(entries[11].cards, [])
+  assert.equal(projection.lifetime.headline, '0 Challenges Completed')
 })
 
 test('preserves publication-month identity distinct from late-earned dates and orders All Earned Cards newest-first', () => {
@@ -181,11 +160,12 @@ test('preserves publication-month identity distinct from late-earned dates and o
     },
   }
 
-  const projection = buildNotebookCollectionProjection(data, {
-    referenceYearMonth: '2026-11',
-  })
+  const projection = buildNotebookCollectionProjection(data)
 
-  assert.deepEqual(projection.relevantYears, [2026, 2024])
+  assert.deepEqual(
+    projection.monthGroups.map(group => [group.yearMonth, group.monthHeading]),
+    [['2026-11', 'November 2026'], ['2024-02', 'February 2024']],
+  )
   assert.deepEqual(
     projection.allEarnedCards.map(item => item.awardId),
     [
@@ -197,7 +177,7 @@ test('preserves publication-month identity distinct from late-earned dates and o
   )
 
   // Late-earned 2024-02 award appears under February 2024, NOT November 2026
-  const feb2024Cards = selectNotebookCardsForMonth(data, '2024-02')
+  const feb2024Cards = projection.monthGroups[1].cards
   assert.equal(feb2024Cards.length, 1)
   assert.equal(feb2024Cards[0].awardId, 'card:monthly:2024-02:living-water')
   assert.equal(feb2024Cards[0].publicationYearMonth, '2024-02')
@@ -206,7 +186,7 @@ test('preserves publication-month identity distinct from late-earned dates and o
   assert.equal(feb2024Cards[0].earnedDateLabel, 'November 12, 2026')
 
   // Month projection places thematic cards before full-month card
-  const nov2026Cards = selectNotebookCardsForMonth(data, '2026-11')
+  const nov2026Cards = projection.monthGroups[0].cards
   assert.deepEqual(
     nov2026Cards.map(item => item.awardId),
     [
@@ -217,23 +197,7 @@ test('preserves publication-month identity distinct from late-earned dates and o
   )
 })
 
-test('handles January/December transitions, February leap-year calendars, and zero future metadata leakage', () => {
-  assert.equal(daysInCivilMonth(2024, 2), 29)
-  assert.equal(daysInCivilMonth(2026, 2), 28)
-  assert.equal(daysInCivilMonth(2000, 2), 29)
-  assert.equal(daysInCivilMonth(2100, 2), 28)
-  assert.equal(daysInCivilMonth(2025, 12), 31)
-  assert.equal(daysInCivilMonth(2026, 1), 31)
-
-  assert.deepEqual(getAdjacentPublicationYearMonth('2026-01'), {
-    previous: '2025-12',
-    next: '2026-02',
-  })
-  assert.deepEqual(getAdjacentPublicationYearMonth('2025-12'), {
-    previous: '2025-11',
-    next: '2026-01',
-  })
-
+test('groups only months with earned Cards across year boundaries, newest month first', () => {
   const dec2025 = makeAwardRecord('2025-12', 'advent-peace', '2025-12-20')
   const jan2026 = makeAwardRecord('2026-01', 'new-mercies', '2026-01-15')
   const feb2024 = makeAwardRecord('2024-02', 'leap-grace', '2026-03-01')
@@ -246,33 +210,10 @@ test('handles January/December transitions, February leap-year calendars, and ze
       [feb2024.awardId]: feb2024,
     },
   }
-  const items = projectValidatedEarnedAwards(data)
-
-  const year2024 = buildNotebookYearEntries(items, 2024, { referenceYearMonth: '2026-02' })
-  assert.equal(year2024[1].yearMonth, '2024-02')
-  assert.equal(year2024[1].daysInMonth, 29)
-  assert.equal(year2024[1].status, 'hasCards')
-  assert.equal(year2024[1].earnedCount, 1)
-
-  const year2025 = buildNotebookYearEntries(items, 2025, { referenceYearMonth: '2026-02' })
-  assert.equal(year2025[11].yearMonth, '2025-12')
-  assert.equal(year2025[11].daysInMonth, 31)
-  assert.equal(year2025[11].status, 'hasCards')
-
-  const year2026 = buildNotebookYearEntries(items, 2026, { referenceYearMonth: '2026-02' })
-  assert.equal(year2026[0].yearMonth, '2026-01')
-  assert.equal(year2026[0].status, 'hasCards')
-  assert.equal(year2026[1].yearMonth, '2026-02')
-  assert.equal(year2026[1].daysInMonth, 28)
-  assert.equal(year2026[1].status, 'empty')
-  assert.equal(year2026[1].isFutureOrUnpublished, false)
-
-  // Future months 2026-03..2026-12 remain strictly neutral comingSoon with zero leaked cards
-  for (let idx = 2; idx < 12; idx += 1) {
-    assert.equal(year2026[idx].status, 'comingSoon')
-    assert.equal(year2026[idx].isFutureOrUnpublished, true)
-    assert.deepEqual(year2026[idx].cards, [])
-  }
+  const groups = groupNotebookCardsByMonth(projectValidatedEarnedAwards(data))
+  assert.deepEqual(groups.map(group => group.yearMonth), ['2026-01', '2025-12', '2024-02'])
+  assert.ok(groups.every(group => group.cards.length === 1))
+  assert.equal(groups[2].cards[0].earnedOn, '2026-03-01')
 })
 
 test('rejects invalid/duplicated IDs and degrades gracefully for missing or malformed Card snapshots', () => {
@@ -325,77 +266,6 @@ test('rejects invalid/duplicated IDs and degrades gracefully for missing or malf
   assert.equal(projected[1].title, 'Thematic Scripture Card')
 })
 
-test('searches by title, Bible book, reference, and curated themes while keeping deterministic order and earned dates', () => {
-  const lamp = makeAwardRecord('2026-11', 'light-path', '2026-11-11', {
-    earnedCard: makeCardSnapshot({
-      cardDocumentId: 'card-2026-11-light-path',
-      title: 'Lamp to My Feet',
-      publicationYearMonth: parsePublicationYearMonth('2026-11')!,
-      scripture: { book: 'Psalms', reference: 'Psalm 119:105', translation: 'WEBP' },
-      theologicalThemes: ['Guidance', 'Light'],
-    }),
-  })
-  const water = makeAwardRecord('2024-02', 'living-water', '2026-11-12', {
-    earnedCard: makeCardSnapshot({
-      cardDocumentId: 'card-2024-02-living-water',
-      title: 'Spring of Living Water',
-      publicationYearMonth: parsePublicationYearMonth('2024-02')!,
-      scripture: { book: 'John', reference: 'John 4:14', translation: 'WEBP' },
-      theologicalThemes: ['Renewal', 'guidance'],
-    }),
-  })
-  const missingSnap = makeAwardRecord('2026-11', 'full-month', '2026-11-13', {
-    earnedCard: undefined,
-  })
-
-  const data: ReaderParticipationData = {
-    ...emptyReaderParticipationData(),
-    earnedAwards: {
-      [lamp.awardId]: lamp,
-      [water.awardId]: water,
-      [missingSnap.awardId]: missingSnap,
-    },
-  }
-
-  const items = projectValidatedEarnedAwards(data)
-  const themes = collectAvailableCuratedThemes(items)
-  assert.deepEqual(themes, ['Guidance', 'Light', 'Renewal'])
-
-  // Search by title
-  assert.deepEqual(
-    filterNotebookCards(items, { query: 'living water' }).map(c => c.awardId),
-    ['card:monthly:2024-02:living-water'],
-  )
-  // Search by Bible book
-  assert.deepEqual(
-    filterNotebookCards(items, { query: 'psalms' }).map(c => c.awardId),
-    ['card:monthly:2026-11:light-path'],
-  )
-  // Search by Scripture reference
-  assert.deepEqual(
-    filterNotebookCards(items, { query: '4:14' }).map(c => c.awardId),
-    ['card:monthly:2024-02:living-water'],
-  )
-  // Search by curated theme preserves newest-earned-first order and earnedOn
-  const guidanceMatches = filterNotebookCards(items, { query: 'guidance' })
-  assert.deepEqual(
-    guidanceMatches.map(c => ({ id: c.awardId, earnedOn: c.earnedOn, ym: c.publicationYearMonth })),
-    [
-      { id: 'card:monthly:2024-02:living-water', earnedOn: '2026-11-12', ym: '2024-02' },
-      { id: 'card:monthly:2026-11:light-path', earnedOn: '2026-11-11', ym: '2026-11' },
-    ],
-  )
-  // Combined theme + query filter
-  assert.deepEqual(
-    filterNotebookCards(items, { theme: 'Guidance', query: 'john' }).map(c => c.awardId),
-    ['card:monthly:2024-02:living-water'],
-  )
-  // Internal IDs must not match search
-  assert.deepEqual(filterNotebookCards(items, { query: 'card:monthly:' }), [])
-  // Zero results
-  assert.deepEqual(filterNotebookCards(items, { query: 'nonexistent-motif' }), [])
-})
-
 test('lifetime count tracks distinct completed Challenges and markEarnedCardViewed isolates hubAnnouncementAcked', async () => {
   const challengeA = parseStoredChallengeId('cms:challenge-2026-11-01', 'cms')!
   const challengeB = parseStoredChallengeId('cms:challenge-2026-11-02', 'cms')!
@@ -420,7 +290,7 @@ test('lifetime count tracks distinct completed Challenges and markEarnedCardView
     completedOn: day2,
   })
   assert.equal(
-    buildNotebookCollectionProjection(state, { referenceYearMonth: '2026-11' }).lifetime
+    buildNotebookCollectionProjection(state).lifetime
       .distinctCompletedChallenges,
     2,
   )
@@ -459,11 +329,9 @@ test('lifetime count tracks distinct completed Challenges and markEarnedCardView
     ]),
   )
 
-  const before = buildNotebookCollectionProjection(store.getSnapshot().data, {
-    referenceYearMonth: '2026-11',
-  })
+  const before = buildNotebookCollectionProjection(store.getSnapshot().data)
   assert.equal(before.lifetime.distinctCompletedChallenges, 2)
-  assert.equal(before.lifetime.headline, '2 Distinct Challenges Completed')
+  assert.equal(before.lifetime.headline, '2 Challenges Completed')
   assert.equal(before.lifetime.unviewedCardCount, 2)
 
   // Opening award1 dispatches markEarnedCardViewed for award1 ONLY

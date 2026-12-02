@@ -220,14 +220,6 @@ function CurrentScreen({
     switch (route.tab) {
       case 'today':
         return <TodayLanding send={send} />
-      case 'library':
-        return (
-          <LibraryLanding
-            onOpenFoundations={() => send(foundations)}
-            onOpenResources={() => send(resources)}
-            onOpenMonth={yearMonth => openMonth(send, yearMonth)}
-          />
-        )
       case 'collections':
         return (
           <CollectionsLanding
@@ -319,7 +311,9 @@ function CurrentScreen({
   }
 }
 
-const retainedScreens = ['collections:notebook', 'collections:savedScripture'] as const
+// Retained hosts keep their state while hidden. Activity re-runs their effects when they are
+// shown again, so the Library reloads its months through the gateway at the depth the reader had.
+const retainedScreens = ['library', 'collections:notebook', 'collections:savedScripture'] as const
 type RetainedScreen = (typeof retainedScreens)[number]
 
 function retainedScreen(key: string): RetainedScreen | undefined {
@@ -328,6 +322,7 @@ function retainedScreen(key: string): RetainedScreen | undefined {
 
 function keepScreen(key: RetainedScreen, state: NavigationState) {
   switch (key) {
+    case 'library': return true
     case 'collections:notebook': return state.stacks.collections.some(route => route.kind === 'notebook')
     case 'collections:savedScripture': return state.stacks.collections.some(route => route.kind === 'savedScripture')
   }
@@ -377,9 +372,17 @@ export function ReaderScreens({
           <main key={screen} className="r06-screen" hidden={hidden} tabIndex={-1}>
             <Activity mode={hidden ? 'hidden' : 'visible'}>
               <Suspense fallback={<ReaderRouteLoading />}>
-                {screen === 'collections:notebook'
-                  ? <FieldNotebookHost showEarnedCardSharing onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />
-                  : <SavedScriptureHost onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />}
+                {screen === 'library'
+                  ? (
+                      <LibraryLanding
+                        onOpenFoundations={() => sendFromHost(foundations)}
+                        onOpenResources={() => sendFromHost(resources)}
+                        onOpenMonth={yearMonth => openMonth(sendFromHost, yearMonth)}
+                      />
+                    )
+                  : screen === 'collections:notebook'
+                    ? <FieldNotebookHost showEarnedCardSharing onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />
+                    : <SavedScriptureHost onExit={() => sendFromHost(back)} exitLabel="Back to Collections" />}
               </Suspense>
             </Activity>
           </main>
