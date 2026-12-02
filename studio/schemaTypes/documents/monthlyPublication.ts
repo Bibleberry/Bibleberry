@@ -112,7 +112,6 @@ type RemoteScriptureCardProjection = {
   accessibleTranscription?: string
   artworkRightsConfirmed?: boolean
   translation?: string
-  scriptureRightsConfirmed?: boolean
 }
 
 function validateRemoteLinkedCard(
@@ -175,17 +174,9 @@ function validateRemoteLinkedCard(
     })
   }
 
-  const requiresScriptureRights =
-    typeof remote.translation === 'string' &&
-    remote.translation.trim().length > 0 &&
-    remote.translation.trim().toLowerCase() !== 'not configured'
-
-  if (
-    remote.artworkRightsConfirmed !== true ||
-    (requiresScriptureRights && remote.scriptureRightsConfirmed !== true)
-  ) {
+  if (remote.artworkRightsConfirmed !== true) {
     issues.push({
-      message: `Referenced Scripture Card "${entry.baseRef}" (${entry.label}) is missing confirmed artwork or Scripture usage rights.`,
+      message: `Referenced Scripture Card "${entry.baseRef}" (${entry.label}) is missing confirmed artwork usage rights.`,
       path: entry.path,
     })
   }
@@ -1108,8 +1099,7 @@ export const monthlyPublication = defineType({
                         illustrationAlt,
                         accessibleTranscription,
                         "artworkRightsConfirmed": rightsAndAttribution.usageRightsConfirmed,
-                        "translation": scriptureCitation.translation,
-                        "scriptureRightsConfirmed": scriptureCitation.usageRightsConfirmed
+                        "translation": scriptureCitation.translation
                       }`,
                       {cardIds: linkedCardIds},
                     )

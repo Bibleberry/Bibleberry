@@ -510,8 +510,7 @@ export function computeAdvancePreviewStartDate(year: number, month: number): str
       "reference": "Exodus 16:4",
       "translation": "WEBP",
       "textStatus": "provided",
-      "passage": "Then Yahweh said to Moses, \"Behold, I will rain bread from the sky for you...\"",
-      "usageRightsConfirmed": true,
+      "passage": "Then the LORD said to Moses, \"Behold, I will rain bread from the sky for you...\"",
       "practiceStatus": "notConfigured"
     },
     "screens": [

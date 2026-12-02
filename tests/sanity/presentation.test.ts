@@ -14,7 +14,6 @@ const scripture: CmsScripture = {
   translation: 'Fixture translation',
   textStatus: 'provided',
   passage: 'Development-only placeholder passage.',
-  usageRightsConfirmed: true,
   practiceStatus: 'notConfigured',
 }
 
@@ -61,12 +60,11 @@ test('presents a rights-cleared provided passage for optional-study Scripture', 
   })
 })
 
-test('keeps optional-study Scripture reference-only when text or rights are absent', () => {
+test('keeps optional-study Scripture reference-only when text is absent', () => {
   assert.deepEqual(presentCmsScripture({
     ...scripture,
     textStatus: 'referenceOnly',
     passage: undefined,
-    usageRightsConfirmed: false,
   }), { status: 'referenceOnly' })
-  assert.deepEqual(presentCmsScripture({ ...scripture, usageRightsConfirmed: false }), { status: 'referenceOnly' })
+  assert.deepEqual(presentCmsScripture({ ...scripture, passage: undefined }), { status: 'referenceOnly' })
 })

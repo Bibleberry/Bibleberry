@@ -48,7 +48,6 @@ type MockCardState = {
   accessibleTranscription?: string
   artworkRightsConfirmed?: boolean
   translation?: string
-  scriptureRightsConfirmed?: boolean
 }
 
 function makeValidCard(
@@ -270,7 +269,6 @@ function makeScheduledMonthWithCards(
       accessibleTranscription: 'Synthetic motif one transcription',
       artworkRightsConfirmed: true,
       translation: 'Not configured',
-      scriptureRightsConfirmed: false,
     },
     {
       _id: thematicId2,
@@ -283,7 +281,6 @@ function makeScheduledMonthWithCards(
       accessibleTranscription: 'Synthetic motif two transcription',
       artworkRightsConfirmed: true,
       translation: 'WEBP',
-      scriptureRightsConfirmed: true,
     },
     {
       _id: fullMonthId,
@@ -296,7 +293,6 @@ function makeScheduledMonthWithCards(
       accessibleTranscription: 'Synthetic full month transcription',
       artworkRightsConfirmed: true,
       translation: 'Not configured',
-      scriptureRightsConfirmed: false,
     },
   ]
 
@@ -474,7 +470,7 @@ test('scriptureCard enforces artwork and distinct accessibility pairing (image a
   assert.ok(markerPaths(resDupText).includes('accessibleTranscription'))
 })
 
-test('scriptureCard enforces Scripture/artwork rights confirmation and accepts a released Card without approval metadata', async () => {
+test('scriptureCard enforces artwork rights confirmation, needs no Scripture rights flag, and accepts a released Card without approval metadata', async () => {
   const unconfirmedArtworkRights = makeValidCard('2027-03-vineyard-imagery', {
     rightsAndAttribution: {
       attribution: 'Synthetic QA Fixture',
@@ -490,7 +486,7 @@ test('scriptureCard enforces Scripture/artwork rights confirmation and accepts a
   })
   assert.ok(markerPaths(resArtRights).includes('rightsAndAttribution.usageRightsConfirmed'))
 
-  const unconfirmedTranslationRights = makeValidCard('2027-03-vineyard-imagery', {
+  const webpCitationWithLegacyFlag = makeValidCard('2027-03-vineyard-imagery', {
     scriptureCitation: {
       book: 'John',
       reference: 'John 15:1',
@@ -499,12 +495,12 @@ test('scriptureCard enforces Scripture/artwork rights confirmation and accepts a
     },
   })
   const resScriptureRights = await validateDocument({
-    document: unconfirmedTranslationRights,
+    document: webpCitationWithLegacyFlag,
     schema,
     client: noNetworkClient,
     getDocumentExists: async () => true,
   })
-  assert.ok(markerPaths(resScriptureRights).includes('scriptureCitation.usageRightsConfirmed'))
+  assert.deepEqual(resScriptureRights.markers, [], 'a WEBP citation needs no per-citation rights flag')
 
   const releasedWithoutReview = makeValidCard('2027-03-vineyard-imagery', {
     publicationStatus: 'released',

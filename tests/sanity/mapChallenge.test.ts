@@ -106,23 +106,22 @@ test('keeps reference-only Scripture and optional content explicitly unavailable
   assert.equal(result.challenge.companionLinks[0].requiredForCompletion, false)
 })
 
-test('normalizes omitted usage rights to false for primary and nested reference-only Scripture', () => {
+test('maps reference-only Scripture with or without a legacy rights flag and never carries the flag', () => {
   const document = fixture()
   Reflect.deleteProperty(document.primaryScripture, 'usageRightsConfirmed')
   Reflect.deleteProperty(document.screens[0].blocks[0].scripture, 'usageRightsConfirmed')
-  Reflect.deleteProperty(document.screens[1].blocks[2].scriptures[0], 'usageRightsConfirmed')
 
   const result = mapPublishedChallenge(document)
-  if (!result.ok) assert.fail('Expected reference-only Scripture with omitted rights to map successfully.')
-  assert.equal(result.challenge.primaryScripture.usageRightsConfirmed, false)
+  if (!result.ok) assert.fail('Expected reference-only Scripture to map successfully.')
+  assert.equal(Object.hasOwn(result.challenge.primaryScripture, 'usageRightsConfirmed'), false)
 
   const scriptureBlock = result.challenge.screens[0].blocks[0]
   if (scriptureBlock.type !== 'scripture') assert.fail('Expected Scripture block.')
-  assert.equal(scriptureBlock.scripture.usageRightsConfirmed, false)
+  assert.equal(Object.hasOwn(scriptureBlock.scripture, 'usageRightsConfirmed'), false)
 
   const optionalStudy = result.challenge.screens[1].blocks[2]
   if (optionalStudy.type !== 'optionalExploration') assert.fail('Expected optional study block.')
-  assert.equal(optionalStudy.scriptures[0].usageRightsConfirmed, false)
+  assert.equal(Object.hasOwn(optionalStudy.scriptures[0], 'usageRightsConfirmed'), false)
 })
 
 test('accepts provided passage text only with rights and preserves memorization eligibility', () => {
@@ -209,41 +208,27 @@ test('rejects provided Scripture with missing passage text', () => {
   if (!result.ok) assert.ok(result.failure.issues.some(issue => issue.path.includes('passage')))
 })
 
-test('rejects passage text without confirmed usage rights', () => {
-  const document = fixture()
-  document.primaryScripture.textStatus = 'provided'
-  document.primaryScripture.passage = 'Development-only placeholder text; not Scripture.'
-  document.primaryScripture.usageRightsConfirmed = false
-  const result = mapPublishedChallenge(document)
-  assert.equal(result.ok, false)
-  if (!result.ok) assert.ok(result.failure.issues.some(issue => issue.path.includes('usageRightsConfirmed')))
+test('accepts publisher-supplied passage text regardless of a legacy rights flag', () => {
+  for (const legacyFlag of [false, undefined]) {
+    const document = fixture()
+    document.primaryScripture.textStatus = 'provided'
+    document.primaryScripture.passage = 'Development-only placeholder text; not Scripture.'
+    if (legacyFlag === undefined) Reflect.deleteProperty(document.primaryScripture, 'usageRightsConfirmed')
+    else document.primaryScripture.usageRightsConfirmed = legacyFlag
+    const result = mapPublishedChallenge(document)
+    if (!result.ok) assert.fail('Expected supplied passage text to map.')
+    assert.equal(result.challenge.primaryScripture.passage, 'Development-only placeholder text; not Scripture.')
+  }
 })
 
-test('rejects provided passage text with omitted rights in primary and nested Scripture', () => {
-  const primary = fixture()
-  primary.primaryScripture.textStatus = 'provided'
-  primary.primaryScripture.passage = 'Development-only placeholder text; not Scripture.'
-  Reflect.deleteProperty(primary.primaryScripture, 'usageRightsConfirmed')
-  const primaryResult = mapPublishedChallenge(primary)
-  assert.equal(primaryResult.ok, false)
-  if (!primaryResult.ok) {
-    assert.ok(primaryResult.failure.issues.some(issue =>
-      issue.path === 'primaryScripture.usageRightsConfirmed',
-    ))
-  }
-
+test('accepts provided passage text in nested optional-study Scripture', () => {
   const nested = fixture()
   const nestedScripture = nested.screens[1].blocks[2].scriptures[0]
   nestedScripture.textStatus = 'provided'
   nestedScripture.passage = 'Development-only placeholder text; not Scripture.'
   Reflect.deleteProperty(nestedScripture, 'usageRightsConfirmed')
   const nestedResult = mapPublishedChallenge(nested)
-  assert.equal(nestedResult.ok, false)
-  if (!nestedResult.ok) {
-    assert.ok(nestedResult.failure.issues.some(issue =>
-      issue.path === 'screens.1.blocks.2.scriptures.0.usageRightsConfirmed',
-    ))
-  }
+  assert.equal(nestedResult.ok, true)
 })
 
 test('rejects memorization marked configured without eligible passage text', () => {

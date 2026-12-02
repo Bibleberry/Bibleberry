@@ -168,7 +168,7 @@ const VARIANTS: Record<string, (docs: Docs) => void> = {
   'no welcome screen': docs => {
     delete aprilMonth(docs).introduction.welcomeScreen
   },
-  'preview introduction screen has unlicensed scriptureBlock': docs => {
+  'preview introduction screen has malformed scriptureBlock': docs => {
     aprilMonth(docs).introduction.previewScreens[0].blocks[1] = {
       _key: 'intro-unlicensed-scripture',
       _type: 'scriptureBlock',
@@ -176,9 +176,8 @@ const VARIANTS: Record<string, (docs: Docs) => void> = {
         _type: 'scriptureReference',
         reference: 'Psalm 19:7-11',
         translation: 'ESV',
-        textStatus: 'provided',
+        textStatus: 'referenceOnly',
         passage: 'Synthetic unlicensed intro passage.',
-        usageRightsConfirmed: false,
         practiceStatus: 'notConfigured',
       },
     }
@@ -229,14 +228,23 @@ const VARIANTS: Record<string, (docs: Docs) => void> = {
     const ch = aprilChallenge(docs, 6)
     ch.screens[0].blocks.push({_type: 'comparisonBlock'})
   },
-  'Challenge quotes Scripture without confirmed rights': docs => {
+  'Challenge marks Scripture reference-only but supplies text': docs => {
     aprilChallenge(docs, 7).primaryScripture = {
       _type: 'scriptureReference',
       reference: 'Psalm 23:1-6',
       translation: 'ESV',
-      textStatus: 'provided',
+      textStatus: 'referenceOnly',
       passage: 'Synthetic unlicensed passage text.',
-      usageRightsConfirmed: false,
+      practiceStatus: 'notConfigured',
+    }
+  },
+  'Challenge supplies WEBP passage text without a rights flag': docs => {
+    aprilChallenge(docs, 7).primaryScripture = {
+      _type: 'scriptureReference',
+      reference: 'Psalm 23:1',
+      translation: 'WEBP',
+      textStatus: 'provided',
+      passage: 'Yahweh is my shepherd: I shall lack nothing.',
       practiceStatus: 'notConfigured',
     }
   },
@@ -310,7 +318,7 @@ const EXPECTED: Record<string, {readiness: string; preview: string; detail: stri
 
   'no advance preview screens': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
   'no welcome screen': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
-  'preview introduction screen has unlicensed scriptureBlock': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
+  'preview introduction screen has malformed scriptureBlock': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
   'welcome screen has unsupported block type': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
 
   'slot date misaligned with its day': {readiness: 'blocked', preview: 'invalidCalendarAssignment', detail: 'invalidCalendarAssignment'},
@@ -324,7 +332,8 @@ const EXPECTED: Record<string, {readiness: string; preview: string; detail: stri
 
   'Challenge has no screens': {readiness: 'blocked', preview: 'invalidScreens', detail: 'invalidScreens'},
   'Challenge has an invalid structured block': {readiness: 'blocked', preview: 'invalidScreens', detail: 'invalidScreens'},
-  'Challenge quotes Scripture without confirmed rights': {readiness: 'blocked', preview: 'unlicensedScripture', detail: 'unlicensedScripture'},
+  'Challenge marks Scripture reference-only but supplies text': {readiness: 'blocked', preview: 'invalidScripture', detail: 'invalidScripture'},
+  'Challenge supplies WEBP passage text without a rights flag': {readiness: 'checksPass', preview: 'ok', detail: 'ok'},
   'Challenge only exists as a draft': {readiness: 'blocked', preview: 'invalidCalendarAssignment', detail: 'invalidCalendarAssignment'},
   'Challenge emergency-withdrawn (immediate, roster unchanged)': {readiness: 'blocked', preview: 'ok', detail: 'ok'},
   'Challenge missing title': {readiness: 'blocked', preview: 'malformedDocument', detail: 'malformedDocument'},
@@ -695,7 +704,6 @@ test('D-1: readiness blocks every linked Card metadata/asset defect that causes 
     {label: 'thematic Card missing scriptureCitation.book', targetIndex: 0, mutate: c => { c.scriptureCitation.book = '' }},
     {label: 'full-month Card missing scriptureCitation.reference', targetIndex: 2, mutate: c => { c.scriptureCitation.reference = '' }},
     {label: 'thematic Card missing scriptureCitation.translation', targetIndex: 0, mutate: c => { c.scriptureCitation.translation = '' }},
-    {label: 'full-month Card unconfirmed Scripture translation rights', targetIndex: 2, mutate: c => { c.scriptureCitation.usageRightsConfirmed = false }},
     {
       label: 'thematic Card dangling artwork asset reference',
       targetIndex: 0,
@@ -1080,7 +1088,7 @@ test('D-4: metadata-only Challenge block checks match /api/challenges/:slug and 
       },
     },
     {
-      label: 'Challenge screen with unlicensed scriptureBlock',
+      label: 'Challenge screen with malformed scriptureBlock',
       mutate: ch => {
         ch.screens[0].blocks.push({
           _key: 'b-unlicensed-scripture',
@@ -1088,16 +1096,15 @@ test('D-4: metadata-only Challenge block checks match /api/challenges/:slug and 
           scripture: {
             reference: 'Psalm 23:1',
             translation: 'ESV',
-            textStatus: 'provided',
+            textStatus: 'referenceOnly',
             passage: 'Synthetic unlicensed passage text.',
-            usageRightsConfirmed: false,
             practiceStatus: 'notConfigured',
           },
         })
       },
     },
     {
-      label: 'Challenge optionalStudyBlock with unlicensed nested Scripture',
+      label: 'Challenge optionalStudyBlock with malformed nested Scripture',
       mutate: ch => {
         ch.screens[0].blocks.push({
           _key: 'b-opt-study',
@@ -1110,9 +1117,8 @@ test('D-4: metadata-only Challenge block checks match /api/challenges/:slug and 
               _key: 'sc-1',
               reference: 'Romans 8:1',
               translation: 'ESV',
-              textStatus: 'provided',
+              textStatus: 'referenceOnly',
               passage: 'Synthetic unlicensed nested passage.',
-              usageRightsConfirmed: false,
               practiceStatus: 'notConfigured',
             },
           ],

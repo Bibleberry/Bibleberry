@@ -128,7 +128,6 @@ export interface ChallengeMetadata {
   scriptureTranslation?: string
   scriptureTextStatus?: string
   hasScripturePassage?: boolean
-  scriptureRightsConfirmed?: boolean
   practiceStatus?: string
   screenCount?: number
   screensMissingKeyCount?: number
@@ -159,7 +158,6 @@ export interface ScriptureCardMetadata {
   book?: string
   scriptureReference?: string
   translation?: string
-  scriptureRightsConfirmed?: boolean
 }
 
 export interface PreviewNewsMetadata {
