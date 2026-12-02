@@ -1,6 +1,6 @@
 import {
   hasChallengeReleasePolicy,
-  isMonthlyManagedChallenge,
+  isValidMonthlyManagedChallengeMarkers,
   monthlyReleaseContract,
   validateMonthlySchedule,
 } from './monthlyRelease.ts'
@@ -193,6 +193,17 @@ function validateV2MonthPreview(
   if (!parsedYM || !isValidCivilDate(serverContext.authorizedLocalDate)) {
     return { ok: false, reason: 'invalidCalendarAssignment' }
   }
+  const expectedDocId = `month-${requestedYearMonth}`
+  if (
+    typeof doc._id !== 'string'
+    || hasNamespaceDelimiter(doc._id)
+    || doc._id !== expectedDocId
+    || doc.yearMonth !== requestedYearMonth
+    || doc.year !== parsedYM.year
+    || doc.month !== parsedYM.month
+  ) {
+    return { ok: false, reason: 'invalidCalendarAssignment' }
+  }
   const schedule = validateMonthlySchedule(doc)
   if (!schedule.ok) {
     return {
@@ -273,15 +284,13 @@ function isV2ChallengeTechnicallyEligible(
     return { ok: false, cause: 'invalidChallengeId' }
   }
   if (ch._type !== 'challenge') return { ok: false, cause: 'invalidChallengeType' }
-  if (!isMonthlyManagedChallenge(ch)) return { ok: false, cause: 'invalidReleasePolicy' }
-  if (ch.assignedMonthIds !== undefined) {
-    if (
-      !Array.isArray(ch.assignedMonthIds)
-      || ch.assignedMonthIds.length !== 1
-      || ch.assignedMonthIds[0] !== expectedMonthDocId
-    ) {
-      return { ok: false, cause: 'crossMonthDuplicate' }
-    }
+  if (!isValidMonthlyManagedChallengeMarkers(ch)) return { ok: false, cause: 'invalidReleasePolicyOrStandaloneReleaseAt' }
+  if (
+    !Array.isArray(ch.assignedMonthIds)
+    || ch.assignedMonthIds.length !== 1
+    || ch.assignedMonthIds[0] !== expectedMonthDocId
+  ) {
+    return { ok: false, cause: 'missingOrDuplicateAssignedMonthIds' }
   }
   if (ch.withdrawn === true) return { ok: false, cause: 'withdrawnChallenge' }
   if (!isNotWithdrawnFlag(ch.withdrawn)) return { ok: false, cause: 'malformedWithdrawnFlag' }
@@ -305,6 +314,17 @@ function validateV2MonthDetailInternal(
 ): ProjectionValidationResult<ValidatedV2MonthDetail> {
   const parsedYM = parseYearMonth(requestedYearMonth)
   if (!parsedYM || !isValidCivilDate(serverContext.authorizedLocalDate)) {
+    return { ok: false, reason: 'invalidCalendarAssignment' }
+  }
+  const expectedDocId = `month-${requestedYearMonth}`
+  if (
+    typeof doc._id !== 'string'
+    || hasNamespaceDelimiter(doc._id)
+    || doc._id !== expectedDocId
+    || doc.yearMonth !== requestedYearMonth
+    || doc.year !== parsedYM.year
+    || doc.month !== parsedYM.month
+  ) {
     return { ok: false, reason: 'invalidCalendarAssignment' }
   }
   const schedule = validateMonthlySchedule(doc)
@@ -346,7 +366,6 @@ function validateV2MonthDetailInternal(
     return { ok: false, reason: 'embargoed' }
   }
 
-  const expectedDocId = `month-${requestedYearMonth}`
   const rawSlotsByDate = new Map<string, Record<string, unknown>>()
   if (Array.isArray(doc.slots)) {
     for (const rawSlot of doc.slots) {

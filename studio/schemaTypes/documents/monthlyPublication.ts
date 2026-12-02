@@ -1,6 +1,6 @@
 import {
   hasChallengeReleasePolicy,
-  isMonthlyManagedChallenge,
+  isValidMonthlyManagedChallengeMarkers,
   monthlyReleaseContract,
   validateMonthlySchedule,
 } from '../../../src/gateway/monthlyRelease'
@@ -556,9 +556,9 @@ export const monthlyPublication = defineType({
                   })
                   continue
                 }
-                if (!isMonthlyManagedChallenge(remote)) {
+                if (!isValidMonthlyManagedChallengeMarkers(remote)) {
                   v2Issues.push({
-                    message: `Scheduled Challenge "${slot.challengeId}" must declare releasePolicy: "monthly" for version 2 delivery.`,
+                    message: `Scheduled Challenge "${slot.challengeId}" must declare releasePolicy: "monthly" without a standalone releaseAt field for version 2 delivery.`,
                     path: ['slots'],
                   })
                 }

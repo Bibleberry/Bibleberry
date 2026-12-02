@@ -1144,7 +1144,7 @@ test('Studio validates positive sparse v2 monthly authoring and rejects null/mix
         releasePolicy: 'monthly',
         releaseAt: '2098-04-01T00:00:00Z',
       },
-      /cannot set a standalone releaseAt/,
+      /cannot store a standalone releaseAt/,
     ],
   ]
   for (const [document, expected] of invalidCases) {

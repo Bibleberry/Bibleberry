@@ -1,6 +1,7 @@
 import { YEAR_MONTH_PATTERN, isValidCivilDate } from './localRelease.ts'
 import {
   hasChallengeReleasePolicy,
+  isValidMonthlyManagedChallengeMarkers,
   monthlyReleaseContract,
   readChallengeReleasePolicy,
   validateMonthlySchedule,
@@ -130,7 +131,7 @@ function evaluateChallengeRelease(
     }
 
     if (contract === 'v2') {
-      if (policy !== 'monthly') {
+      if (!isValidMonthlyManagedChallengeMarkers(doc)) {
         return { ok: false, reason: 'invalidCalendarAssignment' }
       }
       const schedule = validateMonthlySchedule(assignment)

@@ -1,4 +1,8 @@
-import {hasChallengeReleasePolicy, readChallengeReleasePolicy} from '../../../src/gateway/monthlyRelease'
+import {
+  hasChallengeReleasePolicy,
+  hasChallengeStandaloneReleaseAt,
+  readChallengeReleasePolicy,
+} from '../../../src/gateway/monthlyRelease'
 import {defineArrayMember, defineField, defineType} from 'sanity'
 
 type ChallengeValue = {
@@ -173,9 +177,9 @@ export const challenge = defineType({
           message: 'Challenge releasePolicy must be "monthly" when present (explicit null or unknown values are rejected).',
           path: ['releasePolicy'],
         })
-      } else if (Object.hasOwn(document, 'releaseAt') && document.releaseAt !== undefined && document.releaseAt !== '') {
+      } else if (hasChallengeStandaloneReleaseAt(document)) {
         issues.push({
-          message: 'Monthly-managed Challenges (releasePolicy: "monthly") cannot set a standalone releaseAt timestamp.',
+          message: 'Monthly-managed Challenges (releasePolicy: "monthly") cannot store a standalone releaseAt field.',
           path: ['releaseAt'],
         })
       }

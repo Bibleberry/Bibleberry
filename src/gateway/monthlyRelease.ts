@@ -62,6 +62,28 @@ export function isMonthlyManagedChallenge(challenge: object): boolean {
   return readChallengeReleasePolicy(challenge) === 'monthly'
 }
 
+/**
+ * Detects whether a Challenge stores a standalone `releaseAt` field (including explicit `null`).
+ * When a field-presence-preserving `challengeReleaseEvidence` object is present, inspect it
+ * exclusively so top-level GROQ `releaseAt` null synthesis on absent fields does not false-positive.
+ */
+export function hasChallengeStandaloneReleaseAt(challenge: object): boolean {
+  const record = challenge as Publication
+  const evidence = record.challengeReleaseEvidence
+  if (isRecord(evidence)) {
+    return Object.hasOwn(evidence, 'releaseAt')
+  }
+  return Object.hasOwn(record, 'releaseAt')
+}
+
+/**
+ * Shared managed-Challenge marker check for v2 monthly delivery:
+ * requires `releasePolicy === 'monthly'` and forbids any stored standalone `releaseAt`.
+ */
+export function isValidMonthlyManagedChallengeMarkers(challenge: object): boolean {
+  return isMonthlyManagedChallenge(challenge) && !hasChallengeStandaloneReleaseAt(challenge)
+}
+
 /** An exact UTC instant with millisecond precision at most. Reject calendar normalization. */
 export function parseMonthlyReleaseInstant(value: unknown): number | undefined {
   if (typeof value !== 'string') return undefined

@@ -81,6 +81,7 @@ const DUAL_PATH_RELEASE_FILTER_GROQ = `
       )
       || (
         releasePolicy == "monthly"
+        && !defined(releaseAt)
         && count(*[_type == "monthlyPublication" && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && ^._id in slots[].challenge._ref]) == 1
         && count(*[
           _type == "monthlyPublication"

@@ -48,6 +48,7 @@ import {
 } from '../../src/gateway/monthlyProjection.ts'
 import {validateAndProjectChallenge} from '../../src/gateway/projection.ts'
 import * as queries from '../../src/gateway/query.ts'
+import {PUBLISHED_CHALLENGE_QUERY} from '../../src/cms/sanity/readPublishedChallenges.ts'
 import {
   CARDS_METADATA_QUERY,
   CHALLENGES_METADATA_QUERY,
@@ -1537,7 +1538,9 @@ test('field-presence-preserving GROQ queries reject null-only, mixed, and unknow
     ['month previewAvailableAt: null', docs => { aprilMonth(docs).previewAvailableAt = null }],
     ['month unknown releaseContractVersion: 3', docs => { aprilMonth(docs).releaseContractVersion = 3 }],
     ['slot availableAt: null', docs => { aprilMonth(docs).slots[0].availableAt = null }],
+    ['sibling slot[1] availableAt: null denies day 1 across routes', docs => { aprilMonth(docs).slots[1].availableAt = null }],
     ['challenge releasePolicy: null', docs => { aprilChallenge(docs, 1).releasePolicy = null }],
+    ['sibling challenge day 2 releasePolicy: null denies day 1 across routes', docs => { aprilChallenge(docs, 2).releasePolicy = null }],
     ['challenge unknown releasePolicy: "other"', docs => { aprilChallenge(docs, 1).releasePolicy = 'other' }],
   ]
   for (const [label, mutate] of nullAndUnknownMutations) {
@@ -1711,5 +1714,63 @@ test('field-presence-preserving GROQ queries reject null-only, mixed, and unknow
       }),
       null,
     )
+
+    // Mixed assigned v2 Challenge with forbidden standalone releaseAt (null, elapsed, future) fails closed in real groq-js & Studio readiness
+    for (const forbiddenReleaseAt of [null, '2098-04-01T00:00:00Z', '2098-05-01T00:00:00Z']) {
+      const mixedDocs = structuredClone(docs)
+      const day1 = aprilChallenge(mixedDocs, 1)
+      day1.releaseAt = forbiddenReleaseAt
+      const directRaw = await runGroq(mixedDocs, queries.CHALLENGE_BY_SLUG_GROQ_QUERY, {
+        slug: day1.slug.current, authorizedLocalDate: '2098-04-15', nowUtc: '2098-04-15T14:00:00Z',
+      })
+      if (directRaw !== null) {
+        assert.equal(validateAndProjectChallenge(directRaw, batch2Time, '2098-04-15').ok, false)
+      }
+      const catRaw = await runGroq(mixedDocs, queries.CATALOG_GROQ_QUERY, {
+        authorizedLocalDate: '2098-04-15', nowUtc: '2098-04-15T14:00:00Z',
+      })
+      assert.equal(
+        catRaw.some(row => row._id === day1._id && validateAndProjectChallenge(row, batch2Time, '2098-04-15').ok),
+        false,
+      )
+      const detailMixed = await runGroq(mixedDocs, queries.MONTHLY_DETAIL_BY_ID_GROQ_QUERY, {
+        monthDocId: MONTH_ID, yearMonth: YEAR_MONTH,
+      })
+      const projMixed = validateAndProjectMonthDetail(
+        detailMixed, YEAR_MONTH, {authorizedLocalDate: '2098-04-15', effectiveTimeZone: 'UTC'}, PROJECTION_OPTIONS, batch2Time,
+      )
+      assert.equal(projMixed.ok, true)
+      if (projMixed.ok) {
+        assert.equal(projMixed.document.month.slots.find(s => s.dayOfMonth === 1)?.availability, 'unavailable')
+      }
+      const mixedReport = await inspectMonthlyReadiness({
+        client: createGroqReadOnlyTestClient(mixedDocs).client,
+        dataset: 'staging',
+        projectId: PROJECTION_OPTIONS.sanityProjectId,
+        yearMonth: YEAR_MONTH,
+        evaluatedAtIso: '2098-04-15T14:00:00Z',
+      })
+      assert.equal(mixedReport.overallStatus, 'blocked')
+    }
+  }
+
+  // 4. Public direct-Sanity diagnostic query is withheld in real groq-js (no null-policy bypass or private egress)
+  {
+    const standaloneDocs = [
+      {
+        ...aprilChallenge(baseDocs(), 1),
+        _id: 'diag-null-policy',
+        releasePolicy: null,
+        releaseAt: '2026-01-01T00:00:00Z',
+        importProvenance: {sourceFilename: 'secret-provenance.md'},
+      },
+      {
+        ...aprilChallenge(baseDocs(), 2),
+        _id: 'diag-legacy-standalone',
+        releaseAt: '2026-01-01T00:00:00Z',
+      },
+    ]
+    const diagRes = await runGroq(standaloneDocs, PUBLISHED_CHALLENGE_QUERY, {})
+    assert.deepEqual(diagRes, [])
   }
 })

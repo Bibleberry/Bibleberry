@@ -212,6 +212,7 @@ export function projectChallengeToMetadata(doc: Record<string, unknown>) {
       : {}),
     challengeReleaseEvidence: {
       ...(Object.hasOwn(doc, 'releasePolicy') ? {releasePolicy: doc.releasePolicy} : {}),
+      ...(Object.hasOwn(doc, 'releaseAt') ? {releaseAt: doc.releaseAt} : {}),
     },
     hasPrimaryScripture: Boolean(doc.primaryScripture),
     scriptureReference: ps.reference as string | undefined,

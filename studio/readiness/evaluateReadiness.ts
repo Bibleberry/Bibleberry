@@ -1,6 +1,6 @@
 import {
   hasChallengeReleasePolicy,
-  isMonthlyManagedChallenge,
+  isValidMonthlyManagedChallengeMarkers,
   monthlyReleaseContract,
   validateMonthlySchedule,
 } from '../../src/gateway/monthlyRelease'
@@ -164,8 +164,8 @@ function evaluateChallengeMetadata(
   if (expectedContract === 'legacy' && hasChallengeReleasePolicy(target)) {
     blockingIssues.push(`Challenge "${baseId}" declares a releasePolicy marker that is incompatible with legacy monthly delivery.`)
   }
-  if (expectedContract === 'v2' && !isMonthlyManagedChallenge(target)) {
-    blockingIssues.push(`Challenge "${baseId}" must declare releasePolicy: "monthly" for version 2 monthly delivery.`)
+  if (expectedContract === 'v2' && !isValidMonthlyManagedChallengeMarkers(target)) {
+    blockingIssues.push(`Challenge "${baseId}" must declare releasePolicy: "monthly" without a standalone releaseAt field for version 2 monthly delivery.`)
   }
   let isWithdrawn = false
   let hasScriptureRightsIssue = false
