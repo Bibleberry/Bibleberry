@@ -311,6 +311,7 @@ export async function planImport(directory: string, env: {
           intendedMonth: entry.intendedMonth,
           slotDates: [...entry.slotDates].sort(),
           references: [...entry.references].sort(),
+          strongReferences: [...new Set(document.references.filter(ref => !ref.asset && !ref.weak).map(ref => ref.id))].sort(),
           assets: [...new Set(document.references.filter(ref => ref.asset).map(ref => ref.id))].sort(),
           documentSha256: canonicalDocumentSha256(document.raw),
         }

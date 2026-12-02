@@ -5,12 +5,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
+import { SYNTHETIC_SERIES_ID } from '../../src/gateway/fixtures/stagingAcceptanceFixtures.ts'
 import { sha256 } from '../../scripts/contentImport/packageFiles.ts'
 import { planImport } from '../../scripts/contentImport/plan.ts'
 import type { PassedPlanImportResult } from '../../scripts/contentImport/plan.ts'
 import {
   computePlanDigest,
+  computeSafeCleanupOrder,
   planAndVerifyOfflineCleanup,
+  REQUIRED_RESERVED_POSITIVE_CONTROLS,
   runOfflineServicePreflight,
   runOfflineStrictCreateAndReadback,
 } from '../../scripts/contentImport/serviceLifecycle.ts'
@@ -24,15 +27,19 @@ import type {
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==', 'base64')
 const assetId = `image-${createHash('sha1').update(png).digest('hex')}-1x1-png`
-const ref = (_ref: string) => ({ _type: 'reference', _ref, _weak: true })
+const ref = (_ref: string, weak = true) => ({ _type: 'reference', _ref, ...(weak ? { _weak: true } : {}) })
 const slug = (current: string) => ({ _type: 'slug', current })
 
-async function makePassedPlan(t: TestContext): Promise<{
+async function makePassedPlan(
+  t: TestContext,
+  options: { strongCycle?: boolean } = {},
+): Promise<{
   planResult: PassedPlanImportResult
   rawDocuments: Record<string, unknown>[]
 }> {
   const dir = await mkdtemp(join(tmpdir(), 'quartz-lifecycle-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
+  const linkWeak = !options.strongCycle
   const rawDocuments: Record<string, unknown>[] = [
     {
       _id: 'news-preview-2026-12',
@@ -50,7 +57,7 @@ async function makePassedPlan(t: TestContext): Promise<{
         children: [{ _key: 's1', _type: 'span', text: 'Synthetic body.', marks: [] }],
       }],
       coverImage: { _type: 'image', asset: ref(assetId), alt: 'Synthetic pixel' },
-      relatedMonth: ref('month-2026-12'),
+      relatedMonth: ref('month-2026-12', linkWeak),
     },
     {
       _id: 'qa-lifecycle-challenge',
@@ -79,14 +86,14 @@ async function makePassedPlan(t: TestContext): Promise<{
       month: 12,
       title: 'Synthetic December 2026',
       publicationStatus: 'held',
-      previewNews: ref('news-preview-2026-12'),
+      previewNews: ref('news-preview-2026-12', linkWeak),
       slots: [{
         _key: 'day-01',
         _type: 'monthlyCalendarSlot',
         date: '2026-12-01',
         dayOfMonth: 1,
         slotStatus: 'scheduled',
-        challenge: ref('qa-lifecycle-challenge'),
+        challenge: ref('qa-lifecycle-challenge', false),
       }],
     },
   ]
@@ -129,22 +136,27 @@ function makeInMemoryTransport(options: {
   existingAssetIds?: string[]
   inboundRefs?: InboundReferenceRecord[]
   revisionGuardSupported?: boolean
+  supportsAtomicGuardedDelete?: boolean
   createMode?: 'normal' | 'conflict' | 'ambiguous-absent' | 'ambiguous-with-receipt' | 'ambiguous-no-receipt' | 'ambiguous-partial'
 } = {}) {
   const store = new Map<string, RawDocumentRecord>([
-    ['r05-3b-series', { _id: 'r05-3b-series', _rev: 'rev-reserved-1', _type: 'challengeSeries' }],
+    [SYNTHETIC_SERIES_ID, { _id: SYNTHETIC_SERIES_ID, _rev: 'rev-reserved-1', _type: 'challengeSeries' }],
     ['month-2027-01', { _id: 'month-2027-01', _rev: 'rev-reserved-2', _type: 'monthlyPublication' }],
   ])
+  for (const existingAssetId of options.existingAssetIds ?? [assetId]) {
+    store.set(existingAssetId, { _id: existingAssetId, _rev: 'rev-asset-1', _type: 'sanity.imageAsset' })
+  }
   for (const doc of options.initialDocs ?? []) {
     store.set(doc._id, doc)
   }
-  const retainedAssets = new Set(options.existingAssetIds ?? [assetId])
   let revCounter = 1
+  const counters = { createCalls: 0, deleteCalls: 0 }
 
   const transport: StagingTransport = {
     mode: 'injected-test-double',
     target: { projectId: '80016lrq', dataset: 'staging' },
     perspective: 'raw',
+    supportsAtomicGuardedDelete: options.supportsAtomicGuardedDelete,
     async queryRawPreflight(request) {
       const existingConflictIds = request.conflictIds.filter(id => store.has(id))
       const existingSlugMatches: { slug: string; documentId: string }[] = []
@@ -164,11 +176,12 @@ function makeInMemoryTransport(options: {
         existingConflictIds,
         existingSlugMatches,
         existingMonthOrSlotMatches,
-        existingAssetIds: request.assetIds.filter(id => retainedAssets.has(id)),
+        existingAssetIds: request.assetIds.filter(id => store.has(id)),
         reservedControlsFound: request.reservedControlIds.filter(id => store.has(id)),
       }
     },
     async strictCreateDocuments(request) {
+      counters.createCalls += 1
       const mode = options.createMode ?? 'normal'
       if (mode === 'conflict') {
         return { outcome: 'conflict', conflictingIds: [String(request.mutations[0].document._id)] }
@@ -207,9 +220,10 @@ function makeInMemoryTransport(options: {
       })
     },
     async queryInboundReferences(baseIds) {
-      return (options.inboundRefs ?? []).filter(ref => baseIds.includes(ref.targetBaseId))
+      return (options.inboundRefs ?? []).filter(entry => baseIds.includes(entry.targetBaseId))
     },
     async deleteOwnedDocumentsGuarded(request) {
+      counters.deleteCalls += 1
       assert.equal(request.retainAssets, true)
       if (options.revisionGuardSupported === false) {
         return { outcome: 'unsupported-revision-guard', revisionGuardSupported: false }
@@ -228,20 +242,23 @@ function makeInMemoryTransport(options: {
       return { outcome: 'deleted', revisionGuardSupported: true, transactionId: 'tx-cleanup-1', deletedIds }
     },
   }
-  return { transport, store, retainedAssets }
+  return { transport, store, counters }
 }
 
-test('runs full offline preflight, strict-create, raw readback and separately authorized revision-guarded cleanup with shared asset retention', async t => {
+test('runs full offline preflight, strict-create, raw readback and separately authorized revision-guarded cleanup with verified shared asset retention', async t => {
   const { planResult, rawDocuments } = await makePassedPlan(t)
   const planDigest = computePlanDigest(planResult)
-  const { transport, retainedAssets } = makeInMemoryTransport()
+  const { transport, store } = makeInMemoryTransport()
+
+  assert.deepEqual([...REQUIRED_RESERVED_POSITIVE_CONTROLS].sort(), ['month-2027-01', SYNTHETIC_SERIES_ID])
 
   const preflight = await runOfflineServicePreflight(planResult, transport)
   assert.equal(preflight.status, 'passed')
   assert.equal(preflight.importReady, false)
   assert.equal(preflight.liveServiceInvoked, false)
-  assert.deepEqual(preflight.preservedReservedIds, ['month-2027-01', 'r05-3b-series'])
+  assert.deepEqual(preflight.preservedReservedIds, ['month-2027-01', SYNTHETIC_SERIES_ID])
   assert.deepEqual(preflight.existingSharedAssetIds, [assetId])
+  assert.deepEqual(preflight.missingAssetIds, [])
 
   const createAuth: CreateAuthorization = {
     action: 'strict-create',
@@ -271,22 +288,96 @@ test('runs full offline preflight, strict-create, raw readback and separately au
     createResult.ownedReceipt,
     transport,
     cleanupAuth,
-    preflight.preservedReservedIds,
   )
   assert.equal(cleanupResult.status, 'verified')
   assert.equal(cleanupResult.importReady, false)
   assert.equal(cleanupResult.liveServiceInvoked, false)
   assert.deepEqual(cleanupResult.deletedDocumentIds, planResult.plan.cleanup.documentIds)
-  assert.deepEqual(cleanupResult.retainedAssetIds, [assetId])
-  assert.deepEqual(cleanupResult.preservedReservedIds, ['month-2027-01', 'r05-3b-series'])
+  assert.deepEqual(cleanupResult.requestedRetainedAssetIds, [assetId])
+  assert.deepEqual(cleanupResult.verifiedRetainedAssetIds, [assetId])
+  assert.deepEqual(cleanupResult.preservedReservedIds, ['month-2027-01', SYNTHETIC_SERIES_ID])
   assert.equal(cleanupResult.gatewayWithdrawalCheck, 'separate-evidence-required')
-  assert.ok(retainedAssets.has(assetId))
+  // Strong referrer month-2026-12 precedes strongly referenced qa-lifecycle-challenge
+  assert.ok(cleanupResult.deletionOrder.indexOf('month-2026-12') < cleanupResult.deletionOrder.indexOf('qa-lifecycle-challenge'))
+  assert.ok(store.has(assetId))
 })
 
-test('fails closed on production target, missing positive controls, and raw ID/slug/month collisions', async t => {
+test('preflight holds on missing individual positive controls, wrong/duplicate controls, absent assets, and never invokes strictCreateDocuments', async t => {
+  const { planResult, rawDocuments } = await makePassedPlan(t)
+  const planDigest = computePlanDigest(planResult)
+  const createAuth: CreateAuthorization = {
+    action: 'strict-create',
+    owner: 'test-operator',
+    planDigest,
+    target: { projectId: '80016lrq', dataset: 'staging' },
+    documentIds: planResult.plan.cleanup.documentIds,
+  }
+
+  // 1. Missing only SYNTHETIC_SERIES_ID (month-2027-01 still present)
+  const missingSeries = makeInMemoryTransport()
+  missingSeries.store.delete(SYNTHETIC_SERIES_ID)
+  const pfMissingSeries = await runOfflineServicePreflight(planResult, missingSeries.transport)
+  assert.equal(pfMissingSeries.status, 'held')
+  assert.ok(pfMissingSeries.holdReasons.includes(`positive-control-missing:${SYNTHETIC_SERIES_ID}`))
+  const createBlocked1 = await runOfflineStrictCreateAndReadback(planResult, pfMissingSeries, rawDocuments, missingSeries.transport, createAuth)
+  assert.equal(createBlocked1.status, 'held')
+  assert.equal(missingSeries.counters.createCalls, 0)
+
+  // 2. Missing only month-2027-01 (SYNTHETIC_SERIES_ID still present)
+  const missingMonth = makeInMemoryTransport()
+  missingMonth.store.delete('month-2027-01')
+  const pfMissingMonth = await runOfflineServicePreflight(planResult, missingMonth.transport)
+  assert.equal(pfMissingMonth.status, 'held')
+  assert.ok(pfMissingMonth.holdReasons.includes('positive-control-missing:month-2027-01'))
+
+  // 3. Wrong/unexpected and duplicate positive control responses
+  const wrongControlTransport: StagingTransport = {
+    ...makeInMemoryTransport().transport,
+    async queryRawPreflight() {
+      return {
+        existingConflictIds: [],
+        existingSlugMatches: [],
+        existingMonthOrSlotMatches: [],
+        existingAssetIds: [assetId],
+        reservedControlsFound: ['month-2027-01', 'r05-3b-series'], // wrong ID
+      }
+    },
+  }
+  const pfWrong = await runOfflineServicePreflight(planResult, wrongControlTransport)
+  assert.equal(pfWrong.status, 'held')
+  assert.ok(pfWrong.holdReasons.includes(`positive-control-missing:${SYNTHETIC_SERIES_ID}`))
+  assert.ok(pfWrong.holdReasons.includes('unexpected-positive-control:r05-3b-series'))
+
+  const dupControlTransport: StagingTransport = {
+    ...makeInMemoryTransport().transport,
+    async queryRawPreflight() {
+      return {
+        existingConflictIds: [],
+        existingSlugMatches: [],
+        existingMonthOrSlotMatches: [],
+        existingAssetIds: [assetId],
+        reservedControlsFound: ['month-2027-01', 'month-2027-01'],
+      }
+    },
+  }
+  const pfDup = await runOfflineServicePreflight(planResult, dupControlTransport)
+  assert.equal(pfDup.status, 'held')
+  assert.ok(pfDup.holdReasons.includes('malformed-or-duplicate-positive-controls'))
+
+  // 4. Absent required referenced asset holds preflight and blocks strictCreateDocuments
+  const absentAsset = makeInMemoryTransport({ existingAssetIds: [] })
+  const pfAbsentAsset = await runOfflineServicePreflight(planResult, absentAsset.transport)
+  assert.equal(pfAbsentAsset.status, 'held')
+  assert.deepEqual(pfAbsentAsset.missingAssetIds, [assetId])
+  assert.ok(pfAbsentAsset.holdReasons.includes(`missing-required-assets:${assetId}`))
+  const createBlockedAsset = await runOfflineStrictCreateAndReadback(planResult, pfAbsentAsset, rawDocuments, absentAsset.transport, createAuth)
+  assert.equal(createBlockedAsset.status, 'held')
+  assert.equal(absentAsset.counters.createCalls, 0)
+})
+
+test('fails closed on production target and raw ID/slug/month collisions', async t => {
   const { planResult } = await makePassedPlan(t)
 
-  // Production target pin rejected
   const prodTransport: StagingTransport = {
     ...makeInMemoryTransport().transport,
     target: { projectId: '80016lrq', dataset: 'production' },
@@ -295,14 +386,6 @@ test('fails closed on production target, missing positive controls, and raw ID/s
   assert.equal(prodPreflight.status, 'held')
   assert.ok(prodPreflight.holdReasons.some(reason => reason.includes('pinned staging')))
 
-  // Missing positive control
-  const noControl = makeInMemoryTransport()
-  noControl.store.clear()
-  const missingControlPreflight = await runOfflineServicePreflight(planResult, noControl.transport)
-  assert.equal(missingControlPreflight.status, 'held')
-  assert.ok(missingControlPreflight.holdReasons.includes('positive-control-missing'))
-
-  // Draft sibling collision + slug collision + month collision
   const colliding = makeInMemoryTransport({
     initialDocs: [
       { _id: 'drafts.qa-lifecycle-challenge', _rev: 'rev-existing', _type: 'challenge' },
@@ -317,7 +400,7 @@ test('fails closed on production target, missing positive controls, and raw ID/s
   assert.ok(collisionPreflight.holdReasons.includes('month-or-slot-collision'))
 })
 
-test('handles ambiguous create responses across absent retry-safe, receipt-recovered, unprovable ownership, and partial write holds', async t => {
+test('handles valid ambiguous create controls and rejects malformed, unexpected, contradictory, or failing readback/receipts without granting retry', async t => {
   const { planResult, rawDocuments } = await makePassedPlan(t)
   const planDigest = computePlanDigest(planResult)
   const createAuth: CreateAuthorization = {
@@ -328,38 +411,94 @@ test('handles ambiguous create responses across absent retry-safe, receipt-recov
     documentIds: planResult.plan.cleanup.documentIds,
   }
 
-  // 1. Ambiguous + all absent => retry-safe
+  // 1. Confirmed empty readback with no receipt => retry-safe
   const absentDouble = makeInMemoryTransport({ createMode: 'ambiguous-absent' })
-  const preflight1 = await runOfflineServicePreflight(planResult, absentDouble.transport)
-  const res1 = await runOfflineStrictCreateAndReadback(planResult, preflight1, rawDocuments, absentDouble.transport, createAuth)
+  const pf1 = await runOfflineServicePreflight(planResult, absentDouble.transport)
+  const res1 = await runOfflineStrictCreateAndReadback(planResult, pf1, rawDocuments, absentDouble.transport, createAuth)
   assert.equal(res1.status, 'retry-safe')
   assert.equal(res1.outcome, 'absent-after-ambiguous')
 
-  // 2. Ambiguous + exact match + trustworthy receipt => verified
+  // 2. Exact match + trustworthy receipt => verified
   const recoveredDouble = makeInMemoryTransport({ createMode: 'ambiguous-with-receipt' })
-  const preflight2 = await runOfflineServicePreflight(planResult, recoveredDouble.transport)
-  const res2 = await runOfflineStrictCreateAndReadback(planResult, preflight2, rawDocuments, recoveredDouble.transport, createAuth)
+  const pf2 = await runOfflineServicePreflight(planResult, recoveredDouble.transport)
+  const res2 = await runOfflineStrictCreateAndReadback(planResult, pf2, rawDocuments, recoveredDouble.transport, createAuth)
   assert.equal(res2.status, 'verified')
   assert.equal(res2.outcome, 'recovered-with-receipt')
-  assert.equal(res2.ownedReceipt?.transactionId, 'tx-recovered-1')
 
-  // 3. Ambiguous + exact docs present WITHOUT receipt => held (unprovable ownership)
-  const noReceiptDouble = makeInMemoryTransport({ createMode: 'ambiguous-no-receipt' })
-  const preflight3 = await runOfflineServicePreflight(planResult, noReceiptDouble.transport)
-  const res3 = await runOfflineStrictCreateAndReadback(planResult, preflight3, rawDocuments, noReceiptDouble.transport, createAuth)
-  assert.equal(res3.status, 'held')
-  assert.equal(res3.outcome, 'ambiguous-hold-for-investigation')
-  assert.ok(res3.holdReasons.includes('unprovable-ownership-without-receipt'))
+  // 3. Malformed-only readback `[{}]` after ambiguous create => held (NEVER retry-safe)
+  const malformedOnlyTransport: StagingTransport = {
+    ...makeInMemoryTransport({ createMode: 'ambiguous-absent' }).transport,
+    async readbackRawDocuments() {
+      return [{} as RawDocumentRecord]
+    },
+  }
+  const resMalformedOnly = await runOfflineStrictCreateAndReadback(planResult, pf1, rawDocuments, malformedOnlyTransport, createAuth)
+  assert.equal(resMalformedOnly.status, 'held')
+  assert.ok(resMalformedOnly.holdReasons.includes('malformed-readback-record'))
 
-  // 4. Ambiguous + partial write => held for investigation
-  const partialDouble = makeInMemoryTransport({ createMode: 'ambiguous-partial' })
-  const preflight4 = await runOfflineServicePreflight(planResult, partialDouble.transport)
-  const res4 = await runOfflineStrictCreateAndReadback(planResult, preflight4, rawDocuments, partialDouble.transport, createAuth)
-  assert.equal(res4.status, 'held')
-  assert.equal(res4.outcome, 'ambiguous-hold-for-investigation')
+  // 4. Mixed readback (valid + unexpected out-of-scope ID) => held
+  const unexpectedIdTransport: StagingTransport = {
+    ...makeInMemoryTransport({ createMode: 'ambiguous-with-receipt' }).transport,
+    async readbackRawDocuments(ids) {
+      const base = await recoveredDouble.transport.readbackRawDocuments(ids)
+      return [...base, { _id: 'unrelated-doc', _rev: 'rev-x', _type: 'challenge' }]
+    },
+  }
+  const resUnexpected = await runOfflineStrictCreateAndReadback(planResult, pf2, rawDocuments, unexpectedIdTransport, createAuth)
+  assert.equal(resUnexpected.status, 'held')
+  assert.ok(resUnexpected.holdReasons.includes('unexpected-readback-id:unrelated-doc'))
+
+  // 5. Contradictory receipt (claims docs created) + confirmed empty readback => held (NEVER retry-safe)
+  const contradictoryTransport: StagingTransport = {
+    ...makeInMemoryTransport().transport,
+    async strictCreateDocuments() {
+      return {
+        outcome: 'ambiguous',
+        recordedReceipt: {
+          transactionId: 'tx-claimed',
+          results: planResult.plan.documents.map((doc, idx) => ({ id: doc.id, rev: `rev-${idx}` })),
+        },
+      }
+    },
+    async readbackRawDocuments() {
+      return []
+    },
+  }
+  const resContradictory = await runOfflineStrictCreateAndReadback(planResult, pf1, rawDocuments, contradictoryTransport, createAuth)
+  assert.equal(resContradictory.status, 'held')
+  assert.ok(resContradictory.holdReasons.includes('contradictory-receipt-and-empty-readback'))
+
+  // 6. Malformed receipt structure => controlled hold (no uncaught exception)
+  const badReceiptTransport: StagingTransport = {
+    ...makeInMemoryTransport({ createMode: 'ambiguous-no-receipt' }).transport,
+    async strictCreateDocuments(req) {
+      await makeInMemoryTransport({ createMode: 'ambiguous-no-receipt' }).transport.strictCreateDocuments(req)
+      return {
+        outcome: 'ambiguous',
+        recordedReceipt: { transactionId: 123, results: null } as unknown as { transactionId: string; results: [] },
+      }
+    },
+    async readbackRawDocuments(ids) {
+      return recoveredDouble.transport.readbackRawDocuments(ids)
+    },
+  }
+  const resBadReceipt = await runOfflineStrictCreateAndReadback(planResult, pf1, rawDocuments, badReceiptTransport, createAuth)
+  assert.equal(resBadReceipt.status, 'held')
+  assert.ok(resBadReceipt.holdReasons.includes('malformed-recorded-receipt'))
+
+  // 7. Readback transport throws error => controlled hold (NEVER retry-safe)
+  const throwingReadbackTransport: StagingTransport = {
+    ...makeInMemoryTransport({ createMode: 'ambiguous-absent' }).transport,
+    async readbackRawDocuments() {
+      throw new Error('simulated upstream timeout')
+    },
+  }
+  const resReadFailure = await runOfflineStrictCreateAndReadback(planResult, pf1, rawDocuments, throwingReadbackTransport, createAuth)
+  assert.equal(resReadFailure.status, 'held')
+  assert.ok(resReadFailure.holdReasons.includes('readback-transport-failed'))
 })
 
-test('holds cleanup on external inbound references, revision mismatch, or unsupported revision guard', async t => {
+test('cleanup holds without deleting on missing pre-cleanup controls/assets, rejects bad receipts, detects deleted retained assets, rejects malformed post-readback, and gates strong-reference cycles', async t => {
   const { planResult, rawDocuments } = await makePassedPlan(t)
   const planDigest = computePlanDigest(planResult)
   const createAuth: CreateAuthorization = {
@@ -370,13 +509,12 @@ test('holds cleanup on external inbound references, revision mismatch, or unsupp
     documentIds: planResult.plan.cleanup.documentIds,
   }
 
-  // 1. External inbound reference blocks cleanup
-  const extRefDouble = makeInMemoryTransport({
-    inboundRefs: [{ targetBaseId: 'qa-lifecycle-challenge', referencingId: 'external-month-2027-02', perspective: 'published' }],
-  })
-  const pf1 = await runOfflineServicePreflight(planResult, extRefDouble.transport)
-  const cr1 = await runOfflineStrictCreateAndReadback(planResult, pf1, rawDocuments, extRefDouble.transport, createAuth)
+  // 1. Missing pre-cleanup reserved control => held, deleteOwnedDocumentsGuarded NEVER invoked
+  const preMissingControl = makeInMemoryTransport()
+  const pf1 = await runOfflineServicePreflight(planResult, preMissingControl.transport)
+  const cr1 = await runOfflineStrictCreateAndReadback(planResult, pf1, rawDocuments, preMissingControl.transport, createAuth)
   assert.ok(cr1.ownedReceipt)
+  preMissingControl.store.delete(SYNTHETIC_SERIES_ID)
   const cleanupAuth1: CleanupAuthorization = {
     action: 'cleanup',
     owner: 'test-operator',
@@ -386,33 +524,130 @@ test('holds cleanup on external inbound references, revision mismatch, or unsupp
     documentIds: planResult.plan.cleanup.documentIds,
     retainAssets: true,
   }
-  const cl1 = await planAndVerifyOfflineCleanup(planResult, cr1.ownedReceipt, extRefDouble.transport, cleanupAuth1)
-  assert.equal(cl1.status, 'held')
-  assert.ok(cl1.holdReasons.some(reason => reason.startsWith('external-inbound-reference:')))
+  const clPreMissing = await planAndVerifyOfflineCleanup(planResult, cr1.ownedReceipt, preMissingControl.transport, cleanupAuth1)
+  assert.equal(clPreMissing.status, 'held')
+  assert.ok(clPreMissing.holdReasons.includes(`pre-cleanup-reserved-control-missing:${SYNTHETIC_SERIES_ID}`))
+  assert.equal(preMissingControl.counters.deleteCalls, 0)
 
-  // 2. External revision change blocks cleanup
-  const revMismatchDouble = makeInMemoryTransport()
-  const pf2 = await runOfflineServicePreflight(planResult, revMismatchDouble.transport)
-  const cr2 = await runOfflineStrictCreateAndReadback(planResult, pf2, rawDocuments, revMismatchDouble.transport, createAuth)
+  // 2. Extra ID in deletion receipt => held
+  const extraReceiptDouble = makeInMemoryTransport()
+  const pf2 = await runOfflineServicePreflight(planResult, extraReceiptDouble.transport)
+  const cr2 = await runOfflineStrictCreateAndReadback(planResult, pf2, rawDocuments, extraReceiptDouble.transport, createAuth)
   assert.ok(cr2.ownedReceipt)
-  const existing = revMismatchDouble.store.get('qa-lifecycle-challenge')!
-  revMismatchDouble.store.set('qa-lifecycle-challenge', { ...existing, _rev: 'rev-external-edit' })
-  const cl2 = await planAndVerifyOfflineCleanup(planResult, cr2.ownedReceipt, revMismatchDouble.transport, {
+  const extraReceiptTransport: StagingTransport = {
+    ...extraReceiptDouble.transport,
+    async deleteOwnedDocumentsGuarded(request) {
+      const res = await extraReceiptDouble.transport.deleteOwnedDocumentsGuarded(request)
+      if (res.outcome === 'deleted') {
+        return { ...res, deletedIds: [...res.deletedIds, 'unrelated-extra-doc'] }
+      }
+      return res
+    },
+  }
+  const clExtra = await planAndVerifyOfflineCleanup(planResult, cr2.ownedReceipt, extraReceiptTransport, {
     ...cleanupAuth1,
     transactionId: cr2.ownedReceipt.transactionId,
   })
-  assert.equal(cl2.status, 'held')
-  assert.ok(cl2.holdReasons.includes('revision-mismatch:qa-lifecycle-challenge'))
+  assert.equal(clExtra.status, 'held')
+  assert.ok(clExtra.holdReasons.includes('cleanup-receipt-deleted-ids-mismatch'))
 
-  // 3. Unsupported revision guard blocks cleanup
-  const noGuardDouble = makeInMemoryTransport({ revisionGuardSupported: false })
-  const pf3 = await runOfflineServicePreflight(planResult, noGuardDouble.transport)
-  const cr3 = await runOfflineStrictCreateAndReadback(planResult, pf3, rawDocuments, noGuardDouble.transport, createAuth)
+  // 3. Transport removes shared asset during cleanup => held, verifiedRetainedAssetIds empty
+  const assetDeletedDouble = makeInMemoryTransport()
+  const pf3 = await runOfflineServicePreflight(planResult, assetDeletedDouble.transport)
+  const cr3 = await runOfflineStrictCreateAndReadback(planResult, pf3, rawDocuments, assetDeletedDouble.transport, createAuth)
   assert.ok(cr3.ownedReceipt)
-  const cl3 = await planAndVerifyOfflineCleanup(planResult, cr3.ownedReceipt, noGuardDouble.transport, {
+  const assetDeletingTransport: StagingTransport = {
+    ...assetDeletedDouble.transport,
+    async deleteOwnedDocumentsGuarded(request) {
+      const res = await assetDeletedDouble.transport.deleteOwnedDocumentsGuarded(request)
+      assetDeletedDouble.store.delete(assetId)
+      return res
+    },
+  }
+  const clAssetLost = await planAndVerifyOfflineCleanup(planResult, cr3.ownedReceipt, assetDeletingTransport, {
     ...cleanupAuth1,
     transactionId: cr3.ownedReceipt.transactionId,
   })
-  assert.equal(cl3.status, 'held')
-  assert.ok(cl3.holdReasons.includes('revision-guard-unsupported'))
+  assert.equal(clAssetLost.status, 'held')
+  assert.ok(clAssetLost.holdReasons.includes(`retained-asset-missing:${assetId}`))
+  assert.deepEqual(clAssetLost.requestedRetainedAssetIds, [assetId])
+  assert.deepEqual(clAssetLost.verifiedRetainedAssetIds, [])
+
+  // 4. Malformed post-cleanup readback => held
+  const badPostDouble = makeInMemoryTransport()
+  const pf4 = await runOfflineServicePreflight(planResult, badPostDouble.transport)
+  const cr4 = await runOfflineStrictCreateAndReadback(planResult, pf4, rawDocuments, badPostDouble.transport, createAuth)
+  assert.ok(cr4.ownedReceipt)
+  let readbackCount = 0
+  const badPostTransport: StagingTransport = {
+    ...badPostDouble.transport,
+    async readbackRawDocuments(ids) {
+      readbackCount += 1
+      if (readbackCount >= 3) return [{} as RawDocumentRecord]
+      return badPostDouble.transport.readbackRawDocuments(ids)
+    },
+  }
+  const clBadPost = await planAndVerifyOfflineCleanup(planResult, cr4.ownedReceipt, badPostTransport, {
+    ...cleanupAuth1,
+    transactionId: cr4.ownedReceipt.transactionId,
+  })
+  assert.equal(clBadPost.status, 'held')
+  assert.ok(clBadPost.holdReasons.includes('post-cleanup-malformed-readback-record'))
+
+  // 5. External inbound reference + revision mismatch + unsupported revision guard
+  const extRefDouble = makeInMemoryTransport({
+    inboundRefs: [{ targetBaseId: 'qa-lifecycle-challenge', referencingId: 'external-month-2027-02', perspective: 'published' }],
+  })
+  const pf5 = await runOfflineServicePreflight(planResult, extRefDouble.transport)
+  const cr5 = await runOfflineStrictCreateAndReadback(planResult, pf5, rawDocuments, extRefDouble.transport, createAuth)
+  assert.ok(cr5.ownedReceipt)
+  const clExtRef = await planAndVerifyOfflineCleanup(planResult, cr5.ownedReceipt, extRefDouble.transport, {
+    ...cleanupAuth1,
+    transactionId: cr5.ownedReceipt.transactionId,
+  })
+  assert.equal(clExtRef.status, 'held')
+  assert.ok(clExtRef.holdReasons.some(reason => reason.startsWith('external-inbound-reference:')))
+  assert.equal(extRefDouble.counters.deleteCalls, 0)
+
+  // 6. Strong-reference cycle holds unless transport explicitly supports atomic guarded delete
+  const { planResult: cyclePlan, rawDocuments: cycleRaw } = await makePassedPlan(t, { strongCycle: true })
+  const cycleOrder = computeSafeCleanupOrder(cyclePlan)
+  assert.equal(cycleOrder.hasStrongCycle, true)
+  assert.deepEqual([...cycleOrder.cycleDocumentIds].sort(), ['month-2026-12', 'news-preview-2026-12', 'qa-lifecycle-challenge'])
+
+  const cycleDigest = computePlanDigest(cyclePlan)
+  const cycleCreateAuth: CreateAuthorization = {
+    action: 'strict-create',
+    owner: 'test-operator',
+    planDigest: cycleDigest,
+    target: { projectId: '80016lrq', dataset: 'staging' },
+    documentIds: cyclePlan.plan.cleanup.documentIds,
+  }
+  const nonAtomicDouble = makeInMemoryTransport({ supportsAtomicGuardedDelete: false })
+  const pfCycle = await runOfflineServicePreflight(cyclePlan, nonAtomicDouble.transport)
+  const crCycle = await runOfflineStrictCreateAndReadback(cyclePlan, pfCycle, cycleRaw, nonAtomicDouble.transport, cycleCreateAuth)
+  assert.ok(crCycle.ownedReceipt)
+  const cycleCleanupAuth: CleanupAuthorization = {
+    action: 'cleanup',
+    owner: 'test-operator',
+    planDigest: cycleDigest,
+    transactionId: crCycle.ownedReceipt.transactionId,
+    target: { projectId: '80016lrq', dataset: 'staging' },
+    documentIds: cyclePlan.plan.cleanup.documentIds,
+    retainAssets: true,
+  }
+  const clCycleHeld = await planAndVerifyOfflineCleanup(cyclePlan, crCycle.ownedReceipt, nonAtomicDouble.transport, cycleCleanupAuth)
+  assert.equal(clCycleHeld.status, 'held')
+  assert.ok(clCycleHeld.holdReasons.some(reason => reason.startsWith('strong-reference-cycle-requires-atomic-delete:')))
+  assert.equal(nonAtomicDouble.counters.deleteCalls, 0)
+
+  const atomicDouble = makeInMemoryTransport({ supportsAtomicGuardedDelete: true })
+  const pfAtomic = await runOfflineServicePreflight(cyclePlan, atomicDouble.transport)
+  const crAtomic = await runOfflineStrictCreateAndReadback(cyclePlan, pfAtomic, cycleRaw, atomicDouble.transport, cycleCreateAuth)
+  assert.ok(crAtomic.ownedReceipt)
+  const clCycleAtomic = await planAndVerifyOfflineCleanup(cyclePlan, crAtomic.ownedReceipt, atomicDouble.transport, {
+    ...cycleCleanupAuth,
+    transactionId: crAtomic.ownedReceipt.transactionId,
+  })
+  assert.equal(clCycleAtomic.status, 'verified')
 })

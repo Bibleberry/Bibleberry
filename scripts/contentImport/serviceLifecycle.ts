@@ -1,11 +1,16 @@
 import { EXPECTED_DATASET, EXPECTED_PROJECT_ID, validateStagingTarget } from '../staging-fixtures.ts'
+import { SYNTHETIC_SERIES_ID } from '../../src/gateway/fixtures/stagingAcceptanceFixtures.ts'
 import { isPlainObject } from '../../src/gateway/projection.ts'
 import { isReservedIdentity, stagingTarget, stripDraftPrefix } from './contract.ts'
 import { sha256 } from './packageFiles.ts'
 import { canonicalDocumentSha256, canonicalJson, PENDING_LIVE_INTERFACE } from './plan.ts'
 import type { PassedPlanImportResult } from './plan.ts'
 
-export const DEFAULT_RESERVED_POSITIVE_CONTROLS = ['r05-3b-series', 'month-2027-01'] as const
+/**
+ * Fixed staging positive-control fixtures consumed read-only from the accepted
+ * rehearsal inventory. Raw preflight and cleanup require all of these controls.
+ */
+export const REQUIRED_RESERVED_POSITIVE_CONTROLS = [SYNTHETIC_SERIES_ID, 'month-2027-01'] as const
 
 const DOCUMENTED_SERVER_FIELDS = new Set(['_rev', '_createdAt', '_updatedAt'])
 
@@ -81,6 +86,7 @@ export interface GuardedCleanupRequest {
   readonly owner: string
   readonly planDigest: string
   readonly retainAssets: true
+  readonly atomicRequired: boolean
   readonly deletionOrder: readonly string[]
   readonly guards: readonly { readonly id: string; readonly ifRevisionId: string }[]
 }
@@ -106,6 +112,8 @@ export interface StagingTransport {
   readonly mode: 'injected-test-double'
   readonly target: { readonly projectId: string; readonly dataset: string }
   readonly perspective: 'raw'
+  /** Explicit declaration that deleteOwnedDocumentsGuarded executes all guards atomically. */
+  readonly supportsAtomicGuardedDelete?: boolean
   queryRawPreflight(request: PreflightQueryRequest): Promise<PreflightQueryResponse>
   strictCreateDocuments(request: StrictCreateRequest): Promise<StrictCreateResponse>
   readbackRawDocuments(ids: readonly string[]): Promise<readonly RawDocumentRecord[]>
@@ -154,6 +162,7 @@ export interface OfflinePreflightResult {
     readonly slugs: readonly { readonly slug: string; readonly documentId: string }[]
     readonly monthsOrSlots: readonly { readonly key: string; readonly documentId: string }[]
   }
+  readonly requiredReservedControlIds: readonly string[]
   readonly preservedReservedIds: readonly string[]
   readonly existingSharedAssetIds: readonly string[]
   readonly missingAssetIds: readonly string[]
@@ -180,18 +189,39 @@ export interface OfflineCreateReadbackResult {
   readonly pendingLiveInterface: string
 }
 
+export interface SafeCleanupOrderResult {
+  readonly order: readonly string[]
+  readonly hasStrongCycle: boolean
+  readonly cycleDocumentIds: readonly string[]
+}
+
 export interface OfflineCleanupResult {
   readonly status: 'verified' | 'held'
   readonly planDigest: string
   readonly holdReasons: readonly string[]
   readonly deletionOrder: readonly string[]
   readonly deletedDocumentIds: readonly string[]
-  readonly retainedAssetIds: readonly string[]
+  readonly requestedRetainedAssetIds: readonly string[]
+  readonly verifiedRetainedAssetIds: readonly string[]
   readonly preservedReservedIds: readonly string[]
   readonly gatewayWithdrawalCheck: 'separate-evidence-required'
   readonly importReady: false
   readonly liveServiceInvoked: false
   readonly pendingLiveInterface: string
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function hasUniqueNonEmptyStrings(values: unknown): values is readonly string[] {
+  if (!Array.isArray(values)) return false
+  const seen = new Set<string>()
+  for (const item of values) {
+    if (!isNonEmptyString(item) || seen.has(item)) return false
+    seen.add(item)
+  }
+  return true
 }
 
 function sameSortedSet(actual: readonly string[], expected: readonly string[]): boolean {
@@ -228,6 +258,22 @@ function allConflictIdsForPlan(planResult: PassedPlanImportResult): string[] {
   return [...new Set(planResult.plan.documents.flatMap(doc => doc.conflictIds))].sort()
 }
 
+function resolveRequiredReservedControls(extra?: readonly string[]): {
+  readonly ok: boolean
+  readonly ids: readonly string[]
+} {
+  if (extra === undefined) {
+    return { ok: true, ids: [...REQUIRED_RESERVED_POSITIVE_CONTROLS].sort() }
+  }
+  if (!hasUniqueNonEmptyStrings(extra)) {
+    return { ok: false, ids: [...REQUIRED_RESERVED_POSITIVE_CONTROLS].sort() }
+  }
+  return {
+    ok: true,
+    ids: [...new Set([...REQUIRED_RESERVED_POSITIVE_CONTROLS, ...extra])].sort(),
+  }
+}
+
 function verifyTransportSafety(transport: StagingTransport): string[] {
   const reasons: string[] = []
   if (transport.mode !== 'injected-test-double') {
@@ -242,17 +288,39 @@ function verifyTransportSafety(transport: StagingTransport): string[] {
   return reasons
 }
 
+function isValidReceiptEntries(
+  results: unknown,
+  plannedIds: readonly string[],
+): results is readonly StrictCreateReceiptEntry[] {
+  if (!Array.isArray(results)) return false
+  const ids: string[] = []
+  for (const entry of results) {
+    if (!isPlainObject(entry) || !isNonEmptyString(entry.id) || !isNonEmptyString(entry.rev)) {
+      return false
+    }
+    ids.push(entry.id)
+  }
+  return sameSortedSet(ids, plannedIds)
+}
+
 export async function runOfflineServicePreflight(
   planResult: PassedPlanImportResult,
   transport: StagingTransport,
-  options: { readonly reservedControlIds?: readonly string[] } = {},
+  options: { readonly additionalReservedControlIds?: readonly string[] } = {},
 ): Promise<OfflinePreflightResult> {
   const planDigest = computePlanDigest(planResult)
+  const resolvedControls = resolveRequiredReservedControls(options.additionalReservedControlIds)
+  const requiredReservedControlIds = resolvedControls.ids
+  const assetIds = planResult.plan.assets.map(asset => asset.id).sort()
   const holdReasons = verifyTransportSafety(transport)
+  if (!resolvedControls.ok) {
+    holdReasons.push('invalid-additional-reserved-control-ids')
+  }
   const base = {
     target: stagingTarget,
     perspective: 'raw' as const,
     planDigest,
+    requiredReservedControlIds,
     importReady: false as const,
     liveServiceInvoked: false as const,
     pendingLiveInterface: PENDING_LIVE_INTERFACE,
@@ -265,7 +333,7 @@ export async function runOfflineServicePreflight(
       collisions: { documentIds: [], slugs: [], monthsOrSlots: [] },
       preservedReservedIds: [],
       existingSharedAssetIds: [],
-      missingAssetIds: [],
+      missingAssetIds: assetIds,
     }
   }
 
@@ -273,25 +341,45 @@ export async function runOfflineServicePreflight(
   const slugs = [...new Set(planResult.plan.documents.map(doc => doc.slug).filter((s): s is string => Boolean(s)))].sort()
   const intendedMonths = [...new Set(planResult.plan.documents.map(doc => doc.intendedMonth).filter((m): m is string => Boolean(m)))].sort()
   const slotDates = [...new Set(planResult.plan.documents.flatMap(doc => doc.slotDates))].sort()
-  const assetIds = planResult.plan.assets.map(asset => asset.id).sort()
-  const reservedControlIds = [...(options.reservedControlIds ?? DEFAULT_RESERVED_POSITIVE_CONTROLS)].sort()
 
-  const response = await transport.queryRawPreflight({
-    target: stagingTarget,
-    perspective: 'raw',
-    conflictIds,
-    slugs,
-    intendedMonths,
-    slotDates,
-    assetIds,
-    reservedControlIds,
-  })
+  let response: PreflightQueryResponse
+  try {
+    response = await transport.queryRawPreflight({
+      target: stagingTarget,
+      perspective: 'raw',
+      conflictIds,
+      slugs,
+      intendedMonths,
+      slotDates,
+      assetIds,
+      reservedControlIds: requiredReservedControlIds,
+    })
+  } catch {
+    return {
+      ...base,
+      status: 'held',
+      holdReasons: ['preflight-transport-failed'],
+      collisions: { documentIds: [], slugs: [], monthsOrSlots: [] },
+      preservedReservedIds: [],
+      existingSharedAssetIds: [],
+      missingAssetIds: assetIds,
+    }
+  }
+
+  const validSlugMatches = isPlainObject(response)
+    && Array.isArray(response.existingSlugMatches)
+    && response.existingSlugMatches.every(entry =>
+      isPlainObject(entry) && isNonEmptyString(entry.slug) && isNonEmptyString(entry.documentId))
+  const validMonthMatches = isPlainObject(response)
+    && Array.isArray(response.existingMonthOrSlotMatches)
+    && response.existingMonthOrSlotMatches.every(entry =>
+      isPlainObject(entry) && isNonEmptyString(entry.key) && isNonEmptyString(entry.documentId))
 
   if (!isPlainObject(response)
-    || !Array.isArray(response.existingConflictIds)
-    || !Array.isArray(response.existingSlugMatches)
-    || !Array.isArray(response.existingMonthOrSlotMatches)
-    || !Array.isArray(response.existingAssetIds)
+    || !hasUniqueNonEmptyStrings(response.existingConflictIds)
+    || !validSlugMatches
+    || !validMonthMatches
+    || !hasUniqueNonEmptyStrings(response.existingAssetIds)
     || !Array.isArray(response.reservedControlsFound)) {
     return {
       ...base,
@@ -305,11 +393,24 @@ export async function runOfflineServicePreflight(
   }
 
   const reasons: string[] = []
-  const reservedControlsFound = [...new Set(response.reservedControlsFound)].sort()
-  if (reservedControlsFound.length === 0) {
-    reasons.push('positive-control-missing')
+  const rawControls = response.reservedControlsFound
+  const controlsWellFormed = hasUniqueNonEmptyStrings(rawControls)
+  const requiredSet = new Set(requiredReservedControlIds)
+  const foundSet = new Set(controlsWellFormed ? rawControls : [])
+  const missingControls = requiredReservedControlIds.filter(id => !foundSet.has(id))
+  const unexpectedControls = controlsWellFormed ? rawControls.filter(id => !requiredSet.has(id)) : []
+
+  if (!controlsWellFormed) {
+    reasons.push('malformed-or-duplicate-positive-controls')
   }
-  const existingConflictIds = [...new Set(response.existingConflictIds)].sort()
+  for (const id of missingControls) {
+    reasons.push(`positive-control-missing:${id}`)
+  }
+  for (const id of unexpectedControls) {
+    reasons.push(`unexpected-positive-control:${id}`)
+  }
+
+  const existingConflictIds = [...response.existingConflictIds].sort()
   if (existingConflictIds.length > 0) {
     reasons.push('id-collision')
   }
@@ -320,9 +421,21 @@ export async function runOfflineServicePreflight(
     reasons.push('month-or-slot-collision')
   }
 
-  const existingSharedSet = new Set(response.existingAssetIds)
+  const assetSet = new Set(assetIds)
+  const unexpectedAssets = response.existingAssetIds.filter(id => !assetSet.has(id))
+  if (unexpectedAssets.length > 0) {
+    reasons.push('unexpected-preflight-asset-id')
+  }
+  const existingSharedSet = new Set(response.existingAssetIds.filter(id => assetSet.has(id)))
   const existingSharedAssetIds = assetIds.filter(id => existingSharedSet.has(id))
   const missingAssetIds = assetIds.filter(id => !existingSharedSet.has(id))
+  if (missingAssetIds.length > 0) {
+    reasons.push(`missing-required-assets:${missingAssetIds.join(',')}`)
+  }
+
+  const preservedReservedIds = controlsWellFormed
+    ? requiredReservedControlIds.filter(id => foundSet.has(id))
+    : []
 
   return {
     ...base,
@@ -333,33 +446,74 @@ export async function runOfflineServicePreflight(
       slugs: response.existingSlugMatches,
       monthsOrSlots: response.existingMonthOrSlotMatches,
     },
-    preservedReservedIds: reservedControlsFound,
+    preservedReservedIds,
     existingSharedAssetIds,
     missingAssetIds,
   }
 }
 
+function inspectRawReadbackBatch(
+  readback: unknown,
+  allowedScopeIds: ReadonlySet<string>,
+): {
+  readonly valid: boolean
+  readonly byId: ReadonlyMap<string, RawDocumentRecord>
+  readonly reasons: readonly string[]
+} {
+  if (!Array.isArray(readback)) {
+    return { valid: false, byId: new Map(), reasons: ['malformed-readback-response'] }
+  }
+  const byId = new Map<string, RawDocumentRecord>()
+  const reasons: string[] = []
+  for (const record of readback) {
+    if (!isPlainObject(record) || !isNonEmptyString(record._id) || !isNonEmptyString(record._type)) {
+      reasons.push('malformed-readback-record')
+      continue
+    }
+    if (byId.has(record._id)) {
+      reasons.push(`duplicate-readback-record:${record._id}`)
+      continue
+    }
+    if (!allowedScopeIds.has(record._id)) {
+      reasons.push(`unexpected-readback-id:${record._id}`)
+      continue
+    }
+    byId.set(record._id, record as RawDocumentRecord)
+  }
+  return { valid: reasons.length === 0, byId, reasons }
+}
+
 function verifyReadbackAgainstPlan(
   planResult: PassedPlanImportResult,
-  readback: readonly RawDocumentRecord[],
+  readback: unknown,
+  allowedScopeIds: ReadonlySet<string>,
   expectedRevsById?: ReadonlyMap<string, string>,
 ): {
+  readonly readbackValid: boolean
   readonly allAbsent: boolean
   readonly exactMatch: boolean
   readonly reasons: readonly string[]
   readonly verifiedEntries: readonly { readonly id: string; readonly rev: string; readonly documentSha256: string }[]
 } {
-  const byId = new Map<string, RawDocumentRecord>()
-  const byBaseId = new Map<string, RawDocumentRecord[]>()
-  for (const record of readback) {
-    if (!isPlainObject(record) || typeof record._id !== 'string') continue
-    byId.set(record._id, record)
-    const baseId = stripDraftPrefix(record._id)
-    byBaseId.set(baseId, [...(byBaseId.get(baseId) ?? []), record])
+  const batch = inspectRawReadbackBatch(readback, allowedScopeIds)
+  if (!batch.valid) {
+    return {
+      readbackValid: false,
+      allAbsent: false,
+      exactMatch: false,
+      reasons: batch.reasons,
+      verifiedEntries: [],
+    }
   }
 
-  if (byId.size === 0) {
-    return { allAbsent: true, exactMatch: false, reasons: [], verifiedEntries: [] }
+  if (batch.byId.size === 0) {
+    return { readbackValid: true, allAbsent: true, exactMatch: false, reasons: [], verifiedEntries: [] }
+  }
+
+  const byBaseId = new Map<string, RawDocumentRecord[]>()
+  for (const record of batch.byId.values()) {
+    const baseId = stripDraftPrefix(record._id)
+    byBaseId.set(baseId, [...(byBaseId.get(baseId) ?? []), record])
   }
 
   const reasons: string[] = []
@@ -368,7 +522,7 @@ function verifyReadbackAgainstPlan(
   for (const planned of planResult.plan.documents) {
     const baseId = stripDraftPrefix(planned.id)
     const siblings = byBaseId.get(baseId) ?? []
-    const exact = byId.get(planned.id)
+    const exact = batch.byId.get(planned.id)
     if (!exact) {
       reasons.push(`missing-document:${planned.id}`)
       continue
@@ -376,7 +530,7 @@ function verifyReadbackAgainstPlan(
     if (siblings.length > 1) {
       reasons.push(`unexpected-sibling:${baseId}`)
     }
-    if (typeof exact._rev !== 'string' || !exact._rev.trim()) {
+    if (!isNonEmptyString(exact._rev)) {
       reasons.push(`missing-revision:${planned.id}`)
     }
     if (expectedRevsById) {
@@ -391,12 +545,13 @@ function verifyReadbackAgainstPlan(
     }
     verifiedEntries.push({
       id: planned.id,
-      rev: typeof exact._rev === 'string' ? exact._rev : '',
+      rev: isNonEmptyString(exact._rev) ? exact._rev : '',
       documentSha256: actualDigest,
     })
   }
 
   return {
+    readbackValid: true,
     allAbsent: false,
     exactMatch: reasons.length === 0 && verifiedEntries.length === planResult.plan.documents.length,
     reasons,
@@ -422,6 +577,12 @@ export async function runOfflineStrictCreateAndReadback(
   const rejectReasons = verifyTransportSafety(transport)
   if (preflight.status !== 'passed' || preflight.planDigest !== planDigest) {
     rejectReasons.push('preflight-not-passed-for-plan')
+  }
+  if (preflight.missingAssetIds.length > 0) {
+    rejectReasons.push('preflight-missing-required-assets')
+  }
+  if (!sameSortedSet(preflight.preservedReservedIds, preflight.requiredReservedControlIds)) {
+    rejectReasons.push('preflight-positive-controls-unverified')
   }
   if (authorization.action !== 'strict-create') {
     rejectReasons.push('authorization-action-must-be-strict-create')
@@ -470,40 +631,89 @@ export async function runOfflineStrictCreateAndReadback(
     document: rawById.get(planned.id)!,
   }))
 
-  const createResponse = await transport.strictCreateDocuments({
-    target: stagingTarget,
-    planDigest,
-    conflictPolicy: 'create-only',
-    mutations,
-  })
+  let createResponse: StrictCreateResponse
+  try {
+    createResponse = await transport.strictCreateDocuments({
+      target: stagingTarget,
+      planDigest,
+      conflictPolicy: 'create-only',
+      mutations,
+    })
+  } catch {
+    return {
+      ...base,
+      status: 'held',
+      outcome: 'ambiguous-hold-for-investigation',
+      holdReasons: ['create-transport-failed'],
+    }
+  }
+
+  if (!isPlainObject(createResponse)) {
+    return {
+      ...base,
+      status: 'held',
+      outcome: 'readback-verification-failed',
+      holdReasons: ['malformed-create-response'],
+    }
+  }
 
   if (createResponse.outcome === 'conflict') {
+    const conflicting = Array.isArray(createResponse.conflictingIds)
+      ? createResponse.conflictingIds.filter(isNonEmptyString).join(',')
+      : 'unknown'
     return {
       ...base,
       status: 'held',
       outcome: 'conflict-held',
-      holdReasons: [`create-conflict:${createResponse.conflictingIds.join(',')}`],
+      holdReasons: [`create-conflict:${conflicting}`],
     }
   }
 
   const conflictIds = allConflictIdsForPlan(planResult)
+  const conflictScope = new Set(conflictIds)
 
   if (createResponse.outcome === 'ambiguous') {
-    const readback = await transport.readbackRawDocuments(conflictIds)
+    let readback: readonly RawDocumentRecord[]
+    try {
+      readback = await transport.readbackRawDocuments(conflictIds)
+    } catch {
+      return {
+        ...base,
+        status: 'held',
+        outcome: 'ambiguous-hold-for-investigation',
+        holdReasons: ['readback-transport-failed'],
+      }
+    }
+
+    const hasReceiptObject = createResponse.recordedReceipt !== undefined
     const receipt = createResponse.recordedReceipt
     const hasTrustworthyReceipt = Boolean(
-      receipt
-      && typeof receipt.transactionId === 'string'
-      && receipt.transactionId.trim().length > 0
-      && sameSortedSet(receipt.results.map(entry => entry.id), plannedIds)
-      && receipt.results.every(entry => typeof entry.rev === 'string' && entry.rev.trim().length > 0),
+      isPlainObject(receipt)
+      && isNonEmptyString(receipt.transactionId)
+      && isValidReceiptEntries(receipt.results, plannedIds),
     )
     const expectedRevs = hasTrustworthyReceipt
       ? new Map(receipt!.results.map(entry => [entry.id, entry.rev]))
       : undefined
-    const check = verifyReadbackAgainstPlan(planResult, readback, expectedRevs)
+    const check = verifyReadbackAgainstPlan(planResult, readback, conflictScope, expectedRevs)
 
+    if (!check.readbackValid) {
+      return {
+        ...base,
+        status: 'held',
+        outcome: 'ambiguous-hold-for-investigation',
+        holdReasons: check.reasons,
+      }
+    }
     if (check.allAbsent) {
+      if (hasReceiptObject) {
+        return {
+          ...base,
+          status: 'held',
+          outcome: 'ambiguous-hold-for-investigation',
+          holdReasons: ['contradictory-receipt-and-empty-readback'],
+        }
+      }
       return {
         ...base,
         status: 'retry-safe',
@@ -531,17 +741,15 @@ export async function runOfflineStrictCreateAndReadback(
       status: 'held',
       outcome: 'ambiguous-hold-for-investigation',
       holdReasons: [
-        ...(hasTrustworthyReceipt ? [] : ['unprovable-ownership-without-receipt']),
+        ...(hasTrustworthyReceipt ? [] : [hasReceiptObject ? 'malformed-recorded-receipt' : 'unprovable-ownership-without-receipt']),
         ...check.reasons,
       ],
     }
   }
 
-  // Normal created response: verify receipt completeness and raw readback
-  if (typeof createResponse.transactionId !== 'string'
-    || !createResponse.transactionId.trim()
-    || !sameSortedSet(createResponse.results.map(entry => entry.id), plannedIds)
-    || createResponse.results.some(entry => typeof entry.rev !== 'string' || !entry.rev.trim())) {
+  if (createResponse.outcome !== 'created'
+    || !isNonEmptyString(createResponse.transactionId)
+    || !isValidReceiptEntries(createResponse.results, plannedIds)) {
     return {
       ...base,
       status: 'held',
@@ -550,15 +758,26 @@ export async function runOfflineStrictCreateAndReadback(
     }
   }
 
-  const expectedRevs = new Map(createResponse.results.map(entry => [entry.id, entry.rev]))
-  const readback = await transport.readbackRawDocuments(conflictIds)
-  const check = verifyReadbackAgainstPlan(planResult, readback, expectedRevs)
-  if (!check.exactMatch) {
+  let readback: readonly RawDocumentRecord[]
+  try {
+    readback = await transport.readbackRawDocuments(conflictIds)
+  } catch {
     return {
       ...base,
       status: 'held',
       outcome: 'readback-verification-failed',
-      holdReasons: check.reasons,
+      holdReasons: ['readback-transport-failed'],
+    }
+  }
+
+  const expectedRevs = new Map(createResponse.results.map(entry => [entry.id, entry.rev]))
+  const check = verifyReadbackAgainstPlan(planResult, readback, conflictScope, expectedRevs)
+  if (!check.readbackValid || !check.exactMatch) {
+    return {
+      ...base,
+      status: 'held',
+      outcome: 'readback-verification-failed',
+      holdReasons: check.allAbsent ? ['created-documents-missing-on-readback'] : check.reasons,
     }
   }
 
@@ -578,17 +797,18 @@ export async function runOfflineStrictCreateAndReadback(
 }
 
 /**
- * Computes a deterministic document deletion order where referencing documents
- * precede the documents they reference (safe for strong references).
+ * Computes a deterministic document deletion order where strongly referencing documents
+ * precede the documents they reference. Weak references do not block deletion, whereas
+ * strong-reference cycles cannot be safely ordered sequentially and require atomic deletion.
  */
-export function computeSafeCleanupOrder(planResult: PassedPlanImportResult): string[] {
+export function computeSafeCleanupOrder(planResult: PassedPlanImportResult): SafeCleanupOrderResult {
   const docs = [...planResult.plan.documents].sort((a, b) => a.id.localeCompare(b.id))
   const byBaseId = new Map(docs.map(doc => [stripDraftPrefix(doc.id), doc.id]))
   const inboundCount = new Map<string, number>(docs.map(doc => [doc.id, 0]))
   const outgoing = new Map<string, string[]>(docs.map(doc => [doc.id, []]))
 
   for (const doc of docs) {
-    for (const refBaseId of doc.references) {
+    for (const refBaseId of doc.strongReferences) {
       const targetId = byBaseId.get(refBaseId)
       if (!targetId || targetId === doc.id) continue
       outgoing.get(doc.id)!.push(targetId)
@@ -615,11 +835,12 @@ export function computeSafeCleanupOrder(planResult: PassedPlanImportResult): str
     }
   }
 
-  // Deterministic tie-break for weak-reference cycles (e.g. month <-> previewNews)
-  for (const doc of docs) {
-    if (!placed.has(doc.id)) order.push(doc.id)
+  const cycleDocumentIds = docs.map(doc => doc.id).filter(id => !placed.has(id))
+  return {
+    order: [...order, ...cycleDocumentIds],
+    hasStrongCycle: cycleDocumentIds.length > 0,
+    cycleDocumentIds,
   }
-  return order
 }
 
 export async function planAndVerifyOfflineCleanup(
@@ -627,15 +848,19 @@ export async function planAndVerifyOfflineCleanup(
   ownedReceipt: OwnedDocumentReceipt,
   transport: StagingTransport,
   cleanupAuthorization: CleanupAuthorization,
-  preservedReservedIds: readonly string[] = DEFAULT_RESERVED_POSITIVE_CONTROLS,
+  additionalReservedControlIds?: readonly string[],
 ): Promise<OfflineCleanupResult> {
   const planDigest = computePlanDigest(planResult)
-  const retainedAssetIds = planResult.plan.assets.map(asset => asset.id).sort()
-  const deletionOrder = computeSafeCleanupOrder(planResult)
+  const requestedRetainedAssetIds = planResult.plan.assets.map(asset => asset.id).sort()
+  const orderResult = computeSafeCleanupOrder(planResult)
+  const deletionOrder = orderResult.order
+  const resolvedControls = resolveRequiredReservedControls(additionalReservedControlIds)
+  const requiredReservedIds = resolvedControls.ids
+
   const base = {
     planDigest,
     deletionOrder,
-    retainedAssetIds,
+    requestedRetainedAssetIds,
     gatewayWithdrawalCheck: 'separate-evidence-required' as const,
     importReady: false as const,
     liveServiceInvoked: false as const,
@@ -643,6 +868,9 @@ export async function planAndVerifyOfflineCleanup(
   }
 
   const holdReasons = verifyTransportSafety(transport)
+  if (!resolvedControls.ok) {
+    holdReasons.push('invalid-additional-reserved-control-ids')
+  }
   if (cleanupAuthorization.action !== 'cleanup') {
     holdReasons.push('separate-cleanup-authorization-required')
   }
@@ -669,6 +897,9 @@ export async function planAndVerifyOfflineCleanup(
   if (cleanupAuthorization.documentIds.some(id => id.startsWith('image-') || isReservedIdentity(id))) {
     holdReasons.push('cleanup-must-be-owned-documents-only')
   }
+  if (orderResult.hasStrongCycle && transport.supportsAtomicGuardedDelete !== true) {
+    holdReasons.push(`strong-reference-cycle-requires-atomic-delete:${orderResult.cycleDocumentIds.join(',')}`)
+  }
 
   if (holdReasons.length > 0) {
     return {
@@ -676,20 +907,52 @@ export async function planAndVerifyOfflineCleanup(
       status: 'held',
       holdReasons,
       deletedDocumentIds: [],
+      verifiedRetainedAssetIds: [],
       preservedReservedIds: [],
     }
   }
 
   const conflictIds = allConflictIdsForPlan(planResult)
-  const currentRaw = await transport.readbackRawDocuments(conflictIds)
+  const conflictScope = new Set(conflictIds)
+  const preservationIds = [...new Set([...requiredReservedIds, ...requestedRetainedAssetIds])].sort()
+  const preservationScope = new Set(preservationIds)
+
+  // Pre-cleanup raw readback of owned documents + reserved controls + retained assets
+  let preOwnedRaw: readonly RawDocumentRecord[]
+  let prePreservationRaw: readonly RawDocumentRecord[]
+  try {
+    preOwnedRaw = await transport.readbackRawDocuments(conflictIds)
+    prePreservationRaw = await transport.readbackRawDocuments(preservationIds)
+  } catch {
+    return {
+      ...base,
+      status: 'held',
+      holdReasons: ['pre-cleanup-readback-transport-failed'],
+      deletedDocumentIds: [],
+      verifiedRetainedAssetIds: [],
+      preservedReservedIds: [],
+    }
+  }
+
   const expectedRevs = new Map(ownedReceipt.documents.map(doc => [doc.id, doc.rev]))
-  const preCleanupCheck = verifyReadbackAgainstPlan(planResult, currentRaw, expectedRevs)
+  const preCleanupCheck = verifyReadbackAgainstPlan(planResult, preOwnedRaw, conflictScope, expectedRevs)
+  if (!preCleanupCheck.readbackValid) {
+    return {
+      ...base,
+      status: 'held',
+      holdReasons: preCleanupCheck.reasons,
+      deletedDocumentIds: [],
+      verifiedRetainedAssetIds: [],
+      preservedReservedIds: [],
+    }
+  }
   if (preCleanupCheck.allAbsent) {
     return {
       ...base,
       status: 'held',
       holdReasons: ['owned-documents-already-absent'],
       deletedDocumentIds: [],
+      verifiedRetainedAssetIds: [],
       preservedReservedIds: [],
     }
   }
@@ -699,13 +962,67 @@ export async function planAndVerifyOfflineCleanup(
       status: 'held',
       holdReasons: preCleanupCheck.reasons,
       deletedDocumentIds: [],
+      verifiedRetainedAssetIds: [],
       preservedReservedIds: [],
+    }
+  }
+
+  const prePreservation = inspectRawReadbackBatch(prePreservationRaw, preservationScope)
+  if (!prePreservation.valid) {
+    return {
+      ...base,
+      status: 'held',
+      holdReasons: prePreservation.reasons.map(reason => `pre-cleanup-${reason}`),
+      deletedDocumentIds: [],
+      verifiedRetainedAssetIds: [],
+      preservedReservedIds: [],
+    }
+  }
+  const preMissingReserved = requiredReservedIds.filter(id => !prePreservation.byId.has(id))
+  const preMissingAssets = requestedRetainedAssetIds.filter(id => !prePreservation.byId.has(id))
+  if (preMissingReserved.length > 0 || preMissingAssets.length > 0) {
+    return {
+      ...base,
+      status: 'held',
+      holdReasons: [
+        ...preMissingReserved.map(id => `pre-cleanup-reserved-control-missing:${id}`),
+        ...preMissingAssets.map(id => `pre-cleanup-shared-asset-missing:${id}`),
+      ],
+      deletedDocumentIds: [],
+      verifiedRetainedAssetIds: requestedRetainedAssetIds.filter(id => prePreservation.byId.has(id)),
+      preservedReservedIds: requiredReservedIds.filter(id => prePreservation.byId.has(id)),
     }
   }
 
   const ownedIdSet = new Set(plannedIds)
   const ownedBaseIds = [...new Set(plannedIds.map(stripDraftPrefix))].sort()
-  const inboundRefs = await transport.queryInboundReferences(ownedBaseIds)
+  let inboundRefs: readonly InboundReferenceRecord[]
+  try {
+    inboundRefs = await transport.queryInboundReferences(ownedBaseIds)
+  } catch {
+    return {
+      ...base,
+      status: 'held',
+      holdReasons: ['inbound-reference-query-failed'],
+      deletedDocumentIds: [],
+      verifiedRetainedAssetIds: requestedRetainedAssetIds,
+      preservedReservedIds: requiredReservedIds,
+    }
+  }
+  if (!Array.isArray(inboundRefs) || !inboundRefs.every(ref =>
+    isPlainObject(ref)
+    && isNonEmptyString(ref.targetBaseId)
+    && isNonEmptyString(ref.referencingId)
+    && (ref.perspective === 'published' || ref.perspective === 'draft' || ref.perspective === 'raw'))) {
+    return {
+      ...base,
+      status: 'held',
+      holdReasons: ['malformed-inbound-references-response'],
+      deletedDocumentIds: [],
+      verifiedRetainedAssetIds: requestedRetainedAssetIds,
+      preservedReservedIds: requiredReservedIds,
+    }
+  }
   const externalRefs = inboundRefs.filter(ref => !ownedIdSet.has(ref.referencingId))
   if (externalRefs.length > 0) {
     return {
@@ -713,19 +1030,44 @@ export async function planAndVerifyOfflineCleanup(
       status: 'held',
       holdReasons: externalRefs.map(ref => `external-inbound-reference:${ref.referencingId}->${ref.targetBaseId}`),
       deletedDocumentIds: [],
-      preservedReservedIds: [],
+      verifiedRetainedAssetIds: requestedRetainedAssetIds,
+      preservedReservedIds: requiredReservedIds,
     }
   }
 
   const guards = deletionOrder.map(id => ({ id, ifRevisionId: expectedRevs.get(id)! }))
-  const cleanupResponse = await transport.deleteOwnedDocumentsGuarded({
-    target: stagingTarget,
-    owner: cleanupAuthorization.owner,
-    planDigest,
-    retainAssets: true,
-    deletionOrder,
-    guards,
-  })
+  let cleanupResponse: GuardedCleanupResponse
+  try {
+    cleanupResponse = await transport.deleteOwnedDocumentsGuarded({
+      target: stagingTarget,
+      owner: cleanupAuthorization.owner,
+      planDigest,
+      retainAssets: true,
+      atomicRequired: orderResult.hasStrongCycle,
+      deletionOrder,
+      guards,
+    })
+  } catch {
+    return {
+      ...base,
+      status: 'held',
+      holdReasons: ['cleanup-transport-failed'],
+      deletedDocumentIds: [],
+      verifiedRetainedAssetIds: [],
+      preservedReservedIds: [],
+    }
+  }
+
+  if (!isPlainObject(cleanupResponse)) {
+    return {
+      ...base,
+      status: 'held',
+      holdReasons: ['malformed-cleanup-response'],
+      deletedDocumentIds: [],
+      verifiedRetainedAssetIds: [],
+      preservedReservedIds: [],
+    }
+  }
 
   if (!cleanupResponse.revisionGuardSupported || cleanupResponse.outcome !== 'deleted') {
     return {
@@ -735,26 +1077,72 @@ export async function planAndVerifyOfflineCleanup(
         ? 'revision-guard-unsupported'
         : 'cleanup-revision-conflict'],
       deletedDocumentIds: [],
+      verifiedRetainedAssetIds: [],
       preservedReservedIds: [],
     }
   }
 
-  const normalizedReserved = [...new Set(preservedReservedIds)].sort()
-  const postReadback = await transport.readbackRawDocuments([...conflictIds, ...normalizedReserved])
-  const postIds = new Set(postReadback.map(doc => doc._id))
-  const remainingOwned = conflictIds.filter(id => postIds.has(id))
-  const missingReserved = normalizedReserved.filter(id => !postIds.has(id))
+  const receiptReasons: string[] = []
+  if (!isNonEmptyString(cleanupResponse.transactionId)) {
+    receiptReasons.push('cleanup-receipt-missing-transaction-id')
+  }
+  if (!hasUniqueNonEmptyStrings(cleanupResponse.deletedIds)
+    || !sameSortedSet(cleanupResponse.deletedIds, plannedIds)) {
+    receiptReasons.push('cleanup-receipt-deleted-ids-mismatch')
+  }
+  const reportedDeletedIds = Array.isArray(cleanupResponse.deletedIds)
+    ? cleanupResponse.deletedIds.filter(isNonEmptyString).sort()
+    : []
 
-  if (remainingOwned.length > 0 || missingReserved.length > 0) {
+  const postQueryIds = [...new Set([...conflictIds, ...requiredReservedIds, ...requestedRetainedAssetIds])].sort()
+  const postScope = new Set(postQueryIds)
+  let postReadbackRaw: readonly RawDocumentRecord[]
+  try {
+    postReadbackRaw = await transport.readbackRawDocuments(postQueryIds)
+  } catch {
     return {
       ...base,
       status: 'held',
-      holdReasons: [
-        ...remainingOwned.map(id => `owned-document-not-removed:${id}`),
-        ...missingReserved.map(id => `reserved-fixture-missing:${id}`),
-      ],
-      deletedDocumentIds: [...cleanupResponse.deletedIds].sort(),
-      preservedReservedIds: normalizedReserved.filter(id => postIds.has(id)),
+      holdReasons: [...receiptReasons, 'post-cleanup-readback-transport-failed'],
+      deletedDocumentIds: reportedDeletedIds,
+      verifiedRetainedAssetIds: [],
+      preservedReservedIds: [],
+    }
+  }
+
+  const postBatch = inspectRawReadbackBatch(postReadbackRaw, postScope)
+  if (!postBatch.valid) {
+    return {
+      ...base,
+      status: 'held',
+      holdReasons: [...receiptReasons, ...postBatch.reasons.map(reason => `post-cleanup-${reason}`)],
+      deletedDocumentIds: reportedDeletedIds,
+      verifiedRetainedAssetIds: [],
+      preservedReservedIds: [],
+    }
+  }
+
+  const remainingOwned = conflictIds.filter(id => postBatch.byId.has(id))
+  const missingReserved = requiredReservedIds.filter(id => !postBatch.byId.has(id))
+  const missingAssets = requestedRetainedAssetIds.filter(id => !postBatch.byId.has(id))
+  const verifiedRetainedAssetIds = requestedRetainedAssetIds.filter(id => postBatch.byId.has(id))
+  const verifiedReservedIds = requiredReservedIds.filter(id => postBatch.byId.has(id))
+
+  const postReasons = [
+    ...receiptReasons,
+    ...remainingOwned.map(id => `owned-document-not-removed:${id}`),
+    ...missingReserved.map(id => `reserved-fixture-missing:${id}`),
+    ...missingAssets.map(id => `retained-asset-missing:${id}`),
+  ]
+
+  if (postReasons.length > 0) {
+    return {
+      ...base,
+      status: 'held',
+      holdReasons: postReasons,
+      deletedDocumentIds: reportedDeletedIds,
+      verifiedRetainedAssetIds,
+      preservedReservedIds: verifiedReservedIds,
     }
   }
 
@@ -762,7 +1150,8 @@ export async function planAndVerifyOfflineCleanup(
     ...base,
     status: 'verified',
     holdReasons: [],
-    deletedDocumentIds: [...cleanupResponse.deletedIds].sort(),
-    preservedReservedIds: normalizedReserved,
+    deletedDocumentIds: reportedDeletedIds,
+    verifiedRetainedAssetIds,
+    preservedReservedIds: verifiedReservedIds,
   }
 }
