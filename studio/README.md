@@ -60,7 +60,7 @@ No dataset documents were created or published by the implementation process bec
 - **Preserve meaningful presentations:** Use **Visual cards** for the Gospel statements and **Connected teaching sequence** for the done/doing/promised argument rather than flattening them into generic paragraphs.
 - **Reflection/practice:** Choices contain only labels and revealed prompts. They do not represent private journal storage and will not become completion requirements in the app integration.
 - **Set release availability:** Under **Series & release → Reader release time**, choose the actual release time and explicit offset with Aaron/Alexis. The initial draft intentionally has no guessed release time. This field is not an embargo or automatic scheduler.
-- **Scripture text and rights:** The initial NIV record is reference-only. Before adding passage text, change text availability to **Text provided** and confirm **App usage rights confirmed**. Memorization practice cannot be configured without provided, rights-cleared text.
+- **Scripture text:** The initial NIV record is reference-only. To show passage text, change text availability to **Text provided** and paste the quotation (normally WEBP). Bibleberry does not verify quotations; accuracy is the publisher's responsibility. Memorization practice cannot be configured without provided text.
 - **Companion material:** Social and Patreon material remains related metadata under **Series & release**, never a required teaching step. No unverified URLs are included.
 
 **Preview limitation:** The real Bibleberry app preview is part of Milestone B and is not connected yet. Milestone A provides Studio’s form editor and structural previews only. Do not expect a text correction to appear in the React app yet.
@@ -72,7 +72,7 @@ No dataset documents were created or published by the implementation process bec
 | `challengeSeries` document | Required title and slug; optional description, catalog dates, cover image; end date cannot precede start date | Monthly series identity and catalog metadata |
 | `challenge` document | Required title, immutable slug, type, series, positive integer sequence, release time, primary Scripture, and nonempty screens | `InteractiveChallenge`; slug becomes the canonical identity with legacy-ID migration |
 | `challengeScreen` object | Stable `_key`; optional label/heading; nonempty ordered block array | `LabScreen`; `_key` maps to stable screen identity |
-| `scriptureReference` object | Reference, translation, text/practice availability, optional passage, usage-rights confirmation | `LabScripture`; supports reference-only records without pretending text or practice exists |
+| `scriptureReference` object | Reference, translation, text/practice availability, optional passage | `LabScripture`; supports reference-only records without pretending text or practice exists |
 | `scriptureBlock` | One required Scripture object | Existing `scripture` block |
 | `richTextBlock` | Required Portable Text with paragraphs, headings, quotations, lists, emphasis, and safe links | Existing `teachingText`, with a Portable Text renderer adapter |
 | `statementBlock` | Required short statement and optional label | Existing `teachingText.pullQuote` presentation |
@@ -91,8 +91,8 @@ Only the block types needed by the November 2 guided pilot are included. No gene
 
 - Required document fields and nonempty teaching screens.
 - Positive integer series sequence; adjacency is not inferred from dates.
-- Passage text requires consistent availability and explicit app usage-rights confirmation.
-- Configured memorization requires provided, rights-cleared passage text.
+- Passage text requires consistent text availability (provided text has a passage; reference-only has none).
+- Configured memorization requires provided passage text.
 - Cyclic sequences require a return caption.
 - URLs are limited to HTTP(S); no executable embed HTML is stored.
 

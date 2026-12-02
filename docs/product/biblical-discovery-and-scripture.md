@@ -24,6 +24,7 @@ A useful product aspiration emerging on November 6: a reader choosing to study S
 - Aaron values the World English Bible project as a faithful, openly usable English translation. Bibleberry's use of WEBP is **positive and intentional**, not an apology or a placeholder for “better” translations.
 - A future **About Bibleberry / About Our Scripture Translation** explanation should plainly state why WEBP is used, emphasizing faithful translation and its public-domain availability. Final reader-facing copy requires editorial review.
 - Biblical teaching in WEBP can be consumed entirely inside the app. Readers should not be required to find another Bible to participate in ordinary teaching.
+- **Quotation responsibility (December 2, 2026, Golden Harvest #504):** obtaining accurate WEBP quotations is the ministry's responsibility as publisher, done while preparing content. The application stores and delivers the supplied passage with its translation label and checks only structure. It does not verify quotations against a Bible archive or require per-passage rights confirmation. Card artwork rights remain separate and required.
 
 **Separate question:** Verbatim memorization attaches readers to **particular wording**. Different readers have deeply established translation preferences (e.g. NASB editions, NIV, ESV, KJV). Aaron personally prefers NASB for memorization and has experienced translation-edition wording changes. This is why using a single WEBP text for *required in-app memorization* is a materially different proposition from using WEBP for teaching.
 
