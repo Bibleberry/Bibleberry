@@ -248,11 +248,7 @@ export function ChallengePlayer({
           >
             {copy.startChallengeButton}
           </button>
-        ) : (
-          <button type="button" className="button button--secondary" disabled>
-            <ArrowLeft size={17} aria-hidden="true" /> {copy.previousButton}
-          </button>
-        )}
+        ) : null}
         {position.nextScreenId ? (
           <button
             type="button"

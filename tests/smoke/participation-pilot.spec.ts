@@ -408,7 +408,7 @@ test.describe('Participation Persistence Reload Pilot (A3 / Issue #46)', () => {
     await startBtn.click();
     await expect(statusLine).toContainText('Distinct completed: 0 · Status: inProgress (a3-pilot-screen-one)');
     await expect(startBtn).toHaveCount(0);
-    await expect(nav.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await expect(nav.getByRole('button', { name: 'Previous' })).toHaveCount(0);
 
     const storedEnvelopeAfterStart = await page.evaluate(pilotKey => {
       const raw = localStorage.getItem(pilotKey);
@@ -423,7 +423,7 @@ test.describe('Participation Persistence Reload Pilot (A3 / Issue #46)', () => {
     await page.reload();
     await expect(page.locator('#a3-pilot-screen-one-title')).toBeVisible();
     await expect(statusLine).toContainText('Distinct completed: 0 · Status: inProgress (a3-pilot-screen-one)');
-    await expect(nav.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await expect(nav.getByRole('button', { name: 'Previous' })).toHaveCount(0);
     await expect(completeBtn).toBeEnabled();
 
     // 4. Explicitly completing the Challenge changes its status to completed and clears inProgress

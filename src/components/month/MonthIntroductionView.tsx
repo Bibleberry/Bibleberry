@@ -263,14 +263,16 @@ export function MonthIntroductionView({
 
       {saveFailed && <p role="alert">Unable to save Monthly Introduction status. Try again or go back.</p>}
       <nav className="lab-screen-nav month-intro__nav" aria-label="Monthly introduction navigation">
-        <button
-          type="button"
-          className="button button--secondary"
-          disabled={isFirst || saving}
-          onClick={goPrevious}
-        >
-          <ArrowLeft size={17} aria-hidden="true" /> Back
-        </button>
+        {!isFirst && (
+          <button
+            type="button"
+            className="button button--secondary"
+            disabled={saving}
+            onClick={goPrevious}
+          >
+            <ArrowLeft size={17} aria-hidden="true" /> Back
+          </button>
+        )}
 
         {!isLast ? (
           <button type="button" className="button button--primary" onClick={goNext}>

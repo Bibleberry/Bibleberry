@@ -98,9 +98,9 @@ test.describe('Ordinary-Shell ChallengePlayer Controlled Pilot (A2)', () => {
     expect(readerText).not.toContain('CMS memorization practice');
     expect(readerText).not.toContain('Memorization practice not configured');
 
-    // Non-final screen guards completion; Previous is disabled
+    // Non-final screen guards completion; Previous is omitted on the first screen
     const nav = page.getByRole('navigation', { name: 'Challenge screen navigation' });
-    await expect(nav.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await expect(nav.getByRole('button', { name: 'Previous' })).toHaveCount(0);
     await expect(nav.getByRole('button', { name: 'Next' })).toBeEnabled();
     await expect(nav.getByRole('button', { name: /Complete Challenge|Finish/i })).toHaveCount(0);
 

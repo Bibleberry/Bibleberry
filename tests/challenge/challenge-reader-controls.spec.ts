@@ -63,14 +63,20 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await expect(progressbar).toHaveAttribute('aria-valuenow', '1')
     await expect(progressbar).toHaveAttribute('aria-valuemax', '3')
     await expect(progressbar).toHaveAttribute('aria-valuetext', 'Screen 1 of 3')
-    await expect(nav.getByRole('button', { name: 'Previous' })).toBeDisabled()
+    // Previous is omitted (not disabled) on the first screen, and Next stays on the right.
+    await expect(nav.getByRole('button', { name: 'Previous' })).toHaveCount(0)
     await expect(nav.getByRole('button', { name: 'Next' })).toBeEnabled()
+    const nextBox = await nav.getByRole('button', { name: 'Next' }).boundingBox()
+    const navBox = await nav.boundingBox()
+    expect(nextBox).not.toBeNull()
+    expect(navBox).not.toBeNull()
+    expect(nextBox!.x + nextBox!.width / 2).toBeGreaterThan(navBox!.x + navBox!.width / 2)
     await expect(nav.getByRole('button', { name: 'Finish' })).toHaveCount(0)
     // Start from Beginning is a secondary action on the final screen only.
     await expect(startOverBtn).toHaveCount(0)
 
     // Touch target size >= 44px for accessible controls
-    for (const control of [exitBtn, nav.getByRole('button', { name: 'Previous' }), nav.getByRole('button', { name: 'Next' })]) {
+    for (const control of [exitBtn, nav.getByRole('button', { name: 'Next' })]) {
       const box = await control.boundingBox()
       expect(box).not.toBeNull()
       expect(box!.height).toBeGreaterThanOrEqual(44)
@@ -317,12 +323,12 @@ test.describe('Challenge Reader functional controls and safe Start from Beginnin
     await expect(page.getByTestId('telemetry-counts')).toContainText('Exits: 1')
     expect(page.url()).toBe(urlBeforeExit)
 
-    // 3. Developer Studio diagnostics mode retains Back, Continue, the `1 of 3` progress text, Complete Challenge
+    // 3. Developer Studio diagnostics mode omits Back on screen 1, retains Continue, the `1 of 3` progress text, Complete Challenge
     await page.goto(`${baseUrl}?mode=diagnostics`)
     await expect(page.getByRole('progressbar', { name: 'CMS required Challenge screen position' })).toHaveAttribute('aria-valuetext', '1 of 3')
     await expect(page.locator('.lab-progress')).toHaveText('')
     const diagNav = page.getByRole('navigation', { name: 'CMS Challenge screen navigation' })
-    await expect(diagNav.getByRole('button', { name: 'Back' })).toBeDisabled()
+    await expect(diagNav.getByRole('button', { name: 'Back' })).toHaveCount(0)
     await expect(diagNav.getByRole('button', { name: 'Continue' })).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Start from Beginning' })).toHaveCount(0)
 
