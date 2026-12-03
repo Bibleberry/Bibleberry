@@ -4,6 +4,7 @@ import { runAwardVerificationPass } from '../../src/accountVerification/verifier
 import type { TrustedMonthFetchResult, TrustedMonthlyEditorialProvider } from '../../src/accountVerification/types.ts'
 import { FIXTURE_DATASET, FIXTURE_PROJECT_ID, allActiveCanonical, canonical, makeCard, makeTrustedMonth } from './fixtures.ts'
 import { createPsqlIssuancePort, runPsql } from './psqlIssuancePort.ts'
+import type { EarnedScriptureCardSnapshot } from '../../src/participation/types.ts'
 
 /**
  * R13-VERIFY1 end-to-end proof against a REAL LOCAL disposable PostgreSQL:
@@ -40,7 +41,7 @@ function reconcileAs(sub: string, key: string, expected: number, data: Record<st
 function readAs(sub: string) {
   return JSON.parse(
     runPsql(URL!, 'authenticated', `SELECT set_config('request.jwt.claim.sub', :'sub', false); SELECT public.get_account_participation();`, { sub }),
-  ) as { pendingAwardVerification: string[]; envelope: { data: { earnedAwards: Record<string, { earnedCard?: { imageUrl: string; shareEligible: boolean } }> } } }
+  ) as { pendingAwardVerification: string[]; envelope: { data: { earnedAwards: Record<string, { earnedCard?: EarnedScriptureCardSnapshot }> } } }
 }
 
 const admin = (sql: string) => runPsql(URL!, 'postgres', sql)
@@ -98,7 +99,15 @@ test('trusted source → eligibility → private admission, end to end on real l
   assert.equal(admin(`SELECT count(*) FROM public.account_earned_awards WHERE account_id IN ('${A}','${B}');`), '0')
 
   const port = createPsqlIssuancePort(URL!)
-  const pass1 = await runAwardVerificationPass({ provider: provider(() => makeTrustedMonth(YM)), port, now: () => new Date(), runId: 'e2e-pass-1' })
+  const fullMonthCitation = { reference: 'John 15:1–5, Romans 12:1–2', translation: 'WEBP' }
+  const pass1 = await runAwardVerificationPass({
+    provider: provider(() => makeTrustedMonth(YM, {
+      fullMonthCard: makeCard(`${YM}-full-month`, 'monthlyFull', YM, { scriptureCitation: fullMonthCitation }),
+    })),
+    port,
+    now: () => new Date(),
+    runId: 'e2e-pass-1',
+  })
   assert.equal(pass1.admitted, 3, JSON.stringify(pass1))
   assert.deepEqual(pass1.deferredByReason, { notEligibleUnderCurrentRoster: 2, cardLegacyReservedOnly: 1 })
 
@@ -107,6 +116,7 @@ test('trusted source → eligibility → private admission, end to end on real l
   const shepherd = a.envelope.data.earnedAwards[`card:monthly:${YM}:shepherd-theme`]
   assert.ok(shepherd)
   assert.equal(shepherd.earnedCard?.imageUrl, `https://cdn.sanity.io/images/${FIXTURE_PROJECT_ID}/${FIXTURE_DATASET}/trusted-${YM}-shepherd-theme-1200x1600.png`)
+  assert.equal(shepherd.earnedCard?.scripture.book, 'John')
   assert.deepEqual([...a.pendingAwardVerification].sort(), [
     `card:monthly:${YM}:full-month`, `card:monthly:${YM}:legacy-seal`, `card:monthly:${YM}:wisdom-path`,
   ])
@@ -117,6 +127,7 @@ test('trusted source → eligibility → private admission, end to end on real l
   // Reader B: full-month earned with trusted shareEligible, hub flag carried from the claim.
   const b = readAs(B)
   assert.equal(b.envelope.data.earnedAwards[`card:monthly:${YM}:full-month`]?.earnedCard?.shareEligible, true)
+  assert.deepEqual(b.envelope.data.earnedAwards[`card:monthly:${YM}:full-month`]?.earnedCard?.scripture, fullMonthCitation)
   assert.equal(admin(`SELECT hub_announcement_acked FROM public.account_earned_awards WHERE account_id='${B}' AND award_id='card:monthly:${YM}:full-month';`), 't')
   assert.equal(admin(`SELECT string_agg(last_reason, ',' ORDER BY award_id) FROM public.account_award_verification_attempts WHERE account_id='${A}';`),
     'notEligibleUnderCurrentRoster,cardLegacyReservedOnly,notEligibleUnderCurrentRoster')

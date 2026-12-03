@@ -618,6 +618,8 @@ function buildDetailDocWithLinkedCards(
 
 test('D-1: genuinely linked thematic and full-month Cards pass readiness and project earnedCard only once earned', async () => {
   const {docs, cards, assets} = buildLinkedCardMonthFixture()
+  const multiBookCitation = {reference: 'John 15:1–5, Romans 12:1–2', translation: 'WEBP'}
+  cards[0].scriptureCitation = multiBookCitation
   const {client} = createReadOnlyTestClient({
     months: docs.filter(d => d._type === 'monthlyPublication'),
     challenges: docs.filter(d => d._type === 'challenge'),
@@ -679,6 +681,8 @@ test('D-1: genuinely linked thematic and full-month Cards pass readiness and pro
       ],
     )
     assert.equal(earned.document.discoveries[0].earnedCard?.cardDocumentId, cards[0]._id)
+    assert.deepEqual(earned.document.discoveries[0].earnedCard?.scripture, multiBookCitation)
+    assert.equal(earned.document.discoveries[1].earnedCard?.scripture.book, cards[1].scriptureCitation.book)
     assert.equal(earned.document.discoveries[1].earnedCard?.cardDocumentId, cards[1]._id)
     assert.equal(earned.document.discoveries[2].earnedCard?.cardDocumentId, cards[2]._id)
   }
@@ -701,7 +705,6 @@ test('D-1: readiness blocks every linked Card metadata/asset defect that causes 
     {label: 'thematic Card missing rightsAndAttribution.attribution', targetIndex: 0, mutate: c => { c.rightsAndAttribution.attribution = '' }},
     {label: 'full-month Card missing rightsAndAttribution.rightsStatus', targetIndex: 2, mutate: c => { c.rightsAndAttribution.rightsStatus = '' }},
     {label: 'thematic Card unconfirmed artwork usageRightsConfirmed', targetIndex: 0, mutate: c => { c.rightsAndAttribution.usageRightsConfirmed = false }},
-    {label: 'thematic Card missing scriptureCitation.book', targetIndex: 0, mutate: c => { c.scriptureCitation.book = '' }},
     {label: 'full-month Card missing scriptureCitation.reference', targetIndex: 2, mutate: c => { c.scriptureCitation.reference = '' }},
     {label: 'thematic Card missing scriptureCitation.translation', targetIndex: 0, mutate: c => { c.scriptureCitation.translation = '' }},
     {
@@ -819,8 +822,9 @@ test('D-2: valid discoveries preserve exact ordering and stable identities acros
     ['motif-alpha', 'motif-beta'],
   )
 
+  const deref = toDereferencedMonthlyDetailDoc(YEAR_MONTH, docs as never)
   const detail = validateAndProjectMonthDetail(
-    toDereferencedMonthlyDetailDoc(YEAR_MONTH, docs as never),
+    deref,
     YEAR_MONTH,
     {authorizedLocalDate: '2098-04-01', effectiveTimeZone: TIME_ZONE},
     PROJECTION_OPTIONS,
@@ -828,11 +832,35 @@ test('D-2: valid discoveries preserve exact ordering and stable identities acros
   assert.equal(detail.ok, true)
   if (detail.ok) {
     assert.deepEqual(
-      detail.document.month.discoveries.map(d => ({id: d.discoveryId, kind: d.kind})),
+      detail.document.month.discoveries.map(d => ({id: d.discoveryId, kind: d.kind, hasTitle: d.title !== undefined})),
       [
-        {id: `discovery:${YEAR_MONTH}:motif-alpha`, kind: 'thematic'},
-        {id: `discovery:${YEAR_MONTH}:motif-beta`, kind: 'thematic'},
-        {id: `discovery:${YEAR_MONTH}:full-month`, kind: 'fullMonth'},
+        {id: `hidden:${YEAR_MONTH}:1`, kind: 'thematic', hasTitle: false},
+        {id: `hidden:${YEAR_MONTH}:2`, kind: 'thematic', hasTitle: false},
+        {id: `discovery:${YEAR_MONTH}:full-month`, kind: 'fullMonth', hasTitle: true},
+      ],
+    )
+    assert.equal(JSON.stringify(detail.document).includes('motif-alpha'), false)
+    assert.equal(JSON.stringify(detail.document).includes('motif-beta'), false)
+  }
+
+  const allCompleted = aprilMonth(docs).rosterFinalization.finalizedChallengeIds.map(
+    (id: string) => `cms:${id}`,
+  )
+  const earnedProgress = evaluateMonthProgress(
+    deref,
+    YEAR_MONTH,
+    {authorizedLocalDate: '2098-04-30', effectiveTimeZone: TIME_ZONE},
+    allCompleted,
+    PROJECTION_OPTIONS,
+  )
+  assert.equal(earnedProgress.ok, true)
+  if (earnedProgress.ok) {
+    assert.deepEqual(
+      earnedProgress.document.discoveries.map(d => ({id: d.discoveryId, kind: d.kind, isEarned: d.isEarned})),
+      [
+        {id: `discovery:${YEAR_MONTH}:motif-alpha`, kind: 'thematic', isEarned: true},
+        {id: `discovery:${YEAR_MONTH}:motif-beta`, kind: 'thematic', isEarned: true},
+        {id: `discovery:${YEAR_MONTH}:full-month`, kind: 'fullMonth', isEarned: true},
       ],
     )
   }

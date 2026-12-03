@@ -4,6 +4,8 @@ import {test} from 'node:test'
 import {validateDocument} from '@sanity/validation'
 import {createSchema} from 'sanity'
 import {createStructureBuilder} from 'sanity/structure'
+import {evaluate, parse} from 'groq-js'
+import {assignedChallengesQuery} from '../components/discoveryDays'
 import {filterDeterministicNewDocumentOptions} from '../sanity.config'
 import {
   GENERAL_NEWS_TEMPLATE_ID,
@@ -28,6 +30,58 @@ const noNetworkClient = {
   observable: {fetch: () => { throw new Error('Unexpected Sanity network fetch') }},
   withConfig() { return this },
 } as unknown as ValidationClient
+
+test('Scripture Card forms accept a complete multi-book citation and keep legacy book metadata registered', async () => {
+  const card = makeValidCard('2027-03-test-citation', {
+    scriptureCitation: {reference: 'John 15:1–5, Romans 12:1–2', translation: 'WEBP'},
+  })
+  const validation = await validateDocument({
+    document: card, schema, client: noNetworkClient, getDocumentExists: async () => true,
+  })
+  assert.deepEqual(validation.markers, [])
+  const fields = schema.get('scriptureCard').fields
+  const field = name => fields.find(field => field.name === name).type
+  assert.equal(field('scriptureCitation').fields.find(field => field.name === 'book').type.hidden, true)
+  assert.equal(field('slug').readOnly({document: card, value: card.slug}), true)
+  assert.equal(field('slug').options?.source, undefined)
+  assert.equal(field('theologicalThemes').components.input, field('keywords').components.input)
+  assert.equal(field('keywords').components.input.name, 'CommaSeparatedMetadataInput')
+})
+
+test('thematic Discovery summary shows the resolved link and count or an explicit unlinked state', () => {
+  const type = schema.get('monthlyDiscovery')
+  assert.equal(type.fields.find(field => field.name === 'qualifyingChallenges').type.components.input.name, 'DiscoveryDaysInput')
+  assert.equal(type.preview.select.cardTitle, 'card.title')
+  assert.equal(type.preview.select.cardArtwork, 'card.artwork')
+  const prepared = {title: 'Synthetic Discovery', qualifyingChallenges: [{_ref: 'test-day-01'}]}
+  const artwork = {_type: 'image', asset: {_type: 'reference', _ref: 'image-test-1200x1600-png'}}
+  assert.deepEqual(type.preview.prepare({...prepared, cardTitle: 'Synthetic Card', cardArtwork: artwork}), {
+    title: 'Synthetic Discovery', subtitle: '1 qualifying Challenge · Card: Synthetic Card', media: artwork,
+  })
+  assert.equal(type.preview.prepare(prepared).subtitle, '1 qualifying Challenge · No linked Card found')
+  assert.equal(type.preview.prepare({...prepared, cardId: 'card-test'}).subtitle, '1 qualifying Challenge · Linked Card is untitled')
+})
+
+test('Discovery lookup projects only requested Challenge IDs and detects another month using the same ID', async () => {
+  const challenge = {
+    _id: 'test-day-one', _type: 'challenge', title: 'Repeated synthetic title',
+    slug: {current: 'test-day-one'}, releasePolicy: 'monthly',
+  }
+  const slot = {challenge: {_type: 'reference', _ref: challenge._id}}
+  const dataset = [
+    challenge,
+    {...challenge, _id: 'other-month-day-one'},
+    {_id: 'month-2027-03', _type: 'monthlyPublication', slots: [slot]},
+    {_id: 'month-2027-04', _type: 'monthlyPublication', slots: [slot]},
+  ]
+  const result = await evaluate(parse(assignedChallengesQuery), {
+    dataset, params: {ids: [challenge._id], monthId: 'month-2027-03'},
+  })
+  const matches = await result.get()
+  assert.deepEqual(matches.map(match => [match._id, match.title, match.otherMonthIds]), [
+    [challenge._id, challenge.title, ['month-2027-04']],
+  ])
+})
 
 const throwingClient = {
   fetch: async () => { throw new Error('Simulated network failure') },

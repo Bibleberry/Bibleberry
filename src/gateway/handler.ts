@@ -19,6 +19,7 @@ import {
   validateAndProjectMonthDetail,
   validateAndProjectMonthPreview,
   validateAndProjectNewsArticle,
+  type EarnedDiscoveryProof,
 } from './monthlyProjection.ts'
 import {
   parseYearMonth,
@@ -716,10 +717,16 @@ function hasAsciiControlChars(value: string): boolean {
   return false
 }
 
+const MAX_EARNED_PROOFS = 20
+const MAX_PROOF_URL_LENGTH = 512
+
 async function parseProgressRequestBody(
   request: Request,
   corsHeaders: Headers,
-): Promise<{ ok: true; completedChallengeIds: string[] } | { ok: false; response: Response }> {
+): Promise<
+  | { ok: true; completedChallengeIds: string[]; earnedProofs: EarnedDiscoveryProof[] }
+  | { ok: false; response: Response }
+> {
   const rawContentType = request.headers.get('Content-Type')
   const mediaType = rawContentType ? rawContentType.split(';')[0].trim().toLowerCase() : ''
   if (mediaType !== 'application/json') {
@@ -831,7 +838,11 @@ async function parseProgressRequestBody(
   }
 
   const keys = Object.keys(parsed)
-  if (keys.length !== 1 || keys[0] !== 'completedChallengeIds') {
+  const allowedKeys = new Set(['completedChallengeIds', 'earnedProofs'])
+  if (
+    !('completedChallengeIds' in parsed)
+    || keys.some(key => !allowedKeys.has(key))
+  ) {
     return {
       ok: false,
       response: errorResponse('badRequest', 'Invalid progress payload', 400, corsHeaders),
@@ -868,7 +879,51 @@ async function parseProgressRequestBody(
     completedChallengeIds.push(trimmed)
   }
 
-  return { ok: true, completedChallengeIds }
+  const earnedProofs: EarnedDiscoveryProof[] = []
+  if (parsed.earnedProofs !== undefined) {
+    if (!Array.isArray(parsed.earnedProofs) || parsed.earnedProofs.length > MAX_EARNED_PROOFS) {
+      return {
+        ok: false,
+        response: errorResponse('badRequest', 'Invalid earnedProofs list', 400, corsHeaders),
+      }
+    }
+    for (const rawProof of parsed.earnedProofs) {
+      if (!isPlainObject(rawProof)) {
+        return {
+          ok: false,
+          response: errorResponse('badRequest', 'Invalid earnedProofs entry', 400, corsHeaders),
+        }
+      }
+      const proofKeys = Object.keys(rawProof)
+      if (
+        proofKeys.length !== 3
+        || typeof rawProof.discoveryId !== 'string'
+        || typeof rawProof.cardDocumentId !== 'string'
+        || typeof rawProof.imageUrl !== 'string'
+      ) {
+        return {
+          ok: false,
+          response: errorResponse('badRequest', 'Invalid earnedProofs entry', 400, corsHeaders),
+        }
+      }
+      const discoveryId = rawProof.discoveryId.trim()
+      const cardDocumentId = rawProof.cardDocumentId.trim()
+      const imageUrl = rawProof.imageUrl.trim()
+      if (
+        !discoveryId || discoveryId.length > MAX_CHALLENGE_ID_LENGTH || hasAsciiControlChars(discoveryId)
+        || !cardDocumentId || cardDocumentId.length > MAX_CHALLENGE_ID_LENGTH || hasAsciiControlChars(cardDocumentId)
+        || !imageUrl || imageUrl.length > MAX_PROOF_URL_LENGTH || hasAsciiControlChars(imageUrl)
+      ) {
+        return {
+          ok: false,
+          response: errorResponse('badRequest', 'Invalid earnedProofs entry', 400, corsHeaders),
+        }
+      }
+      earnedProofs.push({ discoveryId, cardDocumentId, imageUrl })
+    }
+  }
+
+  return { ok: true, completedChallengeIds, earnedProofs }
 }
 
 async function handleMonthProgressRequest(
@@ -913,6 +968,7 @@ async function handleMonthProgressRequest(
       sanityDataset: env.SANITY_DATASET,
     },
     nowTime,
+    parsedBody.earnedProofs,
   )
   if (!evaluated.ok) {
     return monthUnavailableResponse(diagnostics, corsHeaders, rawYearMonth, 'projection', evaluated.reason)

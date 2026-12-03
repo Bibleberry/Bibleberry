@@ -27,8 +27,10 @@ import {
   deriveMonthCompletionSummary,
   deriveMonthSlotPresentations,
   extractCompletedCmsChallengeIdsForMonth,
+  extractEarnedDiscoveryProofsForMonth,
   formatYearMonthHeading,
   groupMonthSlotsByWeek,
+  hasUncorrelatedOfflineDiscoveries,
   isValidYearMonth,
   resolveDurableDiscoveryAward,
   resolveMonthDiscoveryPresentations,
@@ -219,6 +221,16 @@ function MonthScreen({
 
   const completedKey = completedChallengeIds.join('|')
 
+  const awardParticipationData =
+    participationSnapshot.status === 'ready'
+      ? (inReaderShell ? participationSnapshot.committedData : participationSnapshot.data)
+      : undefined
+  const earnedProofsRef = useRef<ReturnType<typeof extractEarnedDiscoveryProofsForMonth>>([])
+  earnedProofsRef.current = extractEarnedDiscoveryProofsForMonth(
+    awardParticipationData,
+    cleanYearMonth,
+  )
+
   // Statelessly compute discovery progress via gateway POST /api/months/:yearMonth/progress
   useEffect(() => {
     if (monthState.status !== 'readyDetail' || participationSnapshot.status !== 'ready') {
@@ -231,8 +243,12 @@ function MonthScreen({
     setProgressError(null)
 
     const idsToSend = completedKey ? completedKey.split('|') : []
+    const proofsToSend = earnedProofsRef.current
     monthProvider
-      .loadMonthProgress(cleanYearMonth, idsToSend, { signal: controller.signal })
+      .loadMonthProgress(cleanYearMonth, idsToSend, {
+        signal: controller.signal,
+        ...(proofsToSend.length > 0 ? { earnedProofs: proofsToSend } : {}),
+      })
       .then(res => {
         if (ignore) return
         setProgressLoading(false)
@@ -531,9 +547,13 @@ function MonthScreen({
     monthState.month.discoveries,
     progressData,
     monthState.month.monthId,
-    inReaderShell && participationSnapshot.status === 'ready'
-      ? participationSnapshot.committedData
-      : participationData,
+    awardParticipationData,
+  )
+  const uncorrelatedOfflineDiscoveries = hasUncorrelatedOfflineDiscoveries(
+    monthState.month.discoveries,
+    progressData,
+    monthState.month.monthId,
+    awardParticipationData,
   )
   const openAwardId =
     viewerState?.yearMonth === monthState.month.monthId ? viewerState.awardId : null
@@ -558,6 +578,7 @@ function MonthScreen({
       discoveries={discoveries}
       progressLoading={progressLoading}
       progressError={progressError}
+      hasUncorrelatedOfflineDiscoveries={uncorrelatedOfflineDiscoveries}
       onRetryProgress={retryProgress}
       onOpenChallenge={(slug, documentId) => onOpenChallenge(slug, monthState.month.monthId, documentId)}
       onOpenIntro={handleOpenIntroManually}

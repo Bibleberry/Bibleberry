@@ -1,9 +1,15 @@
 import {defineArrayMember, defineField, defineType} from 'sanity'
+import {RosterFinalizationInput} from '../../components/RosterFinalizationInput'
 
 export const rosterFinalization = defineType({
   name: 'rosterFinalization',
   title: 'Roster finalization',
   type: 'object',
+  description:
+    'Optional for version 2 teaching delivery and thematic Discoveries. Required to commit the complete active Challenge roster before enabling a full-month Scripture Card.',
+  components: {
+    input: RosterFinalizationInput,
+  },
   fields: [
     defineField({
       name: 'isFinalized',

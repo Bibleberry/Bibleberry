@@ -183,7 +183,7 @@ const schemas: Record<DocumentType, z.ZodType> = {
     ...common, ...withdrawn, _type: z.literal('scriptureCard'), internalTitle: text.optional(), slug: slugField,
     artwork: image, assetRevision: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/),
     illustrationAlt: text, accessibleTranscription: text,
-    scriptureCitation: z.strictObject({ _type: z.literal('object').optional(), book: text, reference: text, translation: text }),
+    scriptureCitation: z.strictObject({ _type: z.literal('object').optional(), book: text.optional(), reference: text, translation: text }),
     theologicalThemes: z.array(z.string()).optional(), keywords: z.array(z.string()).optional(),
     rightsAndAttribution: z.strictObject({
       _type: z.literal('object').optional(), attribution: text, rightsStatus: text, usageRightsConfirmed: z.boolean(),

@@ -13,6 +13,7 @@ MIGRATIONS=(
   "${ROOT_DIR}/supabase/migrations/20261116000001_r13_3_account_schema_and_rls.sql"
   "${ROOT_DIR}/supabase/migrations/20261118000001_r13_tx1_account_reconciliation_transaction.sql"
   "${ROOT_DIR}/supabase/migrations/20261118000002_r13_verify1_trusted_card_admission.sql"
+  "${ROOT_DIR}/supabase/migrations/20261203000001_optional_card_citation_book.sql"
 )
 
 # shellcheck source=lib/local-target-guard.sh
@@ -76,7 +77,7 @@ LOCAL_TEST_DATABASE_URL="$LOCAL_TEST_DATABASE_URL" "${TEST_DIR}/06_r13_verify1_c
 
 echo "== R13-VERIFY1 end-to-end: trusted month -> eligibility -> private admission"
 E2E_OUTPUT="$(cd "$ROOT_DIR" && LOCAL_TEST_DATABASE_URL="$LOCAL_TEST_DATABASE_URL" \
-  node --experimental-strip-types --test tests/accountVerification/verifierPostgres.integration.ts 2>&1)"
+  node --experimental-strip-types --test --test-reporter=tap tests/accountVerification/verifierPostgres.integration.ts 2>&1)"
 echo "$E2E_OUTPUT" | grep -E '^(ok|not ok) |^# (pass|fail|skipped)'
 # A skipped end-to-end proof is a failure, not a pass.
 grep -qx '# pass 1' <<<"$E2E_OUTPUT" && grep -qx '# fail 0' <<<"$E2E_OUTPUT" && grep -qx '# skipped 0' <<<"$E2E_OUTPUT" \

@@ -491,3 +491,400 @@ test('v2 rejects mixed managed Challenge with forbidden standalone releaseAt and
     assert.equal(directCollided.reason, 'duplicateSlotAssignment')
   }
 })
+
+function makeV2ScriptureCard(
+  slug: string,
+  cardCategory: 'monthlyThematic' | 'monthlyFull',
+  yearMonth: string,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    _id: `card-${slug}`,
+    _type: 'scriptureCard',
+    title: `Synthetic Card (${slug})`,
+    slug,
+    cardCategory,
+    plannedYearMonth: yearMonth,
+    assetRevision: 'v1',
+    artwork: {
+      url: `https://cdn.sanity.io/images/80016lrq/staging/synthetic-${slug}-1200x1600.png`,
+    },
+    illustrationAlt: `Synthetic 3:4 portrait illustration for ${slug}.`,
+    accessibleTranscription: `Synthetic biblical study transcription for ${slug}.`,
+    scriptureCitation: {
+      book: 'Psalms',
+      reference: 'Psalm 51:17',
+      translation: 'WEBP',
+    },
+    theologicalThemes: ['Synthetic Theme'],
+    keywords: ['synthetic-card'],
+    rightsAndAttribution: {
+      attribution: 'Synthetic QA Fixture',
+      rightsStatus: 'Synthetic test asset only',
+      usageRightsConfirmed: true,
+    },
+    shareEligible: true,
+    publicationStatus: 'released',
+    withdrawn: false,
+    ...overrides,
+  }
+}
+
+test('v2 anonymous thematic Discoveries, shared qualifying Challenges, finalized full-month goal, and batch-release protection', async () => {
+  const ym = '2098-06'
+  const monthId = `month-${ym}`
+  const ch1 = makeV2Challenge('v2-d-01', 'v2-d-01', 'Synthetic Study 1', monthId)
+  const ch2 = makeV2Challenge('v2-d-02', 'v2-d-02', 'Synthetic Study 2', monthId)
+  const ch3 = makeV2Challenge('v2-d-03', 'v2-d-03', 'Synthetic Study 3', monthId)
+  const ch4 = makeV2Challenge('v2-d-04', 'v2-d-04', 'Synthetic Study 4 (Batch 2)', monthId)
+
+  const cardA = makeV2ScriptureCard(`${ym}-alpha-secret`, 'monthlyThematic', ym)
+  const cardB = makeV2ScriptureCard(`${ym}-beta-secret`, 'monthlyThematic', ym)
+  const cardHeld = makeV2ScriptureCard(`${ym}-held-secret`, 'monthlyThematic', ym, { publicationStatus: 'held' })
+  const cardFull = makeV2ScriptureCard(`${ym}-full-crown`, 'monthlyFull', ym)
+
+  const v2Month = makeSparseV2Month(ym, [
+    makeScheduledSlot(ym, 1, ch1),
+    makeScheduledSlot(ym, 2, ch2),
+    makeScheduledSlot(ym, 3, ch3),
+    makeScheduledSlot(ym, 15, ch4, '2098-06-15T14:00:00Z'),
+  ], {
+    availableAt: '2098-06-01T14:00:00Z',
+    previewAvailableAt: '2098-05-25T14:00:00Z',
+    releaseEvidence: {
+      releaseContractVersion: 2,
+      availableAt: '2098-06-01T14:00:00Z',
+      previewAvailableAt: '2098-05-25T14:00:00Z',
+    },
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 1,
+      finalizedChallengeIds: [ch1._id, ch2._id, ch3._id, ch4._id],
+    },
+    discoveries: [
+      {
+        _key: 'alpha',
+        discoverySlug: 'secret-alpha-motif',
+        title: 'Secret Alpha Title',
+        qualifyingChallengeIds: [ch1._id, ch2._id],
+        rawCardRef: cardA._id,
+        card: cardA,
+      },
+      {
+        _key: 'beta',
+        discoverySlug: 'secret-beta-motif',
+        title: 'Secret Beta Title',
+        // ch1 contributes to BOTH alpha and beta; ch4 is in batch 2
+        qualifyingChallengeIds: [ch1._id, ch4._id],
+        rawCardRef: cardB._id,
+        card: cardB,
+      },
+      {
+        _key: 'held',
+        discoverySlug: 'held-unpublished-motif',
+        title: 'Held Card Discovery Should Stay Hidden',
+        qualifyingChallengeIds: [ch3._id],
+        rawCardRef: cardHeld._id,
+        card: cardHeld,
+      },
+    ],
+    fullMonthCard: {
+      title: 'Complete June',
+      rawCardRef: cardFull._id,
+      card: cardFull,
+    },
+  })
+
+  // 1. Preview exposes zero discoveries, slugs, titles, or Cards
+  const atPreview = Date.parse('2098-05-26T14:00:00Z')
+  const preview = validateAndProjectMonthPreview(
+    v2Month, ym, { authorizedLocalDate: '2098-05-26', effectiveTimeZone: 'UTC' }, atPreview,
+  )
+  assert.equal(preview.ok, true)
+  const previewJson = JSON.stringify(preview)
+  for (const secret of ['secret-alpha-motif', 'Secret Alpha Title', 'secret-beta-motif', 'Secret Beta Title', 'held-unpublished-motif', 'full-crown', 'cdn.sanity.io']) {
+    assert.equal(previewJson.includes(secret), false, `Preview leaked ${secret}`)
+  }
+
+  // 2. Detail at Batch 1 (June 5): thematic summaries are anonymous (no titles, no descriptive slugs),
+  // held Card discovery is withheld without breaking teaching, fullMonth is LAST with targetCount 4 (not 3!)
+  const atBatch1 = Date.parse('2098-06-05T14:00:00Z')
+  const ctxBatch1 = { authorizedLocalDate: '2098-06-05', effectiveTimeZone: 'UTC' }
+  const detail = validateAndProjectMonthDetail(
+    v2Month, ym, ctxBatch1, { sanityProjectId: '80016lrq', sanityDataset: 'staging' }, atBatch1,
+  )
+  assert.equal(detail.ok, true)
+  if (!detail.ok) return
+  assert.equal(detail.document.month.totalChallenges, 3)
+  assert.deepEqual(detail.document.month.discoveries, [
+    { discoveryId: `hidden:${ym}:1`, kind: 'thematic', targetCount: 2 },
+    { discoveryId: `hidden:${ym}:2`, kind: 'thematic', targetCount: 2 },
+    { discoveryId: `discovery:${ym}:full-month`, kind: 'fullMonth', title: 'Complete June', targetCount: 4 },
+  ])
+  const detailJson = JSON.stringify(detail.document)
+  for (const secret of ['secret-alpha-motif', 'Secret Alpha Title', 'secret-beta-motif', 'Secret Beta Title', 'held-unpublished-motif', 'Held Card Discovery', 'full-crown', 'cdn.sanity.io', 'accessibleTranscription']) {
+    assert.equal(detailJson.includes(secret), false, `Month detail leaked ${secret}`)
+  }
+
+  // 3. Finishing shared Challenge ch1 advances BOTH anonymous discoveries (1 of 2 each) without revealing either
+  const afterCh1 = evaluateMonthProgress(
+    v2Month, ym, ctxBatch1, [`cms:${ch1._id}`], { sanityProjectId: '80016lrq', sanityDataset: 'staging' }, atBatch1,
+  )
+  assert.equal(afterCh1.ok, true)
+  if (!afterCh1.ok) return
+  assert.equal(afterCh1.document.thematicEarnedCount, 0)
+  assert.equal(afterCh1.document.thematicTotalCount, 2)
+  assert.deepEqual(afterCh1.document.discoveries, [
+    { discoveryId: `hidden:${ym}:1`, kind: 'thematic', achievedCount: 1, targetCount: 2, isEarned: false },
+    { discoveryId: `hidden:${ym}:2`, kind: 'thematic', achievedCount: 1, targetCount: 2, isEarned: false },
+    { discoveryId: `discovery:${ym}:full-month`, kind: 'fullMonth', title: 'Complete June', achievedCount: 1, targetCount: 4, isEarned: false },
+  ])
+  assert.equal(JSON.stringify(afterCh1.document).includes('Secret Alpha Title'), false)
+  assert.equal(JSON.stringify(afterCh1.document).includes('secret-alpha-motif'), false)
+
+  // 4. Completing all 3 Batch 1 Challenges (and even forging future ch4!) earns ONLY Alpha,
+  // keeps Beta anonymous at 1 of 2, and does NOT prematurely earn full-month (3 of 4)!
+  const afterBatch1All = evaluateMonthProgress(
+    v2Month,
+    ym,
+    ctxBatch1,
+    [`cms:${ch1._id}`, `cms:${ch2._id}`, `cms:${ch3._id}`, `cms:${ch4._id}`],
+    { sanityProjectId: '80016lrq', sanityDataset: 'staging' },
+    atBatch1,
+  )
+  assert.equal(afterBatch1All.ok, true)
+  if (!afterBatch1All.ok) return
+  assert.equal(afterBatch1All.document.thematicEarnedCount, 1)
+  assert.equal(afterBatch1All.document.discoveries[0].isEarned, true)
+  assert.equal(afterBatch1All.document.discoveries[0].discoveryId, `discovery:${ym}:secret-alpha-motif`)
+  assert.equal(afterBatch1All.document.discoveries[0].title, 'Secret Alpha Title')
+  assert.equal(afterBatch1All.document.discoveries[0].awardId, `card:monthly:${ym}:secret-alpha-motif`)
+  assert.equal(afterBatch1All.document.discoveries[0].earnedCard?.cardDocumentId, cardA._id)
+  // Beta stays anonymous & unearned
+  assert.deepEqual(afterBatch1All.document.discoveries[1], {
+    discoveryId: `hidden:${ym}:2`, kind: 'thematic', achievedCount: 1, targetCount: 2, isEarned: false,
+  })
+  // Full-month stays unearned at 3 of 4 (never prematurely awarded on Batch 1!)
+  assert.equal(afterBatch1All.document.discoveries[2].kind, 'fullMonth')
+  assert.equal(afterBatch1All.document.discoveries[2].achievedCount, 3)
+  assert.equal(afterBatch1All.document.discoveries[2].targetCount, 4)
+  assert.equal(afterBatch1All.document.discoveries[2].isEarned, false)
+  assert.equal(afterBatch1All.document.discoveries[2].earnedCard, undefined)
+  assert.equal(JSON.stringify(afterBatch1All.document).includes('Secret Beta Title'), false)
+  assert.equal(JSON.stringify(afterBatch1All.document).includes('full-crown'), false)
+
+  // 5. Once Batch 2 opens (June 15) and ch4 is completed -> Beta AND Full-Month are earned!
+  const atBatch2 = Date.parse('2098-06-15T14:00:00Z')
+  const ctxBatch2 = { authorizedLocalDate: '2098-06-15', effectiveTimeZone: 'UTC' }
+  const afterAll = evaluateMonthProgress(
+    v2Month,
+    ym,
+    ctxBatch2,
+    [`cms:${ch1._id}`, `cms:${ch2._id}`, `cms:${ch3._id}`, `cms:${ch4._id}`],
+    { sanityProjectId: '80016lrq', sanityDataset: 'staging' },
+    atBatch2,
+  )
+  assert.equal(afterAll.ok, true)
+  if (!afterAll.ok) return
+  assert.equal(afterAll.document.thematicEarnedCount, 2)
+  assert.equal(afterAll.document.discoveries[1].isEarned, true)
+  assert.equal(afterAll.document.discoveries[1].title, 'Secret Beta Title')
+  assert.equal(afterAll.document.discoveries[1].earnedCard?.cardDocumentId, cardB._id)
+  assert.equal(afterAll.document.discoveries[2].isEarned, true)
+  assert.equal(afterAll.document.discoveries[2].awardId, `card:monthly:${ym}:full-month`)
+  assert.equal(afterAll.document.discoveries[2].earnedCard?.cardDocumentId, cardFull._id)
+
+  // 6. Unfinalized v2 month: ordinary teaching and thematic Discoveries still deliver,
+  // while fullMonthCard is conservatively withheld (never prematurely awarded).
+  const unfinalizedMonth = { ...v2Month, rosterFinalization: undefined }
+  const unfinalizedProg = evaluateMonthProgress(
+    unfinalizedMonth,
+    ym,
+    ctxBatch2,
+    [`cms:${ch1._id}`, `cms:${ch2._id}`, `cms:${ch3._id}`, `cms:${ch4._id}`],
+    { sanityProjectId: '80016lrq', sanityDataset: 'staging' },
+    atBatch2,
+  )
+  assert.equal(unfinalizedProg.ok, true)
+  if (unfinalizedProg.ok) {
+    assert.equal(unfinalizedProg.document.discoveries.length, 2)
+    assert.equal(unfinalizedProg.document.discoveries.every(d => d.kind === 'thematic'), true)
+    assert.equal(JSON.stringify(unfinalizedProg.document).includes('full-crown'), false)
+  }
+
+  // 7. Duplicate Card linked across two discoveries fails closed for both without breaking teaching
+  const dupMonth = {
+    ...v2Month,
+    discoveries: [
+      { ...v2Month.discoveries[0] },
+      { ...v2Month.discoveries[1], rawCardRef: cardA._id, card: cardA },
+    ],
+  }
+  const dupDetail = validateAndProjectMonthDetail(
+    dupMonth, ym, ctxBatch2, { sanityProjectId: '80016lrq', sanityDataset: 'staging' }, atBatch2,
+  )
+  assert.equal(dupDetail.ok, true)
+  if (dupDetail.ok) {
+    assert.equal(dupDetail.document.month.totalChallenges, 4)
+    assert.equal(dupDetail.document.month.discoveries.length, 1)
+    assert.equal(dupDetail.document.month.discoveries[0].kind, 'fullMonth')
+  }
+
+  // 8. Finalized roster commitment integrity: v1 with formally withdrawn slot suppresses fullMonth;
+  // v2 missing priorRosters suppresses fullMonth; valid v2 amendment WITH priorRosters activates fullMonth;
+  // emergency individual Challenge withdrawal shrinks active requirement without breaking v1.
+  const withdrawnSlotV1 = {
+    ...v2Month,
+    slots: [
+      v2Month.slots[0],
+      v2Month.slots[1],
+      v2Month.slots[2],
+      makeWithdrawnSlot(ym, 15, ch4._id),
+    ],
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 1,
+      finalizedChallengeIds: [ch1._id, ch2._id, ch3._id],
+    },
+  }
+  const withdrawnV1Detail = validateAndProjectMonthDetail(
+    withdrawnSlotV1, ym, ctxBatch2, { sanityProjectId: '80016lrq', sanityDataset: 'staging' }, atBatch2,
+  )
+  assert.equal(withdrawnV1Detail.ok, true)
+  if (withdrawnV1Detail.ok) {
+    assert.equal(withdrawnV1Detail.document.month.discoveries.some(d => d.kind === 'fullMonth'), false)
+  }
+
+  const missingPriorV2 = {
+    ...withdrawnSlotV1,
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 2,
+      finalizedChallengeIds: [ch1._id, ch2._id, ch3._id],
+      priorRosters: [],
+    },
+  }
+  const missingPriorV2Detail = validateAndProjectMonthDetail(
+    missingPriorV2, ym, ctxBatch2, { sanityProjectId: '80016lrq', sanityDataset: 'staging' }, atBatch2,
+  )
+  assert.equal(missingPriorV2Detail.ok, true)
+  if (missingPriorV2Detail.ok) {
+    assert.equal(missingPriorV2Detail.document.month.discoveries.some(d => d.kind === 'fullMonth'), false)
+  }
+
+  const validAmendedV2 = {
+    ...withdrawnSlotV1,
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 2,
+      finalizedAt: '2098-06-16T00:00:00Z',
+      finalizedChallengeIds: [ch1._id, ch2._id, ch3._id],
+      priorRosters: [
+        {
+          rosterVersion: 1,
+          finalizedChallengeIds: [ch1._id, ch2._id, ch3._id, ch4._id],
+          supersededAt: '2098-06-16T00:00:00Z',
+          reason: 'Emergency slot withdrawal',
+        },
+      ],
+    },
+  }
+  const validAmendedV2Prog = evaluateMonthProgress(
+    validAmendedV2,
+    ym,
+    ctxBatch2,
+    [`cms:${ch1._id}`, `cms:${ch2._id}`, `cms:${ch3._id}`],
+    { sanityProjectId: '80016lrq', sanityDataset: 'staging' },
+    atBatch2,
+  )
+  assert.equal(validAmendedV2Prog.ok, true)
+  if (validAmendedV2Prog.ok) {
+    const fullDisc = validAmendedV2Prog.document.discoveries.find(d => d.kind === 'fullMonth')
+    assert.ok(fullDisc)
+    assert.equal(fullDisc.targetCount, 3)
+    assert.equal(fullDisc.isEarned, true)
+  }
+
+  // Emergency individual Challenge withdrawal on v1 suppresses that Challenge and shrinks active target cleanly
+  const emergencyWithdrawnV1 = {
+    ...v2Month,
+    slots: [
+      v2Month.slots[0],
+      v2Month.slots[1],
+      v2Month.slots[2],
+      { ...v2Month.slots[3], challenge: { ...ch4, withdrawn: true } },
+    ],
+  }
+  const emergencyProg = evaluateMonthProgress(
+    emergencyWithdrawnV1,
+    ym,
+    ctxBatch2,
+    [`cms:${ch1._id}`, `cms:${ch2._id}`, `cms:${ch3._id}`],
+    { sanityProjectId: '80016lrq', sanityDataset: 'staging' },
+    atBatch2,
+  )
+  assert.equal(emergencyProg.ok, true)
+  if (emergencyProg.ok) {
+    const fullDisc = emergencyProg.document.discoveries.find(d => d.kind === 'fullMonth')
+    assert.ok(fullDisc)
+    assert.equal(fullDisc.targetCount, 3)
+    assert.equal(fullDisc.isEarned, true)
+  }
+
+  // 9. Amended Discovery correlation via earnedProofs: forged/guessed proof returns identical anonymous response
+  // (zero slug oracle), while genuine prior-earn proof with exact CDN imageUrl correlates canonical ID without re-awarding.
+  const amendedAlphaMonth = {
+    ...v2Month,
+    discoveries: [
+      { ...v2Month.discoveries[0], qualifyingChallengeIds: [ch1._id, ch2._id, ch3._id] },
+      v2Month.discoveries[1],
+    ],
+  }
+  const forgedProofProg = evaluateMonthProgress(
+    amendedAlphaMonth,
+    ym,
+    ctxBatch2,
+    [`cms:${ch1._id}`, `cms:${ch2._id}`],
+    { sanityProjectId: '80016lrq', sanityDataset: 'staging' },
+    atBatch2,
+    [
+      {
+        discoveryId: `discovery:${ym}:secret-alpha-motif`,
+        cardDocumentId: cardA._id,
+        imageUrl: 'https://cdn.sanity.io/images/80016lrq/staging/wrong-guessed-hash-1200x1600.png',
+      },
+    ],
+  )
+  assert.equal(forgedProofProg.ok, true)
+  if (forgedProofProg.ok) {
+    assert.equal(forgedProofProg.document.discoveries[0].discoveryId, `hidden:${ym}:1`)
+    assert.equal(forgedProofProg.document.discoveries[0].title, undefined)
+    assert.equal(JSON.stringify(forgedProofProg.document).includes('Secret Alpha Title'), false)
+  }
+
+  const validProofProg = evaluateMonthProgress(
+    amendedAlphaMonth,
+    ym,
+    ctxBatch2,
+    [`cms:${ch1._id}`, `cms:${ch2._id}`],
+    { sanityProjectId: '80016lrq', sanityDataset: 'staging' },
+    atBatch2,
+    [
+      {
+        discoveryId: `discovery:${ym}:secret-alpha-motif`,
+        cardDocumentId: cardA._id,
+        imageUrl: (cardA.artwork as { url: string }).url,
+      },
+    ],
+  )
+  assert.equal(validProofProg.ok, true)
+  if (validProofProg.ok) {
+    assert.equal(validProofProg.document.discoveries[0].discoveryId, `discovery:${ym}:secret-alpha-motif`)
+    assert.equal(validProofProg.document.discoveries[0].title, 'Secret Alpha Title')
+    assert.equal(validProofProg.document.discoveries[0].achievedCount, 2)
+    assert.equal(validProofProg.document.discoveries[0].targetCount, 3)
+    assert.equal(validProofProg.document.discoveries[0].isEarned, false)
+    assert.equal(validProofProg.document.discoveries[0].awardId, undefined)
+    assert.equal(validProofProg.document.discoveries[0].earnedCard, undefined)
+  }
+})

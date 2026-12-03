@@ -135,7 +135,7 @@ test('draft, held, withdrawn, unlicensed-artwork, blank-citation, mis-categorise
     held: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { publicationStatus: 'held' }),
     withdrawn: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { withdrawn: true }),
     unlicensedArt: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { rightsAndAttribution: { attribution: 'x', rightsStatus: 'x', usageRightsConfirmed: false } }),
-    blankCitation: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { scriptureCitation: { book: '  ', reference: 'John 1:1', translation: 'WEBP' } }),
+    blankCitation: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { scriptureCitation: { reference: '  ', translation: 'WEBP' } }),
     wrongCategory: makeCard(`${YM}-shepherd-theme`, 'monthlyFull', YM),
     wrongMonth: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', '2026-08'),
     wrongProjectArt: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { artwork: { url: 'https://cdn.sanity.io/images/otherproj/staging/x-1x1.png' } }),
@@ -250,18 +250,173 @@ test('malformed Welcome content prevents trusted award admission without editori
   assert.doesNotMatch(JSON.stringify(rejected), /INVALID_WELCOME_SENTINEL|trusted-2026-09/)
 })
 
-test('v2 versioned month defers with deferVersionedMonth even when legacy rosterFinalization and Cards exist', () => {
+test('v2 versioned month defers when nowTime is absent, admits valid thematic/finalized full-month awards, and withholds unfinalized or future-batch awards', () => {
   const legacyMonth = makeTrustedMonth(YM)
-  const v2Month = {
+  const v2WithoutNow = {
     ...legacyMonth,
     releaseContractVersion: 2,
     availableAt: `${YM}-01T14:00:00Z`,
     releaseEvidence: { releaseContractVersion: 2, availableAt: `${YM}-01T14:00:00Z` },
   }
-  const decision = decide({
+  const decisionWithoutNow = decide({
     awardId: 'card:monthly:' + YM + ':full-month',
     completedChallengeIds: [canonical(YM, 1), canonical(YM, 2), canonical(YM, 3)],
-    month: found(v2Month),
+    month: found(v2WithoutNow),
   })
-  assert.deepEqual(decision, { decision: 'deferVersionedMonth' })
+  assert.deepEqual(decisionWithoutNow, { decision: 'deferVersionedMonth' })
+
+  // Valid v2 month with 2 scheduled slots (day 1 released now, day 15 in batch 2)
+  const ch1 = {
+    _id: challengeId(YM, 1),
+    _type: 'challenge',
+    title: 'V2 Day 1',
+    slug: 'v2-day-1',
+    challengeType: 'teaching',
+    releasePolicy: 'monthly',
+    challengeReleaseEvidence: { releasePolicy: 'monthly' },
+    withdrawn: false,
+    primaryScripture: { reference: 'Psalm 23:1', translation: 'WEBP', textStatus: 'referenceOnly', practiceStatus: 'notConfigured' },
+    screens: [{ _key: 's1', _type: 'challengeScreen', blocks: [{ _key: 'b1', _type: 'statementBlock', text: 'Teaching.' }] }],
+    companionLinks: null,
+    assignedMonthIds: [`month-${YM}`],
+  }
+  const ch15 = { ...ch1, _id: challengeId(YM, 15), title: 'V2 Day 15', slug: 'v2-day-15' }
+  const v2Valid = {
+    _id: `month-${YM}`,
+    _type: 'monthlyPublication',
+    yearMonth: YM,
+    year: 2026,
+    month: 9,
+    title: 'V2 Trusted Month',
+    publicationStatus: 'scheduled',
+    withdrawn: false,
+    releaseContractVersion: 2,
+    availableAt: `${YM}-01T14:00:00Z`,
+    releaseEvidence: { releaseContractVersion: 2, availableAt: `${YM}-01T14:00:00Z` },
+    introduction: legacyMonth.introduction,
+    slots: [
+      { _key: 'day-01', dayOfMonth: 1, date: `${YM}-01`, slotStatus: 'scheduled', rawChallengeRef: ch1._id, slotReleaseEvidence: { challenge: { _ref: ch1._id } }, challenge: ch1 },
+      { _key: 'day-15', dayOfMonth: 15, date: `${YM}-15`, slotStatus: 'scheduled', rawChallengeRef: ch15._id, availableAt: `${YM}-15T14:00:00Z`, slotReleaseEvidence: { challenge: { _ref: ch15._id }, availableAt: `${YM}-15T14:00:00Z` }, challenge: ch15 },
+    ],
+    discoveries: [
+      {
+        _key: 'v2-theme',
+        discoverySlug: 'v2-theme',
+        title: 'V2 Theme',
+        qualifyingChallengeIds: [ch1._id],
+        rawCardRef: `card-${YM}-v2-theme`,
+        card: makeCard(`${YM}-v2-theme`, 'monthlyThematic', YM),
+      },
+    ],
+    fullMonthCard: {
+      title: 'Complete September',
+      rawCardRef: `card-${YM}-v2-full`,
+      card: makeCard(`${YM}-v2-full`, 'monthlyFull', YM),
+    },
+  }
+
+  // Thematic award admitted without requiring rosterFinalization
+  const thematicAdmit = decide({
+    awardId: `card:monthly:${YM}:v2-theme`,
+    completedChallengeIds: [canonical(YM, 1)],
+    month: found(v2Valid),
+    releasedThroughDate: `${YM}-05`,
+    nowTime: Date.parse(`${YM}-06T00:00:00Z`),
+  })
+  assert.equal(thematicAdmit.decision, 'admit')
+
+  // Unfinalized full-month defers safely
+  const unfinalizedFull = decide({
+    awardId: `card:monthly:${YM}:full-month`,
+    completedChallengeIds: [canonical(YM, 1), canonical(YM, 15)],
+    month: found(v2Valid),
+    releasedThroughDate: `${YM}-20`,
+    nowTime: Date.parse(`${YM}-21T00:00:00Z`),
+  })
+  assert.equal(unfinalizedFull.decision, 'defer')
+
+  // Finalized v2 month: batch 1 alone defers full-month; after batch 2 releases it admits!
+  const v2Finalized = {
+    ...v2Valid,
+    rosterFinalization: { isFinalized: true, rosterVersion: 1, finalizedChallengeIds: [ch1._id, ch15._id] },
+  }
+  const batch1Full = decide({
+    awardId: `card:monthly:${YM}:full-month`,
+    completedChallengeIds: [canonical(YM, 1), canonical(YM, 15)],
+    month: found(v2Finalized),
+    releasedThroughDate: `${YM}-05`,
+    nowTime: Date.parse(`${YM}-06T00:00:00Z`),
+  })
+  assert.equal(batch1Full.decision, 'defer')
+
+  const batch2Full = decide({
+    awardId: `card:monthly:${YM}:full-month`,
+    completedChallengeIds: [canonical(YM, 1), canonical(YM, 15)],
+    month: found(v2Finalized),
+    releasedThroughDate: `${YM}-20`,
+    nowTime: Date.parse(`${YM}-21T00:00:00Z`),
+  })
+  assert.equal(batch2Full.decision, 'admit')
+
+  // v2 amended roster v2 missing priorRosters defers full-month; WITH valid priorRosters admits over remaining active slots
+  const v2AmendedNoPrior = {
+    ...v2Valid,
+    slots: [
+      v2Valid.slots[0],
+      {
+        _key: 'day-15',
+        dayOfMonth: 15,
+        date: `${YM}-15`,
+        slotStatus: 'withdrawn',
+        rawChallengeRef: ch15._id,
+        withdrawalReason: 'Emergency withdrawal',
+        hasWithdrawalReason: true,
+        slotReleaseEvidence: { challenge: { _ref: ch15._id } },
+        challenge: null,
+      },
+    ],
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 2,
+      finalizedChallengeIds: [ch1._id],
+      priorRosters: [],
+    },
+  }
+  const noPriorFull = decide({
+    awardId: `card:monthly:${YM}:full-month`,
+    completedChallengeIds: [canonical(YM, 1)],
+    month: found(v2AmendedNoPrior),
+    releasedThroughDate: `${YM}-20`,
+    nowTime: Date.parse(`${YM}-21T00:00:00Z`),
+  })
+  assert.equal(noPriorFull.decision, 'defer')
+
+  const v2AmendedWithPrior = {
+    ...v2AmendedNoPrior,
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 2,
+      finalizedAt: `${YM}-16T00:00:00Z`,
+      finalizedChallengeIds: [ch1._id],
+      priorRosters: [
+        {
+          rosterVersion: 1,
+          finalizedChallengeIds: [ch1._id, ch15._id],
+          supersededAt: `${YM}-16T00:00:00Z`,
+          reason: 'Emergency withdrawal',
+        },
+      ],
+    },
+  }
+  const withPriorFull = decide({
+    awardId: `card:monthly:${YM}:full-month`,
+    completedChallengeIds: [canonical(YM, 1)],
+    month: found(v2AmendedWithPrior),
+    releasedThroughDate: `${YM}-20`,
+    nowTime: Date.parse(`${YM}-21T00:00:00Z`),
+  })
+  assert.equal(withPriorFull.decision, 'admit')
+  if (withPriorFull.decision === 'admit') {
+    assert.equal(withPriorFull.attestation.rosterVersion, 2)
+  }
 })

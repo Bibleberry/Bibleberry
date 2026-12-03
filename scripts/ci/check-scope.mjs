@@ -51,7 +51,7 @@ const READER_PATTERNS = [
   /^wrangler.*\.jsonc$/,
   /^playwright.*\.config\.ts$/,
   /^scripts\/(?!ios-simulator-smoke\.py$|ci\/).*/,
-  /^tests\/(?!ci\/)/, // All non-CI test directories (cardViewer, monthAccessibility, announcements, performance, smoke, etc.)
+  /^tests\/(?!ci\/|studioAuthoring\/)/, // Reader suites outside CI-policy and Studio-only tests.
 ];
 
 /**
@@ -104,6 +104,7 @@ export const TARGET_PATTERNS = {
   studio: [
     ...UNIVERSAL_PATTERNS,
     /^studio\//,
+    /^tests\/studioAuthoring\//,
     /^src\/gateway\/fixtures\//,
     // studio/tests/readinessGatewayParity.test.ts runs gateway month validation against Studio readiness.
     /^src\/gateway\/[^/]+\.ts$/,
@@ -128,6 +129,8 @@ export const TARGET_PATTERNS = {
     /^src\/types\//,
     /^src\/utils\//,
     /^tests\/gateway\//,
+    // The roster-parity gateway test imports the shared trusted-month fixtures.
+    /^tests\/accountVerification\/fixtures\.ts$/,
     /^wrangler.*\.jsonc$/,
   ],
   'collections-browser': [

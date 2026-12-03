@@ -160,6 +160,10 @@ test('CI scope evaluation: Studio-only PR runs studio and reader-core lint but s
   const studioResult = evaluateScope('studio', studioFiles, 'pull_request');
   assert.equal(studioResult.shouldRun, true);
 
+  const studioBrowserFile = 'tests/studioAuthoring/studio-authoring.spec.ts';
+  assert.equal(evaluateScope('studio', [studioBrowserFile], 'pull_request').shouldRun, true);
+  assert.equal(evaluateScope('reader', [studioBrowserFile], 'pull_request').shouldRun, false);
+
   const readerResult = evaluateScope('reader', studioFiles, 'pull_request');
   assert.equal(readerResult.shouldRun, false);
 

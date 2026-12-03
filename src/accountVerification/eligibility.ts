@@ -32,6 +32,8 @@ export interface EvaluateClaimInput {
   readonly sanityProjectId: string
   /** Server-controlled civil date (UTC-12 universal floor). */
   readonly releasedThroughDate: string
+  /** Server-controlled UTC instant (ms) required for version 2 monthly release checks. */
+  readonly nowTime?: number
   readonly verificationKey: string
 }
 
@@ -57,7 +59,8 @@ export function evaluateClaimEligibility(input: EvaluateClaimInput): ClaimEligib
     return { decision: 'defer', reason: 'monthNotFound' }
   }
 
-  if (isPlainObject(input.month.document) && monthlyReleaseContract(input.month.document) === 'v2') {
+  const isV2Month = isPlainObject(input.month.document) && monthlyReleaseContract(input.month.document) === 'v2'
+  if (isV2Month && (typeof input.nowTime !== 'number' || !Number.isFinite(input.nowTime))) {
     return { decision: 'deferVersionedMonth' }
   }
 
@@ -67,6 +70,7 @@ export function evaluateClaimEligibility(input: EvaluateClaimInput): ClaimEligib
     input.releasedThroughDate,
     input.completedChallengeIds,
     { sanityProjectId: input.sanityProjectId, sanityDataset: input.month.dataset },
+    input.nowTime,
   )
   if (!evaluation.ok) {
     // `embargoed` is also returned for a month that is not `scheduled`; only the server date

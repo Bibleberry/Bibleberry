@@ -49,12 +49,13 @@ export async function persistGatewayMonthProgressAwards(
 
   const { progress, serverContext } = result
   if (expectedMonthId !== undefined && progress.monthId !== expectedMonthId) return 0
-  if (progress.releaseContractVersion === 2 || progress.rosterVersion === undefined) return 0
+  if (progress.releaseContractVersion !== 2 && progress.rosterVersion === undefined) return 0
   const awards = admitGatewayMonthProgressAwards({
     ok: true,
+    ...(progress.releaseContractVersion === 2 ? { releaseContractVersion: 2 as const } : {}),
     serverContext,
     monthId: progress.monthId,
-    rosterVersion: progress.rosterVersion,
+    ...(progress.rosterVersion !== undefined ? { rosterVersion: progress.rosterVersion } : {}),
     completedInMonthCount: progress.completedInMonthCount,
     totalChallenges: progress.totalChallenges,
     thematicEarnedCount: progress.thematicEarnedCount,

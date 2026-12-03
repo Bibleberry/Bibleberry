@@ -22,7 +22,7 @@ export interface GatewayEarnedScriptureCardInput {
   readonly illustrationAlt: string
   readonly accessibleTranscription: string
   readonly scripture: {
-    readonly book: string
+    readonly book?: string
     readonly reference: string
     readonly translation: string
   }
@@ -36,7 +36,7 @@ export interface GatewayEarnedScriptureCardInput {
 export interface GatewayMonthProgressDiscoveryInput {
   readonly discoveryId: string
   readonly kind: 'thematic' | 'fullMonth'
-  readonly title: string
+  readonly title?: string
   readonly achievedCount: number
   readonly targetCount: number
   readonly isEarned: boolean
@@ -186,7 +186,7 @@ export function validateEarnedCardSnapshot(
   const book = normalizeNonEmptyString(rawCard.scripture.book)
   const reference = normalizeNonEmptyString(rawCard.scripture.reference)
   const translation = normalizeNonEmptyString(rawCard.scripture.translation)
-  if (!book || !reference || !translation) return null
+  if (!reference || !translation) return null
 
   const attribution = normalizeNonEmptyString(rawCard.attribution)
   const rightsStatus = normalizeNonEmptyString(rawCard.rightsStatus)
@@ -207,7 +207,7 @@ export function validateEarnedCardSnapshot(
     illustrationAlt,
     accessibleTranscription,
     scripture: Object.freeze({
-      book,
+      ...(book ? { book } : {}),
       reference,
       translation,
     }),
@@ -233,8 +233,15 @@ export function admitGatewayMonthProgressAwards(
   if (!isPlainObject(response) || response.ok !== true) {
     return Object.freeze([])
   }
-  // Version 2 monthly awards are explicitly deferred until versioned award rule commitment exists.
-  if (response.releaseContractVersion === 2 || response.rosterVersion === undefined) {
+  const isV2 = response.releaseContractVersion === 2
+  const hasValidLegacyRoster =
+    typeof response.rosterVersion === 'number'
+    && Number.isInteger(response.rosterVersion)
+    && response.rosterVersion >= 1
+  if (isV2 && response.rosterVersion !== undefined) {
+    return Object.freeze([])
+  }
+  if (!isV2 && !hasValidLegacyRoster) {
     return Object.freeze([])
   }
 
@@ -396,7 +403,7 @@ export type CombinedDiscoveryProgress =
   | {
       readonly discoveryId: string
       readonly kind: MonthlyAwardKind
-      readonly title: string
+      readonly title?: string
       readonly achievedCount: number
       readonly targetCount: number
       readonly effectiveEarned: false
@@ -453,7 +460,7 @@ export function combineGatewayProgressWithStoredAwards(
         Object.freeze({
           discoveryId: discovery.discoveryId,
           kind: discovery.kind,
-          title: discovery.title,
+          ...(discovery.title ? { title: discovery.title } : {}),
           achievedCount: discovery.achievedCount,
           targetCount: discovery.targetCount,
           effectiveEarned: false,
@@ -474,7 +481,7 @@ export function combineGatewayProgressWithStoredAwards(
         Object.freeze({
           discoveryId: parsedDiscovery.discoveryId,
           kind: parsedDiscovery.kind,
-          title: discovery.title,
+          ...(discovery.title ? { title: discovery.title } : {}),
           achievedCount: discovery.achievedCount,
           targetCount: discovery.targetCount,
           effectiveEarned: false,
@@ -493,12 +500,16 @@ export function combineGatewayProgressWithStoredAwards(
       storedAward?.cardDocumentId
       ?? earnedCard?.cardDocumentId
       ?? (gatewayIsEarned ? parseCardDocumentId(discovery.reservedCardId) ?? undefined : undefined)
+    const resolvedTitle =
+      discovery.title
+      ?? earnedCard?.title
+      ?? (parsedDiscovery.kind === 'fullMonth' ? 'Full-Month Scripture Card' : 'Monthly Discovery')
 
     results.push(
       Object.freeze({
         discoveryId: parsedDiscovery.discoveryId,
         kind: parsedDiscovery.kind,
-        title: discovery.title,
+        title: resolvedTitle,
         achievedCount: discovery.achievedCount,
         targetCount: discovery.targetCount,
         effectiveEarned: true,

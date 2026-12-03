@@ -1290,10 +1290,11 @@ test('completes the connected M1a current-Month walkthrough with context restora
   const discoveriesTop = (await discoveriesRegion.boundingBox())!.y
   expect(discoveriesTop).toBeLessThan((await challengesRegion.boundingBox())!.y)
 
-  // Before finishing: ticker is 0 of 30, unearned discoveries show title + progress only with zero Card art, and Coming Soon is locked
+  // Before finishing: ticker is 0 of 30, unearned thematic discoveries are anonymous (? + progress bar only, no title/Card art), full-month goal stays identified, and Coming Soon is locked
   const ticker = page.getByLabel('Monthly completion progress')
   await expect(ticker).toContainText('0 of 30')
-  await expect(page.getByRole('progressbar', { name: 'November reading progress' })).toHaveAttribute('aria-valuetext', '0 of 1')
+  await expect(page.getByRole('progressbar', { name: 'Monthly Discovery 1 progress' })).toHaveAttribute('aria-valuetext', '0 of 1')
+  await expect(discoveriesRegion).not.toContainText('November reading')
   await expect(page.getByRole('progressbar', { name: 'Complete November Study progress' })).toHaveAttribute('aria-valuetext', '0 of 30')
   await expect(page.locator('.month-discovery__earned-card')).toHaveCount(0)
   await expect(page.locator('img[src*="m1a-november-card"]')).toHaveCount(0)

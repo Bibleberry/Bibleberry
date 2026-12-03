@@ -379,13 +379,12 @@ function buildMonthDetail(yearMonth: string, title: string, phase: 'active' | 'h
   const discoveries = yearMonth === R06_CURRENT_MONTH
     ? [
         {
-          discoveryId: `discovery:${yearMonth}:r21-thematic`,
-          title: 'Synthetic Thematic Discovery',
+          discoveryId: `hidden:${yearMonth}:1`,
           kind: 'thematic' as const,
           targetCount: 7,
         },
         {
-          discoveryId: `discovery:${yearMonth}:r21-full-month`,
+          discoveryId: `discovery:${yearMonth}:full-month`,
           title: 'Synthetic Full Month Discovery',
           kind: 'fullMonth' as const,
           targetCount: daysInMonth,
@@ -393,8 +392,7 @@ function buildMonthDetail(yearMonth: string, title: string, phase: 'active' | 'h
       ]
     : [
         {
-          discoveryId: `discovery:${yearMonth}:r21-historical`,
-          title: 'Synthetic Historical Discovery',
+          discoveryId: `hidden:${yearMonth}:1`,
           kind: 'thematic' as const,
           targetCount: 5,
         },

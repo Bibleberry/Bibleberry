@@ -154,7 +154,13 @@ export function previewDelivery(pkg: LoadedPackage, target: { projectId: string;
         }
       }
       if (Array.isArray(month.raw.discoveries) && month.raw.discoveries.length) {
-        notes.push('Discoveries and Cards are stored, but earned-Card delivery for version 2 months is not implemented yet; teaching delivers without them')
+        notes.push('Thematic Discoveries deliver anonymously until earned once their linked Scripture Cards are released; teaching remains independent of Card availability')
+      }
+      if (isPlainObject(month.raw.fullMonthCard) && refOf(month.raw.fullMonthCard.card)) {
+        const finalized = isPlainObject(month.raw.rosterFinalization) && month.raw.rosterFinalization.isFinalized === true
+        if (!finalized) {
+          notes.push('fullMonthCard is linked, but rosterFinalization.isFinalized is not true; full-month awards stay withheld until the month roster is finalized')
+        }
       }
     } else if (contract === 'legacy') {
       notes.push('legacy month: every civil day needs a slot, the roster must be finalized and each Challenge opens on its own date. Prefer releaseContractVersion: 2')

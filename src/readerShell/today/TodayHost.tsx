@@ -7,7 +7,12 @@ import {
   type MonthDetailResult,
   type MonthGatewayProvider,
 } from '../../cms/reader/monthProvider.ts'
-import { formatCivilDateHeading, formatYearMonthHeading } from '../../components/month/monthScreenModel.ts'
+import { persistGatewayMonthProgressAwards } from '../../cms/reader/monthAwardReconciliation.ts'
+import {
+  extractCompletedCmsChallengeIdsForMonth,
+  formatCivilDateHeading,
+  formatYearMonthHeading,
+} from '../../components/month/monthScreenModel.ts'
 import { defaultGuestParticipationStore } from '../../participation/defaultGuestStore.ts'
 import type { ReaderParticipationStore } from '../../participation/store.ts'
 import type { CanonicalAwardId } from '../../participation/types.ts'
@@ -163,6 +168,49 @@ export function TodayHost({
     () => deriveTodayPrimaryAction({ currentMonth, participationData }),
     [currentMonth, participationData],
   )
+
+  const loadedMonthDetail = currentMonth.status === 'ready' ? currentMonth.month : null
+  const completedInCurrentMonthKey = useMemo(() => {
+    if (!loadedMonthDetail || !participationData || loadedMonthDetail.discoveries.length === 0) {
+      return ''
+    }
+    return extractCompletedCmsChallengeIdsForMonth(participationData, loadedMonthDetail.slots).join('|')
+  }, [loadedMonthDetail, participationData])
+
+  // Retroactively recognize already-completed qualifying Challenges whenever the current month
+  // has configured Discoveries and the reader has completed Challenges in that month.
+  // Never short-circuits on award count (a retained retired award cannot mask a newly added rule),
+  // and stays one-shot per (month, completed Challenge set) while award admission remains idempotent.
+  useEffect(() => {
+    if (!loadedMonthDetail || !completedInCurrentMonthKey) return
+    const controller = new AbortController()
+    const ids = completedInCurrentMonthKey.split('|')
+    void monthProvider
+      .loadMonthProgress(loadedMonthDetail.monthId, ids, {
+        signal: controller.signal,
+        timeZone: effectiveTimeZone,
+      })
+      .then(result => {
+        if (controller.signal.aborted) return
+        return persistGatewayMonthProgressAwards(
+          participationStore,
+          result,
+          loadedMonthDetail.monthId,
+        )
+      })
+      .catch(() => {
+        // Best-effort retroactive recognition; Today remains usable if progress refresh fails.
+      })
+    return () => {
+      controller.abort()
+    }
+  }, [
+    completedInCurrentMonthKey,
+    effectiveTimeZone,
+    loadedMonthDetail,
+    monthProvider,
+    participationStore,
+  ])
 
   const monthHeading = context ? formatYearMonthHeading(context.yearMonth) : null
   const participationUnavailable =

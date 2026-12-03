@@ -250,15 +250,13 @@ test('preserves stored earned artwork across network failure, stale gateway prog
       targetCount: 30,
     },
     {
-      discoveryId: 'discovery:2026-11:light-path',
+      discoveryId: 'hidden:2026-11:1',
       kind: 'thematic',
-      title: 'Lamp and Light',
       targetCount: 2,
     },
     {
-      discoveryId: 'discovery:2026-11:bread-of-life',
+      discoveryId: 'hidden:2026-11:2',
       kind: 'thematic',
-      title: 'Daily Bread',
       targetCount: 3,
     },
   ]
@@ -299,12 +297,11 @@ test('preserves stored earned artwork across network failure, stale gateway prog
     participationData,
   )
   assert.equal(offlinePresentations.length, 3)
-  assert.equal(offlinePresentations[0].discoveryId, 'discovery:2026-11:light-path')
-  assert.equal(offlinePresentations[0].earnedCard?.title, 'Lamp to My Feet')
-  assert.equal(offlinePresentations[0].earnedCard?.imageUrl, lightAward.earnedCard?.imageUrl)
-  assert.equal(offlinePresentations[1].discoveryId, 'discovery:2026-11:bread-of-life')
-  assert.equal(offlinePresentations[1].earnedCard?.title, 'The Bread of Life')
-  assert.equal(offlinePresentations[1].earnedCard?.imageUrl, breadAward.earnedCard?.imageUrl)
+  const offlineById = new Map(offlinePresentations.map(item => [item.discoveryId, item]))
+  assert.equal(offlineById.get('discovery:2026-11:light-path')?.earnedCard?.title, 'Lamp to My Feet')
+  assert.equal(offlineById.get('discovery:2026-11:light-path')?.earnedCard?.imageUrl, lightAward.earnedCard?.imageUrl)
+  assert.equal(offlineById.get('discovery:2026-11:bread-of-life')?.earnedCard?.title, 'The Bread of Life')
+  assert.equal(offlineById.get('discovery:2026-11:bread-of-life')?.earnedCard?.imageUrl, breadAward.earnedCard?.imageUrl)
   assert.equal(offlinePresentations[2].kind, 'fullMonth')
   assert.equal(offlinePresentations[2].hasCardDisplay, false)
 

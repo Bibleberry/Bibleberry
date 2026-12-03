@@ -1,5 +1,6 @@
 import {isReleasedCard} from '../../../src/gateway/publicationIntent'
 import {defineArrayMember, defineField, defineType} from 'sanity'
+import {CommaSeparatedMetadataInput} from '../../components/CommaSeparatedMetadataInput'
 import {
   ALLOWED_CARD_CATEGORIES,
   ASSET_REVISION_PATTERN,
@@ -76,7 +77,7 @@ export const scriptureCard = defineType({
       title: 'Public Card title',
       type: 'string',
       group: 'card',
-      description: 'Reader-facing Scripture Card title shown in the Field Notebook and earned-card viewer.',
+      description: 'Title readers see in Collections and when they open the earned Card.',
       validation: Rule =>
         Rule.required().custom(value =>
           isNonEmptyString(value) ? true : 'Provide a non-empty public Card title.',
@@ -87,16 +88,20 @@ export const scriptureCard = defineType({
       title: 'Internal editorial title',
       type: 'string',
       group: 'card',
-      description: 'Optional Studio-only working label when editors want a separate internal reference title.',
+      hidden: true,
+      readOnly: true,
     }),
     defineField({
       name: 'slug',
       title: 'Immutable Card slug',
       type: 'slug',
       group: 'card',
-      options: {source: 'title', maxLength: 96},
-      description:
-        'Lowercase hyphenated identifier (for example, 2027-03-vineyard-imagery). Document _id must match card-<slug>. Do not change after awards or monthly links exist.',
+      readOnly: ({document, value}) =>
+        typeof document?._id === 'string'
+        && typeof value?.current === 'string'
+        && SLUG_TOKEN_PATTERN.test(value.current)
+        && stripDraftPrefix(document._id) === deterministicCardIdFromSlug(value.current),
+      description: 'Set when the Card is opened by slug. The slug identifies this Card in links and earned collections.',
       validation: Rule =>
         Rule.required().custom(value => {
           const current = (value as {current?: unknown} | undefined)?.current
@@ -113,7 +118,7 @@ export const scriptureCard = defineType({
       group: 'card',
       options: {hotspot: false},
       description:
-        'Primary editorial artifact containing the illustration and baked-in biblical text/explanation. Do not recreate a second visual layout in separate fields.',
+        'Primary editorial artifact containing the illustration and baked-in biblical text/explanation. Preferred editorial convention: portrait PNG, 3:4 aspect ratio, targeting 1200 × 1600 px (advisory only, not a hard upload validation constraint). Do not recreate a second visual layout in separate fields.',
       validation: Rule =>
         Rule.required().custom(value => {
           const ref = (value as {asset?: {_ref?: unknown}} | undefined)?.asset?._ref
@@ -158,7 +163,7 @@ export const scriptureCard = defineType({
       rows: 6,
       group: 'accessibility',
       description:
-        'Complete accessible equivalent of all meaningful biblical text, references, and explanation embedded in the finished graphic. Required for screen readers and eligible earned-card search; does not render a second visual layout.',
+        'Provide the biblical text, references, and explanation in the image so readers can access the full Card with a screen reader.',
       validation: Rule =>
         Rule.required().custom(value =>
           isNonEmptyString(value)
@@ -168,27 +173,23 @@ export const scriptureCard = defineType({
     }),
     defineField({
       name: 'scriptureCitation',
-      title: 'Scripture citation & translation rights',
+      title: 'Scripture citation',
       type: 'object',
       group: 'metadata',
-      description:
-        'Bible book, passage reference, translation, and quotation rights confirmation. Do not fabricate Scripture passages or unverified rights.',
+      description: 'Record all passages cited on the Card and the Bible edition used.',
       fields: [
         defineField({
           name: 'book',
-          title: 'Bible book',
+          title: 'Historical Bible book',
           type: 'string',
-          description: 'Primary Bible book for Field Notebook search (for example, John or Psalms).',
-          validation: Rule =>
-            Rule.required().custom(value =>
-              isNonEmptyString(value) ? true : 'Provide the primary Bible book.',
-            ),
+          hidden: true,
+          readOnly: true,
         }),
         defineField({
           name: 'reference',
-          title: 'Scripture passage reference',
+          title: 'Complete passage references',
           type: 'string',
-          description: 'For example, John 15:1–8.',
+          description: 'Include each book and passage, for example John 15:1–8, Romans 12:1–2.',
           validation: Rule =>
             Rule.required().custom(value =>
               isNonEmptyString(value) ? true : 'Provide the Scripture passage reference.',
@@ -210,7 +211,6 @@ export const scriptureCard = defineType({
           type: 'boolean',
           hidden: true,
           readOnly: true,
-          description: 'Retired. Bibleberry quotes the public-domain WEBP; this legacy value is ignored.',
         }),
       ],
       validation: Rule => Rule.required(),
@@ -220,21 +220,22 @@ export const scriptureCard = defineType({
       title: 'Curated theological themes / motifs',
       type: 'array',
       group: 'metadata',
-      description:
-        'Optional editorially curated themes grounded in the teaching. Kept free-form rather than imposing a rigid global taxonomy.',
+      description: 'Optional themes or motifs grounded in the teaching.',
+      components: {input: CommaSeparatedMetadataInput},
       of: [defineArrayMember({type: 'string'})],
       validation: Rule =>
         Rule.custom(value => validateUniqueNonEmptyStringArray(value, 'Theological themes')),
     }),
     defineField({
       name: 'keywords',
-      title: 'Topical search keywords',
+      title: 'Topical keywords',
       type: 'array',
       group: 'metadata',
-      description: 'Optional search keywords for eligible earned-card discovery in the Field Notebook.',
+      description: 'Optional words or phrases describing the Card’s subject.',
+      components: {input: CommaSeparatedMetadataInput},
       of: [defineArrayMember({type: 'string'})],
       validation: Rule =>
-        Rule.custom(value => validateUniqueNonEmptyStringArray(value, 'Search keywords')),
+        Rule.custom(value => validateUniqueNonEmptyStringArray(value, 'Topical keywords')),
     }),
     defineField({
       name: 'rightsAndAttribution',

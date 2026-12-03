@@ -48,13 +48,15 @@ export async function verifyPendingAwardClaim(
   }
   const month = await monthPromise
 
+  const now = options.now()
   const decision = evaluateClaimEligibility({
     accountId: context.accountId,
     awardId: context.awardId,
     completedChallengeIds: context.completedChallengeIds,
     month,
     sanityProjectId: options.provider.sanityProjectId,
-    releasedThroughDate: universalReleasedThroughDate(options.now()),
+    releasedThroughDate: universalReleasedThroughDate(now),
+    nowTime: now.getTime(),
     verificationKey: options.runId,
   })
 
