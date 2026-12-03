@@ -545,6 +545,18 @@ function evaluateV2MonthlyReadiness(
   let withdrawnSlotCount = 0
   let crossMonthConflictCount = 0
   const slotDiagnostics: MonthlyReadinessReport['slots'] = []
+  const discoveryDiagnostics: DiscoveryReadinessSummary[] = []
+  let subsetViolationsCount = 0
+  let linkedCardCount = 0
+  let publishedReleasedCardCount = 0
+  let legacyReservedCardCount = 0
+  let unlinkedDiscoveryOrFullMonthCount = 0
+  let fullMonthCardStatus: MonthlyReadinessReport['discoveryAndCardSummary']['fullMonthCardStatus'] = 'unlinked'
+  let fullMonthCardId: string | undefined
+  let isFinalized = false
+  let finalizedChallengeIdsCount = 0
+  let matchesActiveScheduledSlots = false
+  let rosterVersion: number | undefined
 
   if (!schedule.ok) {
     findings.push({
@@ -578,6 +590,7 @@ function evaluateV2MonthlyReadiness(
     const scheduledSlots = schedule.slots.filter(
       (s): s is Extract<typeof s, {status: 'scheduled'}> => s.status === 'scheduled',
     )
+    const scheduledIdSet = new Set(scheduledSlots.map(s => s.challengeId))
     scheduledCount = scheduledSlots.length
 
     if (schedule.previewAvailableAt !== undefined && !hasPreviewScreens) {
@@ -658,6 +671,282 @@ function evaluateV2MonthlyReadiness(
         editorTarget: makeChallengeEditorTarget(baseId),
       })
     }
+
+    // Evaluate optional v2 roster finalization, thematic Discoveries, and fullMonthCard.
+    // Missing Cards or unfinalized roster never block ordinary teaching delivery.
+    const rf = doc.rosterFinalization
+    const rawFinalizedIds = Array.isArray(rf?.finalizedChallengeIds) ? rf.finalizedChallengeIds : []
+    const rawPriorRosters = Array.isArray(rf?.priorRosters) ? rf.priorRosters : []
+    finalizedChallengeIdsCount = rawFinalizedIds.length
+    if (typeof rf?.rosterVersion === 'number' && Number.isInteger(rf.rosterVersion) && rf.rosterVersion >= 1) {
+      rosterVersion = rf.rosterVersion
+    }
+    const finalizedSet = new Set(
+      rawFinalizedIds.filter(
+        (id): id is string =>
+          typeof id === 'string' && id.trim().length > 0 && !id.startsWith('drafts.') && !hasNamespaceDelimiter(id),
+      ),
+    )
+    matchesActiveScheduledSlots =
+      scheduledIdSet.size > 0
+      && finalizedSet.size === rawFinalizedIds.length
+      && finalizedSet.size === scheduledIdSet.size
+      && [...scheduledIdSet].every(id => finalizedSet.has(id))
+
+    let finalizationHistoryValid = true
+    if (rf?.isFinalized === true && rosterVersion === 1) {
+      if (withdrawnSlotCount > 0) {
+        finalizationHistoryValid = false
+        findings.push({
+          id: 'v2-finalization-v1-withdrawn',
+          severity: 'needsReview',
+          category: 'finalization',
+          perspective: published ? 'published' : 'draft',
+          path: 'rosterFinalization.rosterVersion',
+          message:
+            'Initial roster finalization (v1) cannot include withdrawn slots. Record a roster amendment (v2+) with priorRosters.',
+          editorTarget: monthEditorTarget,
+        })
+      }
+      if (rawPriorRosters.length > 0) {
+        finalizationHistoryValid = false
+        findings.push({
+          id: 'v2-finalization-v1-prior',
+          severity: 'needsReview',
+          category: 'finalization',
+          perspective: published ? 'published' : 'draft',
+          path: 'rosterFinalization.priorRosters',
+          message: 'Initial roster finalization (v1) cannot record superseded priorRosters.',
+          editorTarget: monthEditorTarget,
+        })
+      }
+    } else if (rf?.isFinalized === true && rosterVersion !== undefined && rosterVersion >= 2) {
+      const seenPriorVersions = new Set<number>()
+      if (rawPriorRosters.length < rosterVersion - 1) {
+        finalizationHistoryValid = false
+        findings.push({
+          id: 'v2-finalization-prior-missing',
+          severity: 'needsReview',
+          category: 'finalization',
+          perspective: published ? 'published' : 'draft',
+          path: 'rosterFinalization.priorRosters',
+          message: `Amended roster v${rosterVersion} requires at least ${rosterVersion - 1} prior roster snapshot(s) in priorRosters.`,
+          editorTarget: monthEditorTarget,
+        })
+      } else {
+        for (let p = 0; p < rawPriorRosters.length; p++) {
+          const prior = rawPriorRosters[p]
+          const validPriorVer =
+            typeof prior?.rosterVersion === 'number'
+            && Number.isInteger(prior.rosterVersion)
+            && prior.rosterVersion >= 1
+            && prior.rosterVersion < rosterVersion
+            && !seenPriorVersions.has(prior.rosterVersion)
+          const validSuperseded =
+            typeof prior?.supersededAt === 'string' && Number.isFinite(Date.parse(prior.supersededAt))
+          const validReason = prior?.hasReason === true
+          if (validPriorVer) {
+            seenPriorVersions.add(prior.rosterVersion as number)
+          }
+          if (!validPriorVer || !validSuperseded || !validReason) {
+            finalizationHistoryValid = false
+            findings.push({
+              id: `v2-finalization-prior-invalid-${p}`,
+              severity: 'needsReview',
+              category: 'finalization',
+              perspective: published ? 'published' : 'draft',
+              path: `rosterFinalization.priorRosters.${p}`,
+              message: `Prior roster snapshot #${p + 1} is missing a unique rosterVersion < ${rosterVersion}, valid supersededAt, or amendment reason.`,
+              editorTarget: monthEditorTarget,
+            })
+          }
+        }
+      }
+    }
+
+    // Detect draft edits that modify a published finalized roster without bumping rosterVersion
+    if (published?.rosterFinalization?.isFinalized === true && draft) {
+      const pubRf = published.rosterFinalization
+      const pubIds = Array.isArray(pubRf.finalizedChallengeIds)
+        ? pubRf.finalizedChallengeIds.filter(
+            (id: unknown): id is string => typeof id === 'string' && id.trim().length > 0,
+          )
+        : []
+      const pubSet = new Set<string>(pubIds)
+      const pubVer =
+        typeof pubRf.rosterVersion === 'number' && Number.isInteger(pubRf.rosterVersion) && pubRf.rosterVersion >= 1
+          ? pubRf.rosterVersion
+          : 1
+      const draftRf = draft.rosterFinalization
+      const draftIds = Array.isArray(draftRf?.finalizedChallengeIds)
+        ? draftRf.finalizedChallengeIds.filter(
+            (id: unknown): id is string => typeof id === 'string' && id.trim().length > 0,
+          )
+        : []
+      const draftSet = new Set<string>(draftIds)
+      const sameAsPublished =
+        draftRf?.isFinalized === true
+        && draftSet.size === pubSet.size
+        && [...pubSet].every(id => draftSet.has(id))
+      const draftVer =
+        typeof draftRf?.rosterVersion === 'number' && Number.isInteger(draftRf.rosterVersion)
+          ? draftRf.rosterVersion
+          : 0
+      if (!sameAsPublished && (draftRf?.isFinalized !== true || draftVer <= pubVer)) {
+        finalizationHistoryValid = false
+        findings.push({
+          id: 'v2-finalization-draft-silent-rewrite',
+          severity: 'blocking',
+          category: 'finalization',
+          perspective: 'draft',
+          path: 'rosterFinalization.rosterVersion',
+          message: `Draft modifies published finalized roster v${pubVer} without incrementing rosterVersion and recording a priorRosters amendment snapshot.`,
+          editorTarget: monthEditorTarget,
+        })
+      }
+    }
+
+    isFinalized =
+      rf?.isFinalized === true
+      && rosterVersion !== undefined
+      && matchesActiveScheduledSlots
+      && finalizationHistoryValid
+
+    const v2Discoveries = Array.isArray(doc.discoveries) ? doc.discoveries : []
+    const seenCardRefs = new Map<string, string>()
+
+    for (let i = 0; i < v2Discoveries.length; i++) {
+      const disc = v2Discoveries[i]
+      const slug = typeof disc.discoverySlug === 'string' ? disc.discoverySlug.trim() : ''
+      const discIssues: string[] = []
+      const qRefs = Array.isArray(disc.qualifyingChallengeRefs) ? disc.qualifyingChallengeRefs : []
+      let invalidCount = 0
+      for (const rawRef of qRefs) {
+        const baseRef = typeof rawRef === 'string' ? stripDraftPrefix(rawRef.trim()) : ''
+        if (!baseRef || !scheduledIdSet.has(baseRef)) {
+          invalidCount += 1
+          subsetViolationsCount += 1
+        }
+      }
+      if (invalidCount > 0) {
+        const msg = `Discovery "${slug || i + 1}" has ${invalidCount} qualifying Challenge reference(s) outside this month’s scheduled slots.`
+        discIssues.push(msg)
+        findings.push({
+          id: `v2-discovery-subset-${i}`,
+          severity: 'needsReview',
+          category: 'discoveries',
+          perspective: published ? 'published' : 'draft',
+          message: msg,
+          editorTarget: monthEditorTarget,
+        })
+      }
+
+      const rawCardRef = typeof disc.cardRef === 'string' ? disc.cardRef.trim() : ''
+      const reservedId = typeof disc.reservedCardId === 'string' ? disc.reservedCardId.trim() : ''
+      let cardLinkKind: DiscoveryReadinessSummary['cardLinkKind'] = 'unlinked'
+      let cardBaseId: string | undefined
+      let cardPresence: DocumentPresenceState | undefined
+      let cardReady = false
+
+      if (rawCardRef) {
+        linkedCardCount += 1
+        cardLinkKind = 'scriptureCard'
+        cardBaseId = stripDraftPrefix(rawCardRef)
+        const cardEval = evaluateLinkedCardMetadata(
+          cardBaseId,
+          'monthlyThematic',
+          snapshot.yearMonth,
+          snapshot.publishedCards[cardBaseId],
+          snapshot.draftCards[cardBaseId],
+        )
+        cardPresence = cardEval.presence
+        const prior = seenCardRefs.get(cardBaseId)
+        if (prior !== undefined) {
+          cardEval.blockingIssues.push(`Duplicate Scripture Card "${cardBaseId}" already linked in ${prior}.`)
+        } else {
+          seenCardRefs.set(cardBaseId, `discovery "${slug || i + 1}"`)
+        }
+        if (cardEval.ready && cardEval.blockingIssues.length === 0) {
+          cardReady = true
+          publishedReleasedCardCount += 1
+        } else {
+          for (const msg of cardEval.blockingIssues) {
+            discIssues.push(msg)
+            findings.push({
+              id: `v2-discovery-card-${i}-${cardBaseId}`,
+              severity: 'needsReview',
+              category: 'cards',
+              perspective: published ? 'published' : 'draft',
+              message: `${msg} (Withheld from readers while ordinary teaching continues.)`,
+              editorTarget: makeCardEditorTarget(cardBaseId),
+            })
+          }
+        }
+      } else if (reservedId) {
+        cardLinkKind = 'legacyReservedId'
+        legacyReservedCardCount += 1
+      } else {
+        unlinkedDiscoveryOrFullMonthCount += 1
+      }
+
+      discoveryDiagnostics.push({
+        key: (typeof disc._key === 'string' && disc._key.trim()) || slug || `discovery-${i + 1}`,
+        discoverySlug: slug || undefined,
+        title: typeof disc.title === 'string' ? disc.title : undefined,
+        qualifyingCount: qRefs.length,
+        subsetValid: invalidCount === 0 && qRefs.length > 0,
+        cardLinkKind,
+        cardBaseId,
+        cardPresence,
+        cardReady,
+        issues: discIssues,
+        editorTarget: cardBaseId ? makeCardEditorTarget(cardBaseId) : monthEditorTarget,
+      })
+    }
+
+    const rawFullCardRef = typeof doc.fullMonthCard?.cardRef === 'string' ? doc.fullMonthCard.cardRef.trim() : ''
+    const rawFullReserved = typeof doc.fullMonthCard?.reservedCardId === 'string' ? doc.fullMonthCard.reservedCardId.trim() : ''
+    if (rawFullCardRef) {
+      linkedCardCount += 1
+      fullMonthCardId = stripDraftPrefix(rawFullCardRef)
+      const fullEval = evaluateLinkedCardMetadata(
+        fullMonthCardId,
+        'monthlyFull',
+        snapshot.yearMonth,
+        snapshot.publishedCards[fullMonthCardId],
+        snapshot.draftCards[fullMonthCardId],
+      )
+      const prior = seenCardRefs.get(fullMonthCardId)
+      if (prior !== undefined) {
+        fullEval.blockingIssues.push(`Duplicate Scripture Card "${fullMonthCardId}" already linked in ${prior}.`)
+      } else {
+        seenCardRefs.set(fullMonthCardId, 'fullMonthCard')
+      }
+      if (!isFinalized) {
+        fullEval.blockingIssues.push(
+          'Full-month Scripture Card requires a finalized roster matching all scheduled Challenges before it becomes active for readers.',
+        )
+      }
+      if (fullEval.ready && fullEval.blockingIssues.length === 0) {
+        fullMonthCardStatus = 'linkedAndReady'
+        publishedReleasedCardCount += 1
+      } else {
+        fullMonthCardStatus = 'linkedWithIssues'
+        for (const msg of fullEval.blockingIssues) {
+          findings.push({
+            id: `v2-full-month-card-${fullMonthCardId}`,
+            severity: 'needsReview',
+            category: 'cards',
+            perspective: published ? 'published' : 'draft',
+            message: `${msg} (Withheld from readers while ordinary teaching continues.)`,
+            editorTarget: isFinalized ? makeCardEditorTarget(fullMonthCardId) : monthEditorTarget,
+          })
+        }
+      }
+    } else if (rawFullReserved) {
+      fullMonthCardStatus = 'legacyReservedId'
+      legacyReservedCardCount += 1
+    }
   }
 
   const blockingCount = findings.filter(f => f.severity === 'blocking').length
@@ -707,8 +996,28 @@ function evaluateV2MonthlyReadiness(
       publishedAndReadyCount: readyChallengeCount,
       missingCount: Math.max(0, scheduledCount - readyChallengeCount),
     },
+    discoveryAndCardSummary: {
+      discoveryCount: discoveryDiagnostics.length,
+      subsetViolationsCount,
+      linkedCardCount,
+      publishedReleasedCardCount,
+      legacyReservedCardCount,
+      unlinkedDiscoveryOrFullMonthCount,
+      fullMonthCardStatus,
+      ...(fullMonthCardId ? {fullMonthCardId} : {}),
+    },
+    finalizationSummary: {
+      isFinalized,
+      ...(rosterVersion !== undefined ? {rosterVersion} : {}),
+      finalizedChallengeIdsCount,
+      matchesActiveScheduledSlots,
+      priorRostersCount: Array.isArray(doc.rosterFinalization?.priorRosters)
+        ? doc.rosterFinalization.priorRosters.length
+        : 0,
+    },
     findings,
     slots: slotDiagnostics,
+    discoveries: discoveryDiagnostics,
   }
 }
 

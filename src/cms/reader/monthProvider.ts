@@ -24,7 +24,15 @@ const MAX_TIMEZONE_LENGTH = 64
 
 const YEAR_MONTH_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])$/
 const ISO_CIVIL_DATE_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/
+const HIDDEN_THEMATIC_DISCOVERY_ID_PATTERN = /^hidden:(\d{4}-(?:0[1-9]|1[0-2])):([1-9]\d*)$/
 const RAW_OFFSET_PATTERN = /^(?:[+-]\d+(?::?\d+)?|(?:GMT|UTC)[+-].*)$/i
+
+function isHiddenThematicDiscoveryId(candidate: unknown, expectedYearMonth?: string): boolean {
+  if (typeof candidate !== 'string') return false
+  const match = HIDDEN_THEMATIC_DISCOVERY_ID_PATTERN.exec(candidate.trim())
+  if (!match) return false
+  return expectedYearMonth === undefined || match[1] === expectedYearMonth
+}
 const CARD_METADATA_FIELDS = [
   'awardId',
   'reservedCardId',
@@ -136,7 +144,8 @@ export type MonthSlot =
 export interface MonthDiscoverySummary {
   readonly discoveryId: string
   readonly kind: 'thematic' | 'fullMonth'
-  readonly title: string
+  /** Present for `fullMonth` only; omitted on anonymous unearned thematic summaries. */
+  readonly title?: string
   readonly targetCount: number
 }
 
@@ -165,7 +174,8 @@ export interface MonthDetailData {
 export interface MonthProgressDiscovery {
   readonly discoveryId: string
   readonly kind: 'thematic' | 'fullMonth'
-  readonly title: string
+  /** Present for `fullMonth` and earned `thematic` discoveries; omitted for unearned `thematic` discoveries. */
+  readonly title?: string
   readonly achievedCount: number
   readonly targetCount: number
   readonly isEarned: boolean
@@ -270,11 +280,26 @@ export interface MonthGatewayProviderConfig {
   readonly resolveTimeZone?: () => string | undefined
 }
 
+export interface EarnedDiscoveryProof {
+  readonly discoveryId: string
+  readonly cardDocumentId: string
+  readonly imageUrl: string
+}
+
 export interface MonthGatewayRequestOptions {
   readonly signal?: AbortSignal
   readonly fetchImpl?: typeof fetch
   readonly baseUrl?: string
   readonly timeZone?: string
+}
+
+export interface MonthProgressRequestOptions extends MonthGatewayRequestOptions {
+  /**
+   * Optional proofs of previously earned thematic Cards for this month so the gateway can
+   * correlate an amended Discovery back to the reader's retained award without guessing by
+   * position or creating a slug-guessing oracle.
+   */
+  readonly earnedProofs?: readonly EarnedDiscoveryProof[]
 }
 
 export interface NewsRequestOptions extends MonthGatewayRequestOptions {
@@ -287,7 +312,7 @@ export interface MonthGatewayProvider {
   loadMonthProgress(
     yearMonth: string,
     completedChallengeIds: readonly string[],
-    options?: MonthGatewayRequestOptions,
+    options?: MonthProgressRequestOptions,
   ): Promise<MonthProgressResult>
   loadNews(options?: NewsRequestOptions): Promise<NewsResult>
 }
@@ -451,12 +476,23 @@ function findMonthDetailPrivacyViolations(payload: unknown): string[] {
       ) {
         issues.push(`month.discoveries[${index}]: Discovery summary must not expose hidden qualifying Challenges or card art.`)
       }
+      if (disc.kind === 'thematic') {
+        if ('title' in disc && disc.title !== undefined && disc.title !== null) {
+          issues.push(`month.discoveries[${index}]: Unearned thematic discovery summary must not expose title.`)
+        }
+        if (typeof disc.discoveryId === 'string' && !isHiddenThematicDiscoveryId(disc.discoveryId)) {
+          issues.push(`month.discoveries[${index}]: Unearned thematic discovery summary must use an opaque anonymous identifier.`)
+        }
+      }
     })
   }
   return issues
 }
 
-function findMonthProgressPrivacyViolations(payload: unknown): string[] {
+function findMonthProgressPrivacyViolations(
+  payload: unknown,
+  allowedProvenDiscoveryIds: ReadonlySet<string>,
+): string[] {
   const issues: string[] = []
   if (!isPlainRecord(payload) || !Array.isArray(payload.discoveries)) return issues
   if ('fullMonthCard' in payload || hasCardMetadata(payload)) {
@@ -469,6 +505,18 @@ function findMonthProgressPrivacyViolations(payload: unknown): string[] {
     }
     if (disc.isEarned === false && hasCardMetadata(disc)) {
       issues.push(`discoveries[${index}]: Unearned discovery must not expose awardId or card metadata.`)
+    }
+    if (disc.kind === 'thematic' && disc.isEarned === false) {
+      const isProvenRetained =
+        typeof disc.discoveryId === 'string' && allowedProvenDiscoveryIds.has(disc.discoveryId)
+      if (!isProvenRetained) {
+        if ('title' in disc && disc.title !== undefined && disc.title !== null) {
+          issues.push(`discoveries[${index}]: Unearned thematic discovery must not expose title.`)
+        }
+        if (typeof disc.discoveryId === 'string' && !isHiddenThematicDiscoveryId(disc.discoveryId)) {
+          issues.push(`discoveries[${index}]: Unearned thematic discovery must use an opaque anonymous identifier.`)
+        }
+      }
     }
   })
   return issues
@@ -596,7 +644,7 @@ const detailSlotUnavailableSchema = z.object({
 const discoverySummarySchema = z.object({
   discoveryId: requiredText,
   kind: z.enum(['thematic', 'fullMonth']),
-  title: requiredText,
+  title: requiredText.optional(),
   targetCount: z.number().int().min(0),
 }).superRefine((disc, ctx) => {
   const raw = disc as Record<string, unknown>
@@ -612,33 +660,89 @@ const discoverySummarySchema = z.object({
       message: 'Discovery summary must not expose hidden qualifying Challenges or card art.',
     })
   }
+  if (disc.kind === 'thematic') {
+    if (disc.title !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['title'],
+        message: 'Unearned thematic discovery summary must omit title.',
+      })
+    }
+    if (!isHiddenThematicDiscoveryId(disc.discoveryId)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['discoveryId'],
+        message: 'Unearned thematic discovery summary must use an opaque anonymous identifier.',
+      })
+    }
+  } else if (!disc.title) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['title'],
+      message: 'Full-month discovery summary requires a goal title.',
+    })
+  }
 })
 
-const progressDiscoverySchema = z.object({
-  discoveryId: requiredText,
-  kind: z.enum(['thematic', 'fullMonth']),
-  title: requiredText,
-  achievedCount: z.number().int().min(0),
-  targetCount: z.number().int().min(0),
-  isEarned: z.boolean(),
-  awardId: requiredText.nullish(),
-  reservedCardId: requiredText.nullish(),
-  earnedCard: z.unknown().optional(),
-}).superRefine((disc, ctx) => {
-  const raw = disc as Record<string, unknown>
-  if ('qualifyingChallenges' in raw || 'qualifyingChallengeIds' in raw) {
-    ctx.addIssue({
-      code: 'custom',
-      message: 'Progress discovery must not expose qualifying Challenge mappings.',
-    })
-  }
-  if (!disc.isEarned && (disc.awardId || disc.reservedCardId || 'earnedCard' in raw)) {
-    ctx.addIssue({
-      code: 'custom',
-      message: 'Unearned discovery must not include awardId or card metadata.',
-    })
-  }
-})
+function buildProgressDiscoverySchema(allowedProvenDiscoveryIds: ReadonlySet<string>) {
+  return z.object({
+    discoveryId: requiredText,
+    kind: z.enum(['thematic', 'fullMonth']),
+    title: requiredText.optional(),
+    achievedCount: z.number().int().min(0),
+    targetCount: z.number().int().min(0),
+    isEarned: z.boolean(),
+    awardId: requiredText.nullish(),
+    reservedCardId: requiredText.nullish(),
+    earnedCard: z.unknown().optional(),
+  }).superRefine((disc, ctx) => {
+    const raw = disc as Record<string, unknown>
+    if ('qualifyingChallenges' in raw || 'qualifyingChallengeIds' in raw) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Progress discovery must not expose qualifying Challenge mappings.',
+      })
+    }
+    if (!disc.isEarned && (disc.awardId || disc.reservedCardId || 'earnedCard' in raw)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Unearned discovery must not include awardId or card metadata.',
+      })
+    }
+    if (disc.kind === 'thematic' && !disc.isEarned) {
+      if (allowedProvenDiscoveryIds.has(disc.discoveryId)) {
+        if (!disc.title) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['title'],
+            message: 'Correlated retained thematic discovery requires a title.',
+          })
+        }
+      } else {
+        if (disc.title !== undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['title'],
+            message: 'Unearned thematic discovery must omit title.',
+          })
+        }
+        if (!isHiddenThematicDiscoveryId(disc.discoveryId)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['discoveryId'],
+            message: 'Unearned thematic discovery must use an opaque anonymous identifier.',
+          })
+        }
+      }
+    } else if (!disc.title) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['title'],
+        message: 'Earned thematic and full-month discoveries require a title.',
+      })
+    }
+  })
+}
 
 const newsCategorySchema = z.enum(['monthlyPreview', 'ministryUpdate', 'announcement'])
 
@@ -1086,6 +1190,23 @@ export function createGatewayMonthProvider(
       }),
     }).superRefine((payload, ctx) => {
       const m = payload.month
+      for (let i = 0; i < m.discoveries.length; i++) {
+        const disc = m.discoveries[i]
+        if (disc.kind === 'thematic' && !isHiddenThematicDiscoveryId(disc.discoveryId, parsedYM.yearMonth)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['month', 'discoveries', i, 'discoveryId'],
+            message: `Anonymous thematic discovery ID must belong to ${parsedYM.yearMonth}.`,
+          })
+        }
+        if (disc.kind === 'fullMonth' && disc.discoveryId !== `discovery:${parsedYM.yearMonth}:full-month`) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['month', 'discoveries', i, 'discoveryId'],
+            message: `Full-month discovery ID must be discovery:${parsedYM.yearMonth}:full-month.`,
+          })
+        }
+      }
       if (payload.releaseContractVersion === 2) {
         if (m.rosterVersion !== undefined) {
           ctx.addIssue({
@@ -1137,13 +1258,6 @@ export function createGatewayMonthProvider(
             code: 'custom',
             path: ['month', 'totalChallenges'],
             message: `v2 totalChallenges (${m.totalChallenges}) must equal released available slot count (${availableCount}).`,
-          })
-        }
-        if (m.discoveries.length > 0) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['month', 'discoveries'],
-            message: 'v2 month detail must return empty discoveries during award deferral.',
           })
         }
         return
@@ -1251,7 +1365,7 @@ export function createGatewayMonthProvider(
         discoveries: m.discoveries.map(disc => ({
           discoveryId: disc.discoveryId.trim(),
           kind: disc.kind,
-          title: disc.title.trim(),
+          ...(disc.title?.trim() ? { title: disc.title.trim() } : {}),
           targetCount: disc.targetCount,
         })),
       },
@@ -1262,7 +1376,7 @@ export function createGatewayMonthProvider(
   async function loadMonthProgress(
     yearMonth: string,
     completedChallengeIds: readonly string[],
-    options?: MonthGatewayRequestOptions,
+    options?: MonthProgressRequestOptions,
   ): Promise<MonthProgressResult> {
     const parsedYM = parseYearMonth(yearMonth)
     if (!parsedYM) {
@@ -1282,6 +1396,36 @@ export function createGatewayMonthProvider(
       }
     }
 
+    const sanitizedProofs: EarnedDiscoveryProof[] = []
+    const allowedProvenDiscoveryIds = new Set<string>()
+    if (Array.isArray(options?.earnedProofs)) {
+      for (const proof of options.earnedProofs) {
+        if (!proof || typeof proof !== 'object') continue
+        const discoveryId = typeof proof.discoveryId === 'string' ? proof.discoveryId.trim() : ''
+        const cardDocumentId = typeof proof.cardDocumentId === 'string' ? proof.cardDocumentId.trim() : ''
+        const imageUrl = typeof proof.imageUrl === 'string' ? proof.imageUrl.trim() : ''
+        const parsedDisc = parseCanonicalMonthlyDiscoveryId(discoveryId)
+        if (
+          !parsedDisc
+          || parsedDisc.publicationYearMonth !== parsedYM.yearMonth
+          || parsedDisc.slug === 'full-month'
+          || !cardDocumentId
+          || !imageUrl
+          || allowedProvenDiscoveryIds.has(discoveryId)
+        ) {
+          continue
+        }
+        allowedProvenDiscoveryIds.add(discoveryId)
+        sanitizedProofs.push({ discoveryId, cardDocumentId, imageUrl })
+        if (sanitizedProofs.length >= 20) break
+      }
+    }
+
+    const requestBody: Record<string, unknown> = {
+      completedChallengeIds: sanitized.ids,
+      ...(sanitizedProofs.length > 0 ? { earnedProofs: sanitizedProofs } : {}),
+    }
+
     const res = await executeGatewayFetch(
       `/api/months/${encodeURIComponent(parsedYM.yearMonth)}/progress`,
       {
@@ -1289,7 +1433,7 @@ export function createGatewayMonthProvider(
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ completedChallengeIds: sanitized.ids }),
+        body: JSON.stringify(requestBody),
       },
       options,
     )
@@ -1297,7 +1441,7 @@ export function createGatewayMonthProvider(
       return res.failure as MonthProgressResult
     }
 
-    const privacyIssues = findMonthProgressPrivacyViolations(res.payload)
+    const privacyIssues = findMonthProgressPrivacyViolations(res.payload, allowedProvenDiscoveryIds)
     if (privacyIssues.length > 0) {
       return {
         status: 'validationError',
@@ -1307,6 +1451,7 @@ export function createGatewayMonthProvider(
       }
     }
 
+    const progressDiscoverySchema = buildProgressDiscoverySchema(allowedProvenDiscoveryIds)
     const schema = z.object({
       ok: z.literal(true),
       releaseContractVersion: z.literal(2).optional(),
@@ -1319,19 +1464,34 @@ export function createGatewayMonthProvider(
       thematicTotalCount: z.number().int().min(0),
       discoveries: z.array(progressDiscoverySchema),
     }).superRefine((data, ctx) => {
+      for (let i = 0; i < data.discoveries.length; i++) {
+        const disc = data.discoveries[i]
+        if (
+          disc.kind === 'thematic'
+          && !disc.isEarned
+          && !allowedProvenDiscoveryIds.has(disc.discoveryId)
+          && !isHiddenThematicDiscoveryId(disc.discoveryId, parsedYM.yearMonth)
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['discoveries', i, 'discoveryId'],
+            message: `Unearned thematic discovery ID must belong to ${parsedYM.yearMonth}.`,
+          })
+        }
+        if (disc.kind === 'fullMonth' && disc.discoveryId !== `discovery:${parsedYM.yearMonth}:full-month`) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['discoveries', i, 'discoveryId'],
+            message: `Full-month discovery ID must be discovery:${parsedYM.yearMonth}:full-month.`,
+          })
+        }
+      }
       if (data.releaseContractVersion === 2) {
         if (data.rosterVersion !== undefined) {
           ctx.addIssue({
             code: 'custom',
             path: ['rosterVersion'],
             message: 'Version 2 progress must omit legacy rosterVersion.',
-          })
-        }
-        if (data.discoveries.length > 0 || data.thematicEarnedCount !== 0 || data.thematicTotalCount !== 0) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['discoveries'],
-            message: 'Version 2 progress must return empty discoveries and zero thematic counts during award deferral.',
           })
         }
         return
@@ -1402,7 +1562,7 @@ export function createGatewayMonthProvider(
           return {
             discoveryId: disc.discoveryId.trim(),
             kind: disc.kind,
-            title: disc.title.trim(),
+            ...(disc.title?.trim() ? { title: disc.title.trim() } : {}),
             achievedCount: disc.achievedCount,
             targetCount: disc.targetCount,
             isEarned: disc.isEarned,

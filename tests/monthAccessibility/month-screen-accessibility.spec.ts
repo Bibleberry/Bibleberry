@@ -84,13 +84,12 @@ function buildMonth(yearMonth: string) {
       }),
       discoveries: [
         {
-          discoveryId: `discovery:${yearMonth}:light`,
+          discoveryId: `hidden:${yearMonth}:1`,
           kind: 'thematic' as const,
-          title: 'A visible thematic goal',
           targetCount: 1,
         },
         {
-          discoveryId: `discovery:${yearMonth}:full`,
+          discoveryId: `discovery:${yearMonth}:full-month`,
           kind: 'fullMonth' as const,
           title: 'Full month goal',
           targetCount: totalDays - 1,
@@ -214,7 +213,7 @@ async function seedMonthState(page: Page): Promise<void> {
                 : {}),
             },
             {
-              discoveryId: `discovery:${yearMonth}:full`,
+              discoveryId: `discovery:${yearMonth}:full-month`,
               kind: 'fullMonth',
               title: 'Full month goal',
               achievedCount: 1,
