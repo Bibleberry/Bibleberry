@@ -15,6 +15,7 @@ import {schemaTypes} from '../schemaTypes/index'
 import {buildMonthlySlots, computeAdvancePreviewStartDate, daysInMonth} from '../schemaTypes/monthlyHelpers'
 import {structure} from '../structure'
 import {parseDeterministicMonthTarget, resolveDeterministicMonthChild} from '../structureHelpers'
+import {computeRosterFinalizationTransition} from '../components/rosterFinalizationHelpers'
 
 type ValidationOptions = Parameters<typeof validateDocument>[0]
 type ValidationDocument = ValidationOptions['document']
@@ -48,6 +49,7 @@ function createMockClient({
   publishedChallenges = [],
   draftChallenges = [],
   publishedCards = [],
+  publishedSelf = null,
   otherMonths = [],
   draftOtherMonths = [],
   initialPerspective = 'previewDrafts',
@@ -56,6 +58,7 @@ function createMockClient({
   publishedChallenges?: MockChallengeState[]
   draftChallenges?: MockChallengeState[]
   publishedCards?: Record<string, unknown>[]
+  publishedSelf?: Record<string, unknown> | null
   otherMonths?: {_id: string; yearMonth?: string; challengeRefs?: string[]}[]
   draftOtherMonths?: {_id: string; yearMonth?: string; challengeRefs?: string[]}[]
   initialPerspective?: string
@@ -65,6 +68,9 @@ function createMockClient({
     return {
       fetch: async (query: string, params?: Record<string, unknown>) => {
         onFetch?.({perspective, query})
+        if (query.includes('_type == "monthlyPublication"') && query.includes('_id == $selfBaseId')) {
+          return publishedSelf
+        }
         if (query.includes('_type == "monthlyPublication"')) {
           const baseId = typeof params?.baseId === 'string' ? params.baseId : ''
           const draftId = typeof params?.draftId === 'string' ? params.draftId : ''
@@ -1270,4 +1276,119 @@ test('Studio validates positive sparse v2 monthly authoring and rejects null/mix
   })
   assert.ok(badDiscMarkers.some(m => m.level === 'error' && /not in a scheduled calendar slot/i.test(m.message)))
   assert.ok(badDiscMarkers.some(m => m.level === 'error' && /does not have explicit release intent/i.test(m.message)))
+
+  // RosterFinalizationInput transition rules: initial v1, repeat no-op, refuse silent rewrite, allow explicit amendment
+  const initTransition = computeRosterFinalizationTransition({}, scheduledIds, {
+    nowIso: '2098-04-01T12:00:00.000Z',
+  })
+  assert.equal(initTransition.kind, 'initialFinalization')
+  assert.equal(initTransition.nextValue.isFinalized, true)
+  assert.equal(initTransition.nextValue.rosterVersion, 1)
+  assert.deepEqual(initTransition.nextValue.finalizedChallengeIds, scheduledIds)
+  assert.equal(initTransition.nextValue.finalizedAt, '2098-04-01T12:00:00.000Z')
+
+  // Repeating sync on matching roster is a pure no-op (never rewrites finalizedAt)
+  const repeatTransition = computeRosterFinalizationTransition(initTransition.nextValue, scheduledIds, {
+    nowIso: '2098-04-02T12:00:00.000Z',
+  })
+  assert.deepEqual(repeatTransition, {kind: 'noop', reason: 'alreadyMatches'})
+
+  // Post-finalization slot change refuses silent overwrite without explicit amendment reason
+  const reducedIds = scheduledIds.slice(0, -1)
+  const blockedRewrite = computeRosterFinalizationTransition(initTransition.nextValue, reducedIds, {
+    nowIso: '2098-04-03T12:00:00.000Z',
+  })
+  assert.deepEqual(blockedRewrite, {kind: 'noop', reason: 'amendmentReasonRequired'})
+
+  // Explicit amendment increments rosterVersion and preserves prior v1 snapshot in priorRosters
+  const amendedTransition = computeRosterFinalizationTransition(initTransition.nextValue, reducedIds, {
+    nowIso: '2098-04-03T12:00:00.000Z',
+    amendmentReason: 'Emergency slot withdrawal',
+  })
+  assert.equal(amendedTransition.kind, 'amendment')
+  assert.equal(amendedTransition.nextValue.rosterVersion, 2)
+  assert.deepEqual(amendedTransition.nextValue.finalizedChallengeIds, reducedIds)
+  const priors = amendedTransition.nextValue.priorRosters as Array<Record<string, unknown>>
+  assert.equal(priors.length, 1)
+  assert.equal(priors[0]._type, 'rosterAmendmentRecord')
+  assert.equal(priors[0].rosterVersion, 1)
+  assert.deepEqual(priors[0].finalizedChallengeIds, scheduledIds)
+  assert.equal(priors[0].reason, 'Emergency slot withdrawal')
+
+  // Studio validation blocks silent rewrite of a previously published v1 finalized roster
+  const publishedClientWithV1 = createMockClient({
+    publishedChallenges: v2Remote,
+    publishedCards: [thematicCard, heldCard, fullCard],
+    publishedSelf: {
+      rosterFinalization: initTransition.nextValue,
+    },
+  })
+  const lastScheduledId = scheduledIds[scheduledIds.length - 1]
+  const slotsWithLastWithdrawn = sparseSlots.map(slot =>
+    slot.slotStatus === 'scheduled' && 'challenge' in slot && slot.challenge?._ref === lastScheduledId
+      ? {
+          _key: slot._key,
+          _type: 'monthlySlot',
+          dayOfMonth: slot.dayOfMonth,
+          date: slot.date,
+          slotStatus: 'withdrawn',
+          withdrawalReason: 'Emergency withdrawal',
+        }
+      : slot,
+  )
+  const silentRewriteDoc = {
+    ...v2FinalizedFull,
+    slots: slotsWithLastWithdrawn,
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 1,
+      finalizedAt: '2098-04-03T12:00:00.000Z',
+      finalizedChallengeIds: reducedIds,
+    },
+  }
+  const silentRewriteMarkers = await validateDocumentWithWorkspace({
+    document: silentRewriteDoc,
+    workspace: {schema, getClient: () => publishedClientWithV1},
+    getDocumentExists: async () => true,
+  })
+  assert.ok(
+    silentRewriteMarkers.some(m => m.level === 'error' && /cannot contain withdrawn slots/i.test(m.message)),
+    JSON.stringify(silentRewriteMarkers),
+  )
+  assert.ok(
+    silentRewriteMarkers.some(m => m.level === 'error' && /Cannot modify or unfinalize published roster commitment v1/i.test(m.message)),
+    JSON.stringify(silentRewriteMarkers),
+  )
+
+  // Amended v2 without priorRosters fails; amended v2 WITH priorRosters from transition helper passes!
+  const missingPriorV2Doc = {
+    ...silentRewriteDoc,
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 2,
+      finalizedAt: '2098-04-03T12:00:00.000Z',
+      finalizedChallengeIds: reducedIds,
+      priorRosters: [],
+    },
+  }
+  const missingPriorMarkers = await validateDocumentWithWorkspace({
+    document: missingPriorV2Doc,
+    workspace: {schema, getClient: () => publishedClientWithV1},
+    getDocumentExists: async () => true,
+  })
+  assert.ok(
+    missingPriorMarkers.some(m => m.level === 'error' && /requires at least 1 prior roster snapshot/i.test(m.message)),
+    JSON.stringify(missingPriorMarkers),
+  )
+
+  const validAmendedDoc = {
+    ...silentRewriteDoc,
+    rosterFinalization: amendedTransition.nextValue,
+  }
+  const validAmendedMarkers = await validateDocumentWithWorkspace({
+    document: validAmendedDoc,
+    workspace: {schema, getClient: () => publishedClientWithV1},
+    getDocumentExists: async () => true,
+  })
+  assert.deepEqual(validAmendedMarkers.filter(m => m.level === 'error'), [])
 })

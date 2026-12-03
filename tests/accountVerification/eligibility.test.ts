@@ -357,4 +357,66 @@ test('v2 versioned month defers when nowTime is absent, admits valid thematic/fi
     nowTime: Date.parse(`${YM}-21T00:00:00Z`),
   })
   assert.equal(batch2Full.decision, 'admit')
+
+  // v2 amended roster v2 missing priorRosters defers full-month; WITH valid priorRosters admits over remaining active slots
+  const v2AmendedNoPrior = {
+    ...v2Valid,
+    slots: [
+      v2Valid.slots[0],
+      {
+        _key: 'day-15',
+        dayOfMonth: 15,
+        date: `${YM}-15`,
+        slotStatus: 'withdrawn',
+        rawChallengeRef: ch15._id,
+        withdrawalReason: 'Emergency withdrawal',
+        hasWithdrawalReason: true,
+        slotReleaseEvidence: { challenge: { _ref: ch15._id } },
+        challenge: null,
+      },
+    ],
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 2,
+      finalizedChallengeIds: [ch1._id],
+      priorRosters: [],
+    },
+  }
+  const noPriorFull = decide({
+    awardId: `card:monthly:${YM}:full-month`,
+    completedChallengeIds: [canonical(YM, 1)],
+    month: found(v2AmendedNoPrior),
+    releasedThroughDate: `${YM}-20`,
+    nowTime: Date.parse(`${YM}-21T00:00:00Z`),
+  })
+  assert.equal(noPriorFull.decision, 'defer')
+
+  const v2AmendedWithPrior = {
+    ...v2AmendedNoPrior,
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 2,
+      finalizedAt: `${YM}-16T00:00:00Z`,
+      finalizedChallengeIds: [ch1._id],
+      priorRosters: [
+        {
+          rosterVersion: 1,
+          finalizedChallengeIds: [ch1._id, ch15._id],
+          supersededAt: `${YM}-16T00:00:00Z`,
+          reason: 'Emergency withdrawal',
+        },
+      ],
+    },
+  }
+  const withPriorFull = decide({
+    awardId: `card:monthly:${YM}:full-month`,
+    completedChallengeIds: [canonical(YM, 1)],
+    month: found(v2AmendedWithPrior),
+    releasedThroughDate: `${YM}-20`,
+    nowTime: Date.parse(`${YM}-21T00:00:00Z`),
+  })
+  assert.equal(withPriorFull.decision, 'admit')
+  if (withPriorFull.decision === 'admit') {
+    assert.equal(withPriorFull.attestation.rosterVersion, 2)
+  }
 })

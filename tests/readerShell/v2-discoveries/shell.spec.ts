@@ -597,3 +597,110 @@ test('retroactive recognition when Cards are configured after Challenges were al
   await expect(page.getByRole('heading', { name: 'Synthetic November Archive' })).toBeVisible()
   await expect(page.locator('.month-ticker')).toContainText('1 of 1 Challenges')
 })
+
+test('late recognition with equal award count from retired rule, amended rule correlation without duplicate mystery, and offline non-first-earned truthfulness', async ({ page }) => {
+  // 1. Reader holds 1 retained earned award from a RETIRED Discovery (count = 1)
+  //    AND already completed Day 1 & Day 2 for 1 newly configured Discovery (alpha-vessels, count = 1).
+  //    Equal count (1 === 1) must NOT skip Today retroactive reconciliation!
+  const dataset = buildSyntheticSanityDataset({ includeCards: true, finalizeFullMonth: false })
+  // Replace December's discoveries with ONLY 1 configured Discovery (alpha-vessels) so existingEarnedCount === discoveries.length
+  ;(dataset.decMonth as Record<string, unknown>).discoveries = [
+    ((dataset.decMonth as Record<string, unknown>).discoveries as unknown[])[0],
+  ]
+
+  const retiredAwardId = `card:monthly:${CURRENT_YM}:retired-study`
+  const seededParticipation = JSON.stringify({
+    schemaVersion: 3,
+    data: {
+      completedChallenges: {
+        'cms:v2-dec-01': { completedOn: '2026-12-01' },
+        'cms:v2-dec-02': { completedOn: '2026-12-02' },
+      },
+      inProgressChallenges: {},
+      savedChallenges: {},
+      savedScriptures: [],
+      lastOpenedChallenge: null,
+      earnedAwards: {
+        [retiredAwardId]: {
+          awardId: retiredAwardId,
+          kind: 'thematic',
+          publicationYearMonth: CURRENT_YM,
+          discoveryId: `discovery:${CURRENT_YM}:retired-study`,
+          earnedOn: '2026-12-01',
+          hubAnnouncementAcked: true,
+          cardViewed: true,
+          cardDocumentId: `card-${CURRENT_YM}-retired-study`,
+          earnedCard: {
+            cardDocumentId: `card-${CURRENT_YM}-retired-study`,
+            title: 'Retired Study Card',
+            publicationYearMonth: CURRENT_YM,
+            imageUrl: 'https://cdn.sanity.io/images/80016lrq/staging/retiredstudyhash00001-1200x1600.png',
+            assetRevision: 'rev-1',
+            illustrationAlt: 'Synthetic retired study artwork',
+            accessibleTranscription: 'Synthetic retired transcription',
+            scripture: { book: 'Psalms', reference: 'Psalm 19:1', translation: 'WEBP' },
+            attribution: 'Bibleberry',
+            rightsStatus: 'approved-ministry-use',
+            shareEligible: true,
+          },
+        },
+      },
+    },
+  })
+
+  let failProgressRequests = false
+  await seedCompletedOnboarding(page, { [participationKey]: seededParticipation })
+  await installRealGateway(page, () => dataset)
+  await page.route('**/api/months/*/progress', async route => {
+    if (failProgressRequests) {
+      await route.fulfill({ status: 500, json: { ok: false, error: 'Offline' } })
+      return
+    }
+    await route.fallback()
+  })
+
+  // Opening Today STILL reconciles despite equal award count (1 retained === 1 configured)
+  await page.goto(`${baseUrl}/#/`)
+  await expect(page.getByTestId('today-card-announcement')).toBeVisible()
+  await expect(page.getByTestId('today-card-announcement')).toContainText('Vessels of Mercy Card')
+  await expect(page.getByTestId('today-card-announcement')).not.toContainText('Retired Study Card')
+
+  // Reloading Today remains idempotent (both awards preserved, no duplicates)
+  await page.getByTestId('today-dismiss-announcement').click()
+  await page.reload()
+  await expect(page.getByTestId('today-card-announcement')).toBeHidden()
+  const storedAfterLate = JSON.parse((await page.evaluate(key => localStorage.getItem(key), participationKey)) ?? '{}')
+  expect(Object.keys(storedAfterLate.data?.earnedAwards ?? {}).sort()).toEqual([
+    `card:monthly:${CURRENT_YM}:alpha-vessels`,
+    retiredAwardId,
+  ])
+
+  // 2. Editorial amendment expands alpha-vessels from 2 -> 3 Challenges (adding decCh3):
+  //    Month Screen correlates alpha-vessels via earnedProofs -> ONE earned item (2 of 3), ZERO duplicate mystery card!
+  const alphaDisc = ((dataset.decMonth as Record<string, unknown>).discoveries as Array<Record<string, unknown>>)[0]
+  alphaDisc.qualifyingChallengeIds = [dataset.decCh1._id, dataset.decCh2._id, dataset.decCh3._id]
+
+  await page.getByRole('button', { name: /Explore This Month|December 2026/i }).first().click()
+  await expect(page.getByRole('heading', { name: 'Synthetic December Study' })).toBeVisible()
+  const discoveriesSection = page.locator('section.month-discoveries')
+  const items = discoveriesSection.locator('article.month-discovery')
+  // Exactly 2 items: amended alpha-vessels (earned, 2 of 3) + retained retired-study (earned) — zero anonymous duplicate!
+  await expect(items).toHaveCount(2)
+  await expect(discoveriesSection.locator('[data-discovery-state="anonymous"]')).toHaveCount(0)
+  const alphaItem = items.filter({ hasText: 'Hidden Vessels Discovery' })
+  await expect(alphaItem).toHaveCount(1)
+  await expect(alphaItem).toHaveAttribute('data-discovery-state', 'earned')
+  await expect(alphaItem.locator('.month-discovery__count')).toHaveText('2 of 3')
+  await expect(alphaItem).toContainText('Vessels of Mercy Card')
+  await expect(items.filter({ hasText: 'Retired Study Card' })).toHaveCount(1)
+
+  // 3. Offline progress failure: preserves both earned Cards AND displays honest unavailable notice
+  //    without fabricating guessed anonymous target counts.
+  failProgressRequests = true
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Synthetic December Study' })).toBeVisible()
+  await expect(page.locator('.month-discoveries__offline-note')).toBeVisible()
+  await expect(discoveriesSection.locator('[data-discovery-state="anonymous"]')).toHaveCount(0)
+  await expect(items.filter({ hasText: 'Vessels of Mercy Card' })).toHaveCount(1)
+  await expect(items.filter({ hasText: 'Retired Study Card' })).toHaveCount(1)
+})

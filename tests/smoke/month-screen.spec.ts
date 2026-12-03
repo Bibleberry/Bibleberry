@@ -1541,13 +1541,14 @@ test.describe('R08A-6 Calendar Month Screen Integration', () => {
       })
     })
 
-    // 1. Provisional un-admitted response must NOT render or fetch provisionalRejectedUrl
+    // 1. Provisional un-admitted response must NOT render or fetch provisionalRejectedUrl;
+    //    only the durably stored Card is shown alongside an explicit offline/unavailable note.
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto('/#/month/2098-03')
     await expect(page.getByRole('heading', { level: 1, name: 'March 2098 Resilient' })).toBeVisible()
-    await expect(page.locator('.month-discovery').nth(1)).not.toContainText('Should Not Render')
-    await expect(page.locator('.month-discovery').nth(1).locator('img')).toHaveCount(0)
-    await expect(page.locator('.month-discovery').nth(1).getByRole('button')).toHaveCount(0)
+    await expect(page.locator('.month-discoveries')).not.toContainText('Should Not Render')
+    await expect(page.locator('.month-discovery')).toHaveCount(1)
+    await expect(page.locator('.month-discoveries__offline-note')).toBeVisible()
     expect(requestedImages.includes(provisionalRejectedUrl)).toBe(false)
 
     // 2. Network failure on progress still lets stored earned Card open cleanly on 375px large-text viewport

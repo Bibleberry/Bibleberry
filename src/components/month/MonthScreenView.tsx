@@ -33,6 +33,7 @@ export type MonthScreenViewProps = {
   discoveries: readonly MonthDiscoveryPresentation[]
   progressLoading?: boolean
   progressError?: string | null
+  hasUncorrelatedOfflineDiscoveries?: boolean
   onRetryProgress?: () => void
   onOpenChallenge: (slug: string, expectedDocumentId: string) => void
   onOpenIntro: () => void
@@ -80,6 +81,7 @@ export function MonthScreenView({
   discoveries,
   progressLoading = false,
   progressError = null,
+  hasUncorrelatedOfflineDiscoveries = false,
   onRetryProgress,
   onOpenChallenge,
   onOpenIntro,
@@ -165,6 +167,12 @@ export function MonthScreenView({
                 </button>
               )}
             </div>
+          )}
+
+          {hasUncorrelatedOfflineDiscoveries && !progressLoading && (
+            <p className="month-discoveries__offline-note" role="status">
+              Remaining Monthly Discovery progress is unavailable right now. Retry when connected to view updated progress.
+            </p>
           )}
 
           {discoveries.length === 0 ? (

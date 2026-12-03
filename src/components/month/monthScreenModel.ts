@@ -1,4 +1,5 @@
 import type {
+  EarnedDiscoveryProof,
   MonthDiscoverySummary,
   MonthGatewayChallengeType,
   MonthProgressData,
@@ -456,6 +457,62 @@ export function resolveDurableDiscoveryAward(
 }
 
 /**
+ * Builds optional prior-earn proofs for thematic awards already durably stored for this month,
+ * allowing `POST /api/months/:yearMonth/progress` to correlate an amended Discovery without
+ * inventing positional mappings or creating an unearned slug oracle.
+ */
+export function extractEarnedDiscoveryProofsForMonth(
+  participationData: ReaderParticipationData | null | undefined,
+  expectedMonthId: string,
+): EarnedDiscoveryProof[] {
+  const normalizedMonth = parsePublicationYearMonth(expectedMonthId)
+  if (!normalizedMonth || !participationData) return []
+  const awards = selectEarnedAwardsForMonth(participationData, normalizedMonth)
+  const proofs: EarnedDiscoveryProof[] = []
+  for (const award of awards) {
+    if (award.kind !== 'thematic') continue
+    const durable = resolveDurableDiscoveryAward(
+      participationData,
+      award.discoveryId,
+      'thematic',
+      normalizedMonth,
+    )
+    if (!durable?.validatedCard || !award.cardDocumentId) continue
+    proofs.push({
+      discoveryId: award.discoveryId,
+      cardDocumentId: award.cardDocumentId,
+      imageUrl: durable.validatedCard.imageUrl,
+    })
+  }
+  return proofs
+}
+
+/**
+ * Returns true when gateway progress is unavailable (`progress === null`), the month declares
+ * anonymous thematic summaries, and the reader already holds stored thematic awards for the
+ * month — meaning remaining unearned thematic summaries cannot be safely correlated without
+ * guessing by count or position.
+ */
+export function hasUncorrelatedOfflineDiscoveries(
+  summaries: readonly MonthDiscoverySummary[],
+  progress: MonthProgressData | null,
+  expectedMonthId: string,
+  participationData?: ReaderParticipationData | null,
+): boolean {
+  const normalizedExpectedMonth = parsePublicationYearMonth(expectedMonthId)
+  const validProgress =
+    progress && normalizedExpectedMonth && progress.monthId === normalizedExpectedMonth
+      ? progress
+      : null
+  if (validProgress || !normalizedExpectedMonth || !participationData) return false
+  const hasThematicSummaries = summaries.some(s => s.kind === 'thematic')
+  if (!hasThematicSummaries) return false
+  return selectEarnedAwardsForMonth(participationData, normalizedExpectedMonth).some(
+    a => a.kind === 'thematic',
+  )
+}
+
+/**
  * Resolves Monthly Discoveries for an active or historical month, placing thematic
  * goals first and the full-month completion goal strictly LAST.
  * Unearned thematic discoveries stay anonymous (no title or descriptive slug).
@@ -582,19 +639,25 @@ export function resolveMonthDiscoveryPresentations(
       }
     }
 
-    const thematicSummaries = summaries.filter(s => s.kind === 'thematic')
-    const remainingAnonymousCount = Math.max(0, thematicSummaries.length - storedThematic.length)
-    for (let i = 0; i < remainingAnonymousCount; i++) {
-      const summary = thematicSummaries[i + storedThematic.length] ?? thematicSummaries[i]
-      combined.push({
-        discoveryId: summary.discoveryId,
-        kind: 'thematic',
-        achievedCount: 0,
-        targetCount: summary.targetCount,
-        isEarned: false,
-        hasStoredAward: false,
-        hasCardDisplay: false,
-      })
+    // Without gateway progress, anonymous thematic summaries cannot be safely correlated
+    // with stored thematic awards by position or count (doing so would misreport target counts
+    // when a non-first rule was earned or hide a new goal behind a retired earned award).
+    // Only render anonymous thematic summaries offline when the reader has zero stored thematic
+    // awards for this month; otherwise preserve all stored awards and surface an explicit
+    // unavailable notice for remaining progress.
+    if (storedThematic.length === 0) {
+      const thematicSummaries = summaries.filter(s => s.kind === 'thematic')
+      for (const summary of thematicSummaries) {
+        combined.push({
+          discoveryId: summary.discoveryId,
+          kind: 'thematic',
+          achievedCount: 0,
+          targetCount: summary.targetCount,
+          isEarned: false,
+          hasStoredAward: false,
+          hasCardDisplay: false,
+        })
+      }
     }
 
     const fullMonthSummary = summaries.find(s => s.kind === 'fullMonth')

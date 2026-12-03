@@ -627,36 +627,147 @@ export const monthlyPublication = defineType({
         const hasFullMonthCard = Boolean(
           typeof doc.fullMonthCard?.card?._ref === 'string' && doc.fullMonthCard.card._ref.trim(),
         )
-        if (hasFullMonthCard) {
-          const rf = doc.rosterFinalization
-          const rawFinalizedIds = Array.isArray(rf?.finalizedChallengeIds) ? rf.finalizedChallengeIds : []
-          const finalizedSet = new Set<string>()
-          let validFinalizedIds = rawFinalizedIds.length > 0
-          for (const item of rawFinalizedIds) {
-            if (typeof item !== 'string' || !item.trim() || hasNamespaceDelimiter(item) || finalizedSet.has(item)) {
-              validFinalizedIds = false
-              break
-            }
-            finalizedSet.add(item)
+        const rf = doc.rosterFinalization
+        const rawFinalizedIds = Array.isArray(rf?.finalizedChallengeIds) ? rf.finalizedChallengeIds : []
+        const rawPriorRosters = Array.isArray(rf?.priorRosters) ? rf.priorRosters : []
+        const hasRosterCommitment =
+          rf?.isFinalized === true || rawFinalizedIds.length > 0 || rawPriorRosters.length > 0
+        const v2RawSlots = Array.isArray(doc.slots) ? doc.slots : []
+        const v2WithdrawnSlots = v2RawSlots
+          .map((slot, index) => ({slot, index}))
+          .filter(entry => entry.slot?.slotStatus === 'withdrawn')
+
+        const finalizedSet = new Set<string>()
+        let validFinalizedIds = rawFinalizedIds.length > 0
+        for (const item of rawFinalizedIds) {
+          if (typeof item !== 'string' || !item.trim() || item.startsWith('drafts.') || hasNamespaceDelimiter(item) || finalizedSet.has(item)) {
+            validFinalizedIds = false
+            break
           }
+          finalizedSet.add(item)
+        }
+        const v2RosterVersion =
+          typeof rf?.rosterVersion === 'number'
+          && Number.isInteger(rf.rosterVersion)
+          && rf.rosterVersion >= 1
+            ? rf.rosterVersion
+            : null
+
+        if (hasFullMonthCard || hasRosterCommitment) {
           const matchesScheduled =
             validFinalizedIds
             && finalizedSet.size === scheduledIdSet.size
             && [...scheduledIdSet].every(id => finalizedSet.has(id))
-          const validVersion =
-            typeof rf?.rosterVersion === 'number'
-            && Number.isInteger(rf.rosterVersion)
-            && rf.rosterVersion >= 1
-          if (rf?.isFinalized !== true || !validVersion || !matchesScheduled) {
+
+          if (hasFullMonthCard && (rf?.isFinalized !== true || v2RosterVersion === null || !matchesScheduled)) {
             v2Issues.push({
               message:
-                'A full-month Scripture Card requires a finalized roster (Roster finalization → Sync finalized roster from scheduled slots) matching all scheduled Challenges in this month.',
+                'A full-month Scripture Card requires a finalized roster (Roster finalization → Finalize roster from scheduled slots) matching all scheduled Challenges in this month.',
               path: ['rosterFinalization'],
             })
+          } else if (rf?.isFinalized === true) {
+            if (v2RosterVersion === null) {
+              v2Issues.push({
+                message: 'Finalized roster requires an integer rosterVersion >= 1.',
+                path: ['rosterFinalization', 'rosterVersion'],
+              })
+            }
+            if (!matchesScheduled) {
+              v2Issues.push({
+                message: `finalizedChallengeIds must exactly match all ${scheduledIdSet.size} active scheduled slot Challenge ID(s) with no drafts or duplicates.`,
+                path: ['rosterFinalization', 'finalizedChallengeIds'],
+              })
+            }
+          }
+
+          if (rf?.finalizedAt !== undefined && rf.finalizedAt !== null) {
+            if (typeof rf.finalizedAt !== 'string' || !Number.isFinite(Date.parse(rf.finalizedAt))) {
+              v2Issues.push({
+                message: 'rosterFinalization.finalizedAt must be a valid ISO timestamp.',
+                path: ['rosterFinalization', 'finalizedAt'],
+              })
+            }
+          }
+
+          if (rf?.isFinalized === true && v2RosterVersion === 1) {
+            if (v2WithdrawnSlots.length > 0) {
+              v2Issues.push({
+                message: 'Initial roster finalization (rosterVersion 1) cannot contain withdrawn slots. Record an explicit roster amendment (rosterVersion >= 2) with priorRosters.',
+                path: ['rosterFinalization', 'rosterVersion'],
+              })
+            }
+            if (rawPriorRosters.length > 0) {
+              v2Issues.push({
+                message: 'Initial roster finalization (rosterVersion 1) cannot record superseded priorRosters.',
+                path: ['rosterFinalization', 'priorRosters'],
+              })
+            }
+          } else if (rf?.isFinalized === true && v2RosterVersion !== null && v2RosterVersion >= 2) {
+            if (rawPriorRosters.length < v2RosterVersion - 1) {
+              v2Issues.push({
+                message: `Amended roster v${v2RosterVersion} requires at least ${v2RosterVersion - 1} prior roster snapshot(s) in priorRosters for audit history.`,
+                path: ['rosterFinalization', 'priorRosters'],
+              })
+            } else {
+              const seenPriorVersions = new Set<number>()
+              for (let p = 0; p < rawPriorRosters.length; p++) {
+                const prior = rawPriorRosters[p]
+                if (
+                  typeof prior?.rosterVersion !== 'number'
+                  || !Number.isInteger(prior.rosterVersion)
+                  || prior.rosterVersion < 1
+                  || prior.rosterVersion >= v2RosterVersion
+                  || seenPriorVersions.has(prior.rosterVersion)
+                ) {
+                  v2Issues.push({
+                    message: `Prior roster entry ${p + 1} must record a unique integer rosterVersion < ${v2RosterVersion}.`,
+                    path: ['rosterFinalization', 'priorRosters'],
+                  })
+                } else {
+                  seenPriorVersions.add(prior.rosterVersion)
+                }
+                const priorIds = Array.isArray(prior?.finalizedChallengeIds) ? prior.finalizedChallengeIds : []
+                const priorIdSet = new Set<string>()
+                let validPriorIds = priorIds.length > 0
+                for (const pid of priorIds) {
+                  if (typeof pid !== 'string' || !pid.trim() || pid.startsWith('drafts.') || hasNamespaceDelimiter(pid) || priorIdSet.has(pid)) {
+                    validPriorIds = false
+                    break
+                  }
+                  priorIdSet.add(pid)
+                }
+                if (!validPriorIds) {
+                  v2Issues.push({
+                    message: `Prior roster entry ${p + 1} must record a non-empty list of unique canonical finalizedChallengeIds.`,
+                    path: ['rosterFinalization', 'priorRosters'],
+                  })
+                }
+                if (typeof prior?.supersededAt !== 'string' || !Number.isFinite(Date.parse(prior.supersededAt))) {
+                  v2Issues.push({
+                    message: `Prior roster entry ${p + 1} must include a valid supersededAt timestamp.`,
+                    path: ['rosterFinalization', 'priorRosters'],
+                  })
+                }
+                if (typeof prior?.reason !== 'string' || !prior.reason.trim()) {
+                  v2Issues.push({
+                    message: `Prior roster entry ${p + 1} must include a non-empty amendment reason.`,
+                    path: ['rosterFinalization', 'priorRosters'],
+                  })
+                }
+              }
+            }
+            for (const entry of v2WithdrawnSlots) {
+              if (typeof entry.slot?.withdrawalReason !== 'string' || !entry.slot.withdrawalReason.trim()) {
+                v2Issues.push({
+                  message: `Withdrawn slot at index ${entry.index + 1} requires an explicit withdrawalReason.`,
+                  path: ['slots', entry.index, 'withdrawalReason'],
+                })
+              }
+            }
           }
         }
 
-        if ((scheduledSlots.length > 0 || v2LinkedCardEntries.length > 0) && !isDraftDoc) {
+        if ((scheduledSlots.length > 0 || v2LinkedCardEntries.length > 0 || hasRosterCommitment) && !isDraftDoc) {
           const baseClient = context.getClient?.({apiVersion: '2026-11-01'})
           if (!baseClient || typeof baseClient.fetch !== 'function') {
             v2Issues.push({
@@ -671,7 +782,7 @@ export const monthlyPublication = defineType({
             try {
               const ids = scheduledSlots.map(s => s.challengeId)
               const linkedCardIds = [...new Set(v2LinkedCardEntries.map(e => e.baseRef))]
-              const [publishedChallenges, otherMonths, publishedCards] = await Promise.all([
+              const [publishedChallenges, otherMonths, publishedCards, publishedSelf] = await Promise.all([
                 ids.length > 0
                   ? publishedClient.fetch<RemoteChallengeProjection[]>(
                       `*[_type == "challenge" && _id in $ids]{
@@ -711,7 +822,60 @@ export const monthlyPublication = defineType({
                       {cardIds: linkedCardIds},
                     )
                   : Promise.resolve([] as RemoteScriptureCardProjection[]),
+                publishedClient.fetch<{rosterFinalization?: MonthlyPublicationValue['rosterFinalization']} | null>(
+                  `*[_type == "monthlyPublication" && _id == $selfBaseId && !(_id in path("drafts.**")) && !(_id in path("versions.**"))][0]{
+                    rosterFinalization
+                  }`,
+                  {selfBaseId: expectedBaseId},
+                ),
               ])
+
+              // Prevent silently rewriting or dropping an already-published finalized roster commitment
+              const publishedRf =
+                publishedSelf && !Array.isArray(publishedSelf) && typeof publishedSelf === 'object'
+                  ? publishedSelf.rosterFinalization
+                  : undefined
+              if (publishedRf?.isFinalized === true) {
+                const pubIds = Array.isArray(publishedRf.finalizedChallengeIds)
+                  ? publishedRf.finalizedChallengeIds.filter(
+                      (id: unknown): id is string => typeof id === 'string' && id.trim().length > 0,
+                    )
+                  : []
+                const pubSet = new Set<string>(pubIds)
+                const pubVersion =
+                  typeof publishedRf.rosterVersion === 'number'
+                  && Number.isInteger(publishedRf.rosterVersion)
+                  && publishedRf.rosterVersion >= 1
+                    ? publishedRf.rosterVersion
+                    : 1
+                const sameAsPublished =
+                  rf?.isFinalized === true
+                  && validFinalizedIds
+                  && finalizedSet.size === pubSet.size
+                  && [...pubSet].every(id => finalizedSet.has(id))
+                if (!sameAsPublished) {
+                  if (rf?.isFinalized !== true || v2RosterVersion === null || v2RosterVersion <= pubVersion) {
+                    v2Issues.push({
+                      message: `Cannot modify or unfinalize published roster commitment v${pubVersion} without incrementing rosterVersion above ${pubVersion} and preserving the prior roster in priorRosters.`,
+                      path: ['rosterFinalization', 'rosterVersion'],
+                    })
+                  } else {
+                    const hasMatchingPriorSnapshot = rawPriorRosters.some(prior => {
+                      if (prior?.rosterVersion !== pubVersion) return false
+                      const priorIds = Array.isArray(prior.finalizedChallengeIds)
+                        ? prior.finalizedChallengeIds.filter((id): id is string => typeof id === 'string')
+                        : []
+                      return priorIds.length === pubSet.size && priorIds.every(id => pubSet.has(id))
+                    })
+                    if (!hasMatchingPriorSnapshot) {
+                      v2Issues.push({
+                        message: `Amending published roster v${pubVersion} to v${v2RosterVersion} must preserve the superseded v${pubVersion} finalizedChallengeIds snapshot in priorRosters.`,
+                        path: ['rosterFinalization', 'priorRosters'],
+                      })
+                    }
+                  }
+                }
+              }
               const byId = new Map<string, RemoteChallengeProjection>()
               if (Array.isArray(publishedChallenges)) {
                 for (const item of publishedChallenges) {

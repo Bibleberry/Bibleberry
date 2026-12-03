@@ -295,10 +295,18 @@ interface ValidatedV2MonthDetail {
   readonly discoveries: V2ValidatedDiscoveries
 }
 
+export interface EarnedDiscoveryProof {
+  readonly discoveryId: string
+  readonly cardDocumentId: string
+  readonly imageUrl: string
+}
+
 function validateV2FinalizedRoster(
   doc: Record<string, unknown>,
   activeScheduledBaseIds: ReadonlySet<string>,
-  withdrawnBaseIds: ReadonlySet<string>,
+  emergencyWithdrawnBaseIds: ReadonlySet<string>,
+  withdrawnSlotCount: number,
+  options?: { readonly requirePriorRosters?: boolean },
 ): { readonly finalized: true; readonly rosterVersion: number } | { readonly finalized: false } {
   const rf = doc.rosterFinalization
   if (!isPlainObject(rf) || rf.isFinalized !== true) {
@@ -311,11 +319,59 @@ function validateV2FinalizedRoster(
   ) {
     return { finalized: false }
   }
+  if (rf.finalizedAt !== undefined && rf.finalizedAt !== null) {
+    if (typeof rf.finalizedAt !== 'string' || !Number.isFinite(Date.parse(rf.finalizedAt))) {
+      return { finalized: false }
+    }
+  }
+  if (rf.rosterVersion === 1 && withdrawnSlotCount > 0) {
+    return { finalized: false }
+  }
   if (!Array.isArray(rf.finalizedChallengeIds) || rf.finalizedChallengeIds.length === 0) {
     return { finalized: false }
   }
   if (activeScheduledBaseIds.size === 0) {
     return { finalized: false }
+  }
+
+  const hasPriorRostersField = rf.priorRosters !== undefined && rf.priorRosters !== null
+  if (hasPriorRostersField || options?.requirePriorRosters) {
+    if (rf.rosterVersion === 1) {
+      if (hasPriorRostersField && (!Array.isArray(rf.priorRosters) || rf.priorRosters.length > 0)) {
+        return { finalized: false }
+      }
+    } else {
+      if (!Array.isArray(rf.priorRosters) || rf.priorRosters.length < rf.rosterVersion - 1) {
+        return { finalized: false }
+      }
+      const seenPriorVersions = new Set<number>()
+      for (const prior of rf.priorRosters) {
+        if (!isPlainObject(prior)) return { finalized: false }
+        if (
+          typeof prior.rosterVersion !== 'number'
+          || !Number.isInteger(prior.rosterVersion)
+          || prior.rosterVersion < 1
+          || prior.rosterVersion >= rf.rosterVersion
+          || seenPriorVersions.has(prior.rosterVersion)
+        ) {
+          return { finalized: false }
+        }
+        seenPriorVersions.add(prior.rosterVersion)
+        if (typeof prior.supersededAt !== 'string' || !Number.isFinite(Date.parse(prior.supersededAt))) {
+          return { finalized: false }
+        }
+        if (!Array.isArray(prior.finalizedChallengeIds) || prior.finalizedChallengeIds.length === 0) {
+          return { finalized: false }
+        }
+        const priorIdSet = new Set<string>()
+        for (const pid of prior.finalizedChallengeIds) {
+          if (typeof pid !== 'string' || pid.trim().length === 0 || hasNamespaceDelimiter(pid) || priorIdSet.has(pid)) {
+            return { finalized: false }
+          }
+          priorIdSet.add(pid)
+        }
+      }
+    }
   }
 
   const finalizedSet = new Set<string>()
@@ -332,9 +388,10 @@ function validateV2FinalizedRoster(
       return { finalized: false }
     }
   }
-  // Every finalized ID must belong to this month's active scheduled or withdrawn slots.
+  // Every finalized ID must belong to this month's active scheduled slots or an emergency-withdrawn Challenge
+  // (never a formally withdrawn slot from an amendment or an unknown Challenge).
   for (const finalizedId of finalizedSet) {
-    if (!activeScheduledBaseIds.has(finalizedId) && !withdrawnBaseIds.has(finalizedId)) {
+    if (!activeScheduledBaseIds.has(finalizedId) && !emergencyWithdrawnBaseIds.has(finalizedId)) {
       return { finalized: false }
     }
   }
@@ -349,9 +406,18 @@ function validateV2DiscoveriesAndFullMonth(
   scheduledBaseIds: ReadonlySet<string>,
   activeScheduledBaseIds: ReadonlySet<string>,
   withdrawnBaseIds: ReadonlySet<string>,
+  emergencyWithdrawnBaseIds: ReadonlySet<string>,
+  withdrawnSlotCount: number,
   options?: MonthlyProjectionOptions,
+  rosterOptions?: { readonly requirePriorRosters?: boolean },
 ): V2ValidatedDiscoveries {
-  const rosterCheck = validateV2FinalizedRoster(doc, activeScheduledBaseIds, withdrawnBaseIds)
+  const rosterCheck = validateV2FinalizedRoster(
+    doc,
+    activeScheduledBaseIds,
+    emergencyWithdrawnBaseIds,
+    withdrawnSlotCount,
+    rosterOptions,
+  )
   const rawDiscoveries = Array.isArray(doc.discoveries) ? doc.discoveries : []
 
   // Count discoverySlugs first so duplicate slugs fail closed without letting one hijack another.
@@ -557,6 +623,7 @@ function validateV2MonthDetailInternal(
   serverContext: GatewayServerContext,
   nowTime: number | undefined,
   options?: MonthlyProjectionOptions,
+  rosterOptions?: { readonly requirePriorRosters?: boolean },
 ): ProjectionValidationResult<ValidatedV2MonthDetail> {
   const parsedYM = parseYearMonth(requestedYearMonth)
   if (!parsedYM || !isValidCivilDate(serverContext.authorizedLocalDate)) {
@@ -626,6 +693,8 @@ function validateV2MonthDetailInternal(
   const scheduledBaseIds = new Set<string>()
   const activeScheduledBaseIds = new Set<string>()
   const withdrawnBaseIds = new Set<string>()
+  const emergencyWithdrawnBaseIds = new Set<string>()
+  let withdrawnSlotCount = 0
   const slotAvailableAtByBaseId = new Map<string, number>()
 
   for (const slot of schedule.slots) {
@@ -638,6 +707,7 @@ function validateV2MonthDetailInternal(
       continue
     }
     if (slot.status === 'withdrawn') {
+      withdrawnSlotCount += 1
       if (slot.challengeId) {
         withdrawnBaseIds.add(slot.challengeId)
       }
@@ -654,6 +724,7 @@ function validateV2MonthDetailInternal(
     const rawChallenge = isPlainObject(rawSlot?.challenge) ? rawSlot.challenge : undefined
     if (rawChallenge?.withdrawn === true) {
       withdrawnBaseIds.add(slot.challengeId)
+      emergencyWithdrawnBaseIds.add(slot.challengeId)
     } else {
       activeScheduledBaseIds.add(slot.challengeId)
     }
@@ -702,7 +773,10 @@ function validateV2MonthDetailInternal(
     scheduledBaseIds,
     activeScheduledBaseIds,
     withdrawnBaseIds,
+    emergencyWithdrawnBaseIds,
+    withdrawnSlotCount,
     options,
+    rosterOptions,
   )
 
   const summaryDiscoveries: GatewayMonthDiscoverySummary[] = discoveries.publicThematic.map((d, index) => ({
@@ -1713,6 +1787,21 @@ export function validateAndProjectMonthDetail(
   }
 }
 
+function matchesEarnedProof(
+  discovery: NormalizedDiscovery,
+  earnedProofs?: readonly EarnedDiscoveryProof[],
+): boolean {
+  if (!earnedProofs || earnedProofs.length === 0 || !discovery.earnedCard) {
+    return false
+  }
+  return earnedProofs.some(
+    proof =>
+      proof.discoveryId === discovery.discoveryId
+      && proof.cardDocumentId === discovery.earnedCard!.cardDocumentId
+      && proof.imageUrl === discovery.earnedCard!.imageUrl,
+  )
+}
+
 /**
  * Statelessly calculates monthly completion and discovery progress for
  * `POST /api/months/:yearMonth/progress` by intersecting submitted IDs strictly
@@ -1725,6 +1814,7 @@ export function evaluateMonthProgress(
   completedChallengeIds: readonly string[],
   options?: MonthlyProjectionOptions,
   nowTime?: number,
+  earnedProofs?: readonly EarnedDiscoveryProof[],
 ): ProjectionValidationResult<GatewayMonthProgressResponse> {
   if (isPlainObject(rawDoc)) {
     const contract = monthlyReleaseContract(rawDoc)
@@ -1750,6 +1840,16 @@ export function evaluateMonthProgress(
           thematicEarnedCount += 1
         }
         if (!isEarned) {
+          if (matchesEarnedProof(d, earnedProofs)) {
+            return {
+              discoveryId: d.discoveryId,
+              kind: 'thematic',
+              title: d.title,
+              achievedCount,
+              targetCount,
+              isEarned: false,
+            }
+          }
           return {
             discoveryId: hiddenThematicDiscoveryId(requestedYearMonth, index + 1),
             kind: 'thematic',
@@ -1873,6 +1973,16 @@ export function evaluateMonthProgress(
       thematicEarnedCount += 1
     }
     if (!isEarned) {
+      if (matchesEarnedProof(d, earnedProofs)) {
+        return {
+          discoveryId: d.discoveryId,
+          kind: 'thematic',
+          title: d.title,
+          achievedCount,
+          targetCount,
+          isEarned: false,
+        }
+      }
       return {
         discoveryId: hiddenThematicDiscoveryId(base.yearMonth, index + 1),
         kind: 'thematic',
@@ -2296,6 +2406,7 @@ export function evaluateTrustedMonthAwardEligibility(
         { authorizedLocalDate, effectiveTimeZone: 'UTC' },
         nowTime,
         options,
+        { requirePriorRosters: true },
       )
       if (!v2.ok) {
         return v2

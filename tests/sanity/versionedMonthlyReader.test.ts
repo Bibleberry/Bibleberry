@@ -8,10 +8,18 @@ import { admitGatewayMonthProgressAwards } from '../../src/participation/awards.
 import { createEnvelopePersistenceAdapter } from '../../src/participation/persistence.ts'
 import { createReaderParticipationStore } from '../../src/participation/store.ts'
 import { admitTrustedCatalogChallenge } from '../../src/participation/admission.ts'
-import { parseLocalCalendarDate } from '../../src/participation/identity.ts'
+import {
+  parseCanonicalMonthlyAwardId,
+  parseLocalCalendarDate,
+  parsePublicationYearMonth,
+} from '../../src/participation/identity.ts'
+import { emptyReaderParticipationData } from '../../src/participation/model.ts'
 import {
   deriveMonthSlotPresentations,
+  extractEarnedDiscoveryProofsForMonth,
   groupMonthSlotsByWeek,
+  hasUncorrelatedOfflineDiscoveries,
+  resolveMonthDiscoveryPresentations,
 } from '../../src/components/month/monthScreenModel.ts'
 import { deriveTodayPrimaryAction } from '../../src/readerShell/today/primaryActionModel.ts'
 import type { CmsChallenge } from '../../src/cms/sanity/types.ts'
@@ -387,4 +395,167 @@ test('v2 Discoveries & Scripture Cards: anonymous pre-earning, retroactive recog
   })
   const leakyRes = await leakyProvider.loadMonthProgress(ym, [])
   assert.equal(leakyRes.status, 'validationError')
+})
+
+test('offline non-first-earned, retired/replaced rules, and online amended rules never guess counts or duplicate goals', async () => {
+  const ym = '2098-08'
+  const parsedYm = parsePublicationYearMonth(ym)!
+  const summaries = [
+    { discoveryId: `hidden:${ym}:1`, kind: 'thematic' as const, targetCount: 4 },
+    { discoveryId: `hidden:${ym}:2`, kind: 'thematic' as const, targetCount: 4 },
+    { discoveryId: `hidden:${ym}:3`, kind: 'thematic' as const, targetCount: 5 },
+    { discoveryId: `discovery:${ym}:full-month`, kind: 'fullMonth' as const, title: 'Complete August', targetCount: 10 },
+  ]
+
+  const thirdAwardId = parseCanonicalMonthlyAwardId(`card:monthly:${ym}:third-rule`)!
+  const thirdCard = {
+    cardDocumentId: `card-${ym}-third-rule`,
+    title: 'Third Discovery Card',
+    publicationYearMonth: parsedYm,
+    imageUrl: 'https://cdn.sanity.io/images/80016lrq/staging/thirdrulehash1234567890-1200x1600.png',
+    assetRevision: 'rev-1',
+    illustrationAlt: 'Synthetic third card alt',
+    accessibleTranscription: 'Synthetic third card transcription',
+    scripture: { book: 'Psalms', reference: 'Psalm 1:1', translation: 'WEBP' },
+    attribution: 'Bibleberry',
+    rightsStatus: 'approved-ministry-use',
+    shareEligible: true,
+  }
+  const withThirdEarned = {
+    ...emptyReaderParticipationData(),
+    earnedAwards: {
+      [thirdAwardId]: {
+        awardId: thirdAwardId,
+        kind: 'thematic' as const,
+        publicationYearMonth: parsedYm,
+        discoveryId: `discovery:${ym}:third-rule`,
+        earnedOn: parseLocalCalendarDate('2098-08-10')!,
+        hubAnnouncementAcked: true,
+        cardViewed: true,
+        cardDocumentId: thirdCard.cardDocumentId,
+        earnedCard: thirdCard,
+      },
+    },
+  }
+
+  // 1. Offline with 0 stored thematic awards: shows all 3 anonymous summaries with exact targets (4, 4, 5)
+  assert.equal(hasUncorrelatedOfflineDiscoveries(summaries, null, ym, emptyReaderParticipationData()), false)
+  const offlineZero = resolveMonthDiscoveryPresentations(summaries, null, ym, emptyReaderParticipationData())
+  assert.deepEqual(
+    offlineZero.filter(d => d.kind === 'thematic').map(d => d.targetCount),
+    [4, 4, 5],
+  )
+
+  // 2. Offline with ONLY 3rd earned (targets 4, 4, 5): preserves 3rd earned Card + full-month,
+  // emits ZERO guessed/wrong-target anonymous summaries (never discards first 4 to show 4, 5!),
+  // and flags explicit offline unavailable state.
+  assert.equal(hasUncorrelatedOfflineDiscoveries(summaries, null, ym, withThirdEarned), true)
+  const offlineThird = resolveMonthDiscoveryPresentations(summaries, null, ym, withThirdEarned)
+  assert.deepEqual(
+    offlineThird.map(d => ({ id: d.discoveryId, kind: d.kind, isEarned: d.isEarned })),
+    [
+      { id: `discovery:${ym}:third-rule`, kind: 'thematic', isEarned: true },
+      { id: `discovery:${ym}:full-month`, kind: 'fullMonth', isEarned: false },
+    ],
+  )
+
+  // 3. Offline with 1 retired earned award + 1 new target-4 summary: preserves retired Card + signals unavailable
+  // (never hides the new goal by subtracting 1 - 1 = 0).
+  const oneNewSummary = [
+    { discoveryId: `hidden:${ym}:1`, kind: 'thematic' as const, targetCount: 4 },
+  ]
+  assert.equal(hasUncorrelatedOfflineDiscoveries(oneNewSummary, null, ym, withThirdEarned), true)
+
+  // 4. Online with retired earned award + 1 new unearned Discovery: shows BOTH new anonymous goal AND retained historical award.
+  const onlineRetiredPlusNew = resolveMonthDiscoveryPresentations(
+    oneNewSummary,
+    {
+      releaseContractVersion: 2,
+      monthId: ym,
+      completedInMonthCount: 1,
+      totalChallenges: 4,
+      thematicEarnedCount: 0,
+      thematicTotalCount: 1,
+      discoveries: [
+        { discoveryId: `hidden:${ym}:1`, kind: 'thematic', achievedCount: 1, targetCount: 4, isEarned: false },
+      ],
+    },
+    ym,
+    withThirdEarned,
+  )
+  assert.deepEqual(
+    onlineRetiredPlusNew.map(d => ({ id: d.discoveryId, isEarned: d.isEarned, achieved: d.achievedCount, target: d.targetCount })),
+    [
+      { id: `hidden:${ym}:1`, isEarned: false, achieved: 1, target: 4 },
+      { id: `discovery:${ym}:third-rule`, isEarned: true, achieved: 1, target: 1 },
+    ],
+  )
+
+  // 5. Online after amendment expanded already-earned rule (target 5 -> 6): correlated via earnedProofs ->
+  // ONE single earned item with accurate 5 of 6 count and retained Card (ZERO duplicate mystery item!).
+  const proofs = extractEarnedDiscoveryProofsForMonth(withThirdEarned, ym)
+  assert.deepEqual(proofs, [
+    {
+      discoveryId: `discovery:${ym}:third-rule`,
+      cardDocumentId: thirdCard.cardDocumentId,
+      imageUrl: thirdCard.imageUrl,
+    },
+  ])
+  const onlineAmended = resolveMonthDiscoveryPresentations(
+    summaries,
+    {
+      releaseContractVersion: 2,
+      monthId: ym,
+      completedInMonthCount: 5,
+      totalChallenges: 10,
+      thematicEarnedCount: 0,
+      thematicTotalCount: 3,
+      discoveries: [
+        { discoveryId: `hidden:${ym}:1`, kind: 'thematic', achievedCount: 0, targetCount: 4, isEarned: false },
+        { discoveryId: `hidden:${ym}:2`, kind: 'thematic', achievedCount: 0, targetCount: 4, isEarned: false },
+        { discoveryId: `discovery:${ym}:third-rule`, kind: 'thematic', title: 'Third Discovery', achievedCount: 5, targetCount: 6, isEarned: false },
+        { discoveryId: `discovery:${ym}:full-month`, kind: 'fullMonth', title: 'Complete August', achievedCount: 5, targetCount: 10, isEarned: false },
+      ],
+    },
+    ym,
+    withThirdEarned,
+  )
+  assert.equal(onlineAmended.length, 4)
+  const thirdRow = onlineAmended.find(d => d.discoveryId === `discovery:${ym}:third-rule`)
+  assert.ok(thirdRow)
+  assert.equal(thirdRow.isEarned, true)
+  assert.equal(thirdRow.achievedCount, 5)
+  assert.equal(thirdRow.targetCount, 6)
+  assert.equal(thirdRow.earnedCard?.cardDocumentId, thirdCard.cardDocumentId)
+
+  // 6. monthProvider accepts canonical ID + title on isEarned:false ONLY when caller supplied matching earnedProofs
+  const correlatedPayload = {
+    ok: true,
+    releaseContractVersion: 2,
+    serverContext: { authorizedLocalDate: '2098-08-12', effectiveTimeZone: 'UTC' },
+    monthId: ym,
+    completedInMonthCount: 5,
+    totalChallenges: 10,
+    thematicEarnedCount: 0,
+    thematicTotalCount: 1,
+    discoveries: [
+      {
+        discoveryId: `discovery:${ym}:third-rule`,
+        kind: 'thematic',
+        title: 'Third Discovery',
+        achievedCount: 5,
+        targetCount: 6,
+        isEarned: false,
+      },
+    ],
+  }
+  const proofProvider = createGatewayMonthProvider({
+    baseUrl: 'https://proof.test',
+    fetchImpl: async () => new Response(JSON.stringify(correlatedPayload), { status: 200 }),
+    resolveTimeZone: () => 'UTC',
+  })
+  const rejectedWithoutProof = await proofProvider.loadMonthProgress(ym, [])
+  assert.equal(rejectedWithoutProof.status, 'validationError')
+  const acceptedWithProof = await proofProvider.loadMonthProgress(ym, [], { earnedProofs: proofs })
+  assert.equal(acceptedWithProof.status, 'ready')
 })

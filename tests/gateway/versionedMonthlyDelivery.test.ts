@@ -729,4 +729,162 @@ test('v2 anonymous thematic Discoveries, shared qualifying Challenges, finalized
     assert.equal(dupDetail.document.month.discoveries.length, 1)
     assert.equal(dupDetail.document.month.discoveries[0].kind, 'fullMonth')
   }
+
+  // 8. Finalized roster commitment integrity: v1 with formally withdrawn slot suppresses fullMonth;
+  // v2 missing priorRosters suppresses fullMonth; valid v2 amendment WITH priorRosters activates fullMonth;
+  // emergency individual Challenge withdrawal shrinks active requirement without breaking v1.
+  const withdrawnSlotV1 = {
+    ...v2Month,
+    slots: [
+      v2Month.slots[0],
+      v2Month.slots[1],
+      v2Month.slots[2],
+      makeWithdrawnSlot(ym, 15, ch4._id),
+    ],
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 1,
+      finalizedChallengeIds: [ch1._id, ch2._id, ch3._id],
+    },
+  }
+  const withdrawnV1Detail = validateAndProjectMonthDetail(
+    withdrawnSlotV1, ym, ctxBatch2, { sanityProjectId: '80016lrq', sanityDataset: 'staging' }, atBatch2,
+  )
+  assert.equal(withdrawnV1Detail.ok, true)
+  if (withdrawnV1Detail.ok) {
+    assert.equal(withdrawnV1Detail.document.month.discoveries.some(d => d.kind === 'fullMonth'), false)
+  }
+
+  const missingPriorV2 = {
+    ...withdrawnSlotV1,
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 2,
+      finalizedChallengeIds: [ch1._id, ch2._id, ch3._id],
+      priorRosters: [],
+    },
+  }
+  const missingPriorV2Detail = validateAndProjectMonthDetail(
+    missingPriorV2, ym, ctxBatch2, { sanityProjectId: '80016lrq', sanityDataset: 'staging' }, atBatch2,
+  )
+  assert.equal(missingPriorV2Detail.ok, true)
+  if (missingPriorV2Detail.ok) {
+    assert.equal(missingPriorV2Detail.document.month.discoveries.some(d => d.kind === 'fullMonth'), false)
+  }
+
+  const validAmendedV2 = {
+    ...withdrawnSlotV1,
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 2,
+      finalizedAt: '2098-06-16T00:00:00Z',
+      finalizedChallengeIds: [ch1._id, ch2._id, ch3._id],
+      priorRosters: [
+        {
+          rosterVersion: 1,
+          finalizedChallengeIds: [ch1._id, ch2._id, ch3._id, ch4._id],
+          supersededAt: '2098-06-16T00:00:00Z',
+          reason: 'Emergency slot withdrawal',
+        },
+      ],
+    },
+  }
+  const validAmendedV2Prog = evaluateMonthProgress(
+    validAmendedV2,
+    ym,
+    ctxBatch2,
+    [`cms:${ch1._id}`, `cms:${ch2._id}`, `cms:${ch3._id}`],
+    { sanityProjectId: '80016lrq', sanityDataset: 'staging' },
+    atBatch2,
+  )
+  assert.equal(validAmendedV2Prog.ok, true)
+  if (validAmendedV2Prog.ok) {
+    const fullDisc = validAmendedV2Prog.document.discoveries.find(d => d.kind === 'fullMonth')
+    assert.ok(fullDisc)
+    assert.equal(fullDisc.targetCount, 3)
+    assert.equal(fullDisc.isEarned, true)
+  }
+
+  // Emergency individual Challenge withdrawal on v1 suppresses that Challenge and shrinks active target cleanly
+  const emergencyWithdrawnV1 = {
+    ...v2Month,
+    slots: [
+      v2Month.slots[0],
+      v2Month.slots[1],
+      v2Month.slots[2],
+      { ...v2Month.slots[3], challenge: { ...ch4, withdrawn: true } },
+    ],
+  }
+  const emergencyProg = evaluateMonthProgress(
+    emergencyWithdrawnV1,
+    ym,
+    ctxBatch2,
+    [`cms:${ch1._id}`, `cms:${ch2._id}`, `cms:${ch3._id}`],
+    { sanityProjectId: '80016lrq', sanityDataset: 'staging' },
+    atBatch2,
+  )
+  assert.equal(emergencyProg.ok, true)
+  if (emergencyProg.ok) {
+    const fullDisc = emergencyProg.document.discoveries.find(d => d.kind === 'fullMonth')
+    assert.ok(fullDisc)
+    assert.equal(fullDisc.targetCount, 3)
+    assert.equal(fullDisc.isEarned, true)
+  }
+
+  // 9. Amended Discovery correlation via earnedProofs: forged/guessed proof returns identical anonymous response
+  // (zero slug oracle), while genuine prior-earn proof with exact CDN imageUrl correlates canonical ID without re-awarding.
+  const amendedAlphaMonth = {
+    ...v2Month,
+    discoveries: [
+      { ...v2Month.discoveries[0], qualifyingChallengeIds: [ch1._id, ch2._id, ch3._id] },
+      v2Month.discoveries[1],
+    ],
+  }
+  const forgedProofProg = evaluateMonthProgress(
+    amendedAlphaMonth,
+    ym,
+    ctxBatch2,
+    [`cms:${ch1._id}`, `cms:${ch2._id}`],
+    { sanityProjectId: '80016lrq', sanityDataset: 'staging' },
+    atBatch2,
+    [
+      {
+        discoveryId: `discovery:${ym}:secret-alpha-motif`,
+        cardDocumentId: cardA._id,
+        imageUrl: 'https://cdn.sanity.io/images/80016lrq/staging/wrong-guessed-hash-1200x1600.png',
+      },
+    ],
+  )
+  assert.equal(forgedProofProg.ok, true)
+  if (forgedProofProg.ok) {
+    assert.equal(forgedProofProg.document.discoveries[0].discoveryId, `hidden:${ym}:1`)
+    assert.equal(forgedProofProg.document.discoveries[0].title, undefined)
+    assert.equal(JSON.stringify(forgedProofProg.document).includes('Secret Alpha Title'), false)
+  }
+
+  const validProofProg = evaluateMonthProgress(
+    amendedAlphaMonth,
+    ym,
+    ctxBatch2,
+    [`cms:${ch1._id}`, `cms:${ch2._id}`],
+    { sanityProjectId: '80016lrq', sanityDataset: 'staging' },
+    atBatch2,
+    [
+      {
+        discoveryId: `discovery:${ym}:secret-alpha-motif`,
+        cardDocumentId: cardA._id,
+        imageUrl: (cardA.artwork as { url: string }).url,
+      },
+    ],
+  )
+  assert.equal(validProofProg.ok, true)
+  if (validProofProg.ok) {
+    assert.equal(validProofProg.document.discoveries[0].discoveryId, `discovery:${ym}:secret-alpha-motif`)
+    assert.equal(validProofProg.document.discoveries[0].title, 'Secret Alpha Title')
+    assert.equal(validProofProg.document.discoveries[0].achievedCount, 2)
+    assert.equal(validProofProg.document.discoveries[0].targetCount, 3)
+    assert.equal(validProofProg.document.discoveries[0].isEarned, false)
+    assert.equal(validProofProg.document.discoveries[0].awardId, undefined)
+    assert.equal(validProofProg.document.discoveries[0].earnedCard, undefined)
+  }
 })

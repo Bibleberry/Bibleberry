@@ -13,7 +13,6 @@ import {
   formatCivilDateHeading,
   formatYearMonthHeading,
 } from '../../components/month/monthScreenModel.ts'
-import { selectEarnedAwardsForMonth } from '../../participation/awards.ts'
 import { defaultGuestParticipationStore } from '../../participation/defaultGuestStore.ts'
 import type { ReaderParticipationStore } from '../../participation/store.ts'
 import type { CanonicalAwardId } from '../../participation/types.ts'
@@ -175,18 +174,13 @@ export function TodayHost({
     if (!loadedMonthDetail || !participationData || loadedMonthDetail.discoveries.length === 0) {
       return ''
     }
-    const existingEarnedCount = selectEarnedAwardsForMonth(
-      participationData,
-      loadedMonthDetail.monthId,
-    ).length
-    if (existingEarnedCount >= loadedMonthDetail.discoveries.length) {
-      return ''
-    }
     return extractCompletedCmsChallengeIdsForMonth(participationData, loadedMonthDetail.slots).join('|')
   }, [loadedMonthDetail, participationData])
 
-  // Retroactively recognize already-completed qualifying Challenges when Cards are later
-  // configured on the current month, without sending extra requests when no completions exist.
+  // Retroactively recognize already-completed qualifying Challenges whenever the current month
+  // has configured Discoveries and the reader has completed Challenges in that month.
+  // Never short-circuits on award count (a retained retired award cannot mask a newly added rule),
+  // and stays one-shot per (month, completed Challenge set) while award admission remains idempotent.
   useEffect(() => {
     if (!loadedMonthDetail || !completedInCurrentMonthKey) return
     const controller = new AbortController()

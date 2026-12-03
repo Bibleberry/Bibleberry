@@ -377,6 +377,17 @@ button.month-day:focus-visible {
   font-size: 13px;
 }
 
+.month-discoveries__offline-note {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
 .month-discoveries__list {
   display: grid;
   gap: 12px;

@@ -676,13 +676,15 @@ function evaluateV2MonthlyReadiness(
     // Missing Cards or unfinalized roster never block ordinary teaching delivery.
     const rf = doc.rosterFinalization
     const rawFinalizedIds = Array.isArray(rf?.finalizedChallengeIds) ? rf.finalizedChallengeIds : []
+    const rawPriorRosters = Array.isArray(rf?.priorRosters) ? rf.priorRosters : []
     finalizedChallengeIdsCount = rawFinalizedIds.length
     if (typeof rf?.rosterVersion === 'number' && Number.isInteger(rf.rosterVersion) && rf.rosterVersion >= 1) {
       rosterVersion = rf.rosterVersion
     }
     const finalizedSet = new Set(
       rawFinalizedIds.filter(
-        (id): id is string => typeof id === 'string' && id.trim().length > 0 && !hasNamespaceDelimiter(id),
+        (id): id is string =>
+          typeof id === 'string' && id.trim().length > 0 && !id.startsWith('drafts.') && !hasNamespaceDelimiter(id),
       ),
     )
     matchesActiveScheduledSlots =
@@ -690,7 +692,125 @@ function evaluateV2MonthlyReadiness(
       && finalizedSet.size === rawFinalizedIds.length
       && finalizedSet.size === scheduledIdSet.size
       && [...scheduledIdSet].every(id => finalizedSet.has(id))
-    isFinalized = rf?.isFinalized === true && rosterVersion !== undefined && matchesActiveScheduledSlots
+
+    let finalizationHistoryValid = true
+    if (rf?.isFinalized === true && rosterVersion === 1) {
+      if (withdrawnSlotCount > 0) {
+        finalizationHistoryValid = false
+        findings.push({
+          id: 'v2-finalization-v1-withdrawn',
+          severity: 'needsReview',
+          category: 'finalization',
+          perspective: published ? 'published' : 'draft',
+          path: 'rosterFinalization.rosterVersion',
+          message:
+            'Initial roster finalization (v1) cannot include withdrawn slots. Record a roster amendment (v2+) with priorRosters.',
+          editorTarget: monthEditorTarget,
+        })
+      }
+      if (rawPriorRosters.length > 0) {
+        finalizationHistoryValid = false
+        findings.push({
+          id: 'v2-finalization-v1-prior',
+          severity: 'needsReview',
+          category: 'finalization',
+          perspective: published ? 'published' : 'draft',
+          path: 'rosterFinalization.priorRosters',
+          message: 'Initial roster finalization (v1) cannot record superseded priorRosters.',
+          editorTarget: monthEditorTarget,
+        })
+      }
+    } else if (rf?.isFinalized === true && rosterVersion !== undefined && rosterVersion >= 2) {
+      const seenPriorVersions = new Set<number>()
+      if (rawPriorRosters.length < rosterVersion - 1) {
+        finalizationHistoryValid = false
+        findings.push({
+          id: 'v2-finalization-prior-missing',
+          severity: 'needsReview',
+          category: 'finalization',
+          perspective: published ? 'published' : 'draft',
+          path: 'rosterFinalization.priorRosters',
+          message: `Amended roster v${rosterVersion} requires at least ${rosterVersion - 1} prior roster snapshot(s) in priorRosters.`,
+          editorTarget: monthEditorTarget,
+        })
+      } else {
+        for (let p = 0; p < rawPriorRosters.length; p++) {
+          const prior = rawPriorRosters[p]
+          const validPriorVer =
+            typeof prior?.rosterVersion === 'number'
+            && Number.isInteger(prior.rosterVersion)
+            && prior.rosterVersion >= 1
+            && prior.rosterVersion < rosterVersion
+            && !seenPriorVersions.has(prior.rosterVersion)
+          const validSuperseded =
+            typeof prior?.supersededAt === 'string' && Number.isFinite(Date.parse(prior.supersededAt))
+          const validReason = prior?.hasReason === true
+          if (validPriorVer) {
+            seenPriorVersions.add(prior.rosterVersion as number)
+          }
+          if (!validPriorVer || !validSuperseded || !validReason) {
+            finalizationHistoryValid = false
+            findings.push({
+              id: `v2-finalization-prior-invalid-${p}`,
+              severity: 'needsReview',
+              category: 'finalization',
+              perspective: published ? 'published' : 'draft',
+              path: `rosterFinalization.priorRosters.${p}`,
+              message: `Prior roster snapshot #${p + 1} is missing a unique rosterVersion < ${rosterVersion}, valid supersededAt, or amendment reason.`,
+              editorTarget: monthEditorTarget,
+            })
+          }
+        }
+      }
+    }
+
+    // Detect draft edits that modify a published finalized roster without bumping rosterVersion
+    if (published?.rosterFinalization?.isFinalized === true && draft) {
+      const pubRf = published.rosterFinalization
+      const pubIds = Array.isArray(pubRf.finalizedChallengeIds)
+        ? pubRf.finalizedChallengeIds.filter(
+            (id: unknown): id is string => typeof id === 'string' && id.trim().length > 0,
+          )
+        : []
+      const pubSet = new Set<string>(pubIds)
+      const pubVer =
+        typeof pubRf.rosterVersion === 'number' && Number.isInteger(pubRf.rosterVersion) && pubRf.rosterVersion >= 1
+          ? pubRf.rosterVersion
+          : 1
+      const draftRf = draft.rosterFinalization
+      const draftIds = Array.isArray(draftRf?.finalizedChallengeIds)
+        ? draftRf.finalizedChallengeIds.filter(
+            (id: unknown): id is string => typeof id === 'string' && id.trim().length > 0,
+          )
+        : []
+      const draftSet = new Set<string>(draftIds)
+      const sameAsPublished =
+        draftRf?.isFinalized === true
+        && draftSet.size === pubSet.size
+        && [...pubSet].every(id => draftSet.has(id))
+      const draftVer =
+        typeof draftRf?.rosterVersion === 'number' && Number.isInteger(draftRf.rosterVersion)
+          ? draftRf.rosterVersion
+          : 0
+      if (!sameAsPublished && (draftRf?.isFinalized !== true || draftVer <= pubVer)) {
+        finalizationHistoryValid = false
+        findings.push({
+          id: 'v2-finalization-draft-silent-rewrite',
+          severity: 'blocking',
+          category: 'finalization',
+          perspective: 'draft',
+          path: 'rosterFinalization.rosterVersion',
+          message: `Draft modifies published finalized roster v${pubVer} without incrementing rosterVersion and recording a priorRosters amendment snapshot.`,
+          editorTarget: monthEditorTarget,
+        })
+      }
+    }
+
+    isFinalized =
+      rf?.isFinalized === true
+      && rosterVersion !== undefined
+      && matchesActiveScheduledSlots
+      && finalizationHistoryValid
 
     const v2Discoveries = Array.isArray(doc.discoveries) ? doc.discoveries : []
     const seenCardRefs = new Map<string, string>()
