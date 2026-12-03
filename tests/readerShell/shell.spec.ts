@@ -216,7 +216,7 @@ test('uses one responsive and keyboard-accessible set of four primary controls',
   expect(await page.evaluate(() => localStorage.getItem('bibleberry-prototype-v1'))).toBeNull()
 })
 
-test('acknowledges Discoveries when returning to the retained Notebook after earning a Card on Today', async ({ page }) => {
+test('acknowledges Discoveries when reopening the retained Notebook after earning a Card on Today', async ({ page }) => {
   await mockGateway(page)
   await page.goto(readerUrl())
   await selectTab(page, 'Collections')
@@ -233,7 +233,11 @@ test('acknowledges Discoveries when returning to the retained Notebook after ear
   })
   expect((await participation(page)).notebookAcknowledgedAwardIds).toBeUndefined()
 
+  // Selecting Collections opens its landing (#534); the Notebook is reopened from there.
   await selectTab(page, 'Collections')
+  await expect(page.getByRole('heading', { name: 'Collections', level: 1 })).toBeVisible()
+  expect((await participation(page)).notebookAcknowledgedAwardIds).toBeUndefined()
+  await page.getByRole('button', { name: 'Field Notebook' }).click()
   await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
   const card = page.getByRole('button', { name: new RegExp(currentThematicEarnedCard.title) })
   await expect(card.getByText('New', { exact: true })).toBeVisible()
@@ -1557,7 +1561,9 @@ test('retries Month and Introduction failures and replays without erasing scroll
   await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(450)
   expect(await page.evaluate(key => localStorage.getItem(key), monthIntroKey)).toBe(storedIntro)
 
-  const previousMonth = page.getByRole('button', { name: monthId, exact: true })
+  // The manual month selector is retired (#534); an earlier month opens from Library.
+  await selectTab(page, 'Library')
+  const previousMonth = page.getByRole('button', { name: /October 2026/ })
   detail = 'withdrawn'
   await previousMonth.click()
   await expect(page.getByRole('status').filter({ hasText: 'Month unavailable' })).toBeVisible()
@@ -1568,7 +1574,7 @@ test('retries Month and Introduction failures and replays without erasing scroll
   await page.getByRole('button', { name: 'Retry' }).click()
   await expect(introHeading).toBeVisible()
   await page.getByRole('button', { name: 'Return to previous screen' }).click()
-  await expect(replay).toBeVisible()
+  await expect(previousMonth).toBeVisible()
   expect(await page.evaluate(key => localStorage.getItem(key), monthIntroKey)).toBe(storedIntro)
   expect((await participation(page)).completedChallenges).toEqual(completedBeforeFailures)
 })
