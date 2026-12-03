@@ -1,6 +1,6 @@
 # Bibleberry Sanity Studio — Milestone A
 
-Standalone Sanity Studio for project **`80016lrq`**, dataset **`production`**. This workspace contains only the Studio content foundation and the November 2 draft template. The existing Bibleberry React application, fixtures, routes, styling, and reader state were not modified. **Milestone B has not started.**
+Sanity Studio for project **`80016lrq`** with separate Production and Staging workspaces.
 
 ## Launch and access
 

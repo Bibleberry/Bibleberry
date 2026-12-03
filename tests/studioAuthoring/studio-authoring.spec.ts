@@ -42,7 +42,7 @@ test('opens only a valid, deliberately entered Card slug and reuses its identity
 })
 
 test('bulk-pastes metadata without losing phrases, stored capitalization, or normal editing', async ({page, context}) => {
-  const entries = page.getByLabel('Add comma-separated entries')
+  const entries = page.getByLabel('Add comma-separated entries for Themes')
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.evaluate(() => navigator.clipboard.writeText(' covenant, Faith and Hope, ,Worship, FAITH AND HOPE '))
   await entries.focus()
@@ -68,8 +68,8 @@ test('resolves only assigned days and preserves saved references through validat
   for (const [days, expected] of [
     ['29', 'Enter days from 1 to 28'], ['1, 01', 'listed more than once'],
     ['1, 2', 'no calendar slot'], ['1, 3', 'planned break'], ['1, 8', 'has been withdrawn'],
-    ['1, 9', 'no assigned Challenge'], ['1, 12', 'assigned to more than one day'],
-    ['1, 17', 'Challenge on day 17 has been withdrawn'], ['1, 1e1', 'whole day numbers'],
+    ['1, 9', 'no assigned Challenge'], ['1, 10', 'ambiguous calendar assignment'], ['1, 12', 'assigned to more than one day'],
+    ['1, 17', 'Challenge on day 17 has been withdrawn'], ['1, 20', 'ineligible for this month'], ['1, 1e1', 'whole day numbers'],
   ]) {
     await input.fill(days)
     await expect(status).toContainText(expected)
@@ -94,4 +94,18 @@ test('resolves only assigned days and preserves saved references through validat
   await input.fill('19')
   await apply.click()
   expect(JSON.parse((await saved.textContent())!)).toEqual([JSON.parse(committed)[1]])
+})
+
+test('round-trips legacy qualifying references against the finalized roster', async ({page}) => {
+  await page.goto(`${url}?legacy`)
+  const input = page.getByLabel('Calendar day numbers')
+  const saved = page.getByLabel('Saved refs')
+  await expect(input).toHaveValue('1')
+  await input.fill('1, 19')
+  await expect(page.getByRole('region', {name: 'Discovery days'}).getByRole('status')).toContainText('outside the finalized roster')
+  await input.fill('1, 20')
+  await input.press('Enter')
+  const refs = JSON.parse((await saved.textContent())!)
+  expect(refs[0]).toEqual({_key: 'original', _type: 'reference', _ref: 'feb-day-01', _weak: true})
+  expect(refs[1]._ref).toBe('feb-day-20')
 })

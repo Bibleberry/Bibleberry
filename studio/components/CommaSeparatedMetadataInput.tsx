@@ -29,6 +29,7 @@ export function CommaSeparatedMetadataInput(props: ArrayOfPrimitivesInputProps) 
           <label htmlFor={inputId}>Add comma-separated entries</label>
           <textarea
             id={inputId}
+            aria-label={`Add comma-separated entries for ${props.schemaType.title ?? 'metadata'}`}
             rows={2}
             value={text}
             style={{font: 'inherit', color: 'inherit', background: 'transparent', padding: 8}}
