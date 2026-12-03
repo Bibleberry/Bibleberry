@@ -86,7 +86,8 @@ async function useMonospaceFallback(page: Page) {
 function readTabLayout(page: Page) {
   return primaryNav(page).getByRole('button').evaluateAll(buttons => buttons.map(button => {
     const range = document.createRange()
-    range.selectNodeContents(button)
+    // Measure the visible label; each tab also carries a decorative icon.
+    range.selectNodeContents(button.querySelector('span') ?? button)
     const text = range.getBoundingClientRect()
     const { top, right, bottom, left, width, height } = button.getBoundingClientRect()
     const { fontSize, fontWeight } = getComputedStyle(button)
@@ -137,6 +138,49 @@ test.beforeEach(async ({ page }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, value)
   }, { key: fixtures.readerProfileKey, value: fixtures.buildReaderProfileStorageValue() })
 })
+
+for (const { width, height } of [
+  { width: 320, height: 568 }, { width: 375, height: 667 }, { width: 768, height: 1024 }, { width: 1280, height: 800 },
+]) {
+  devTest(`R06 keeps primary navigation anchored and never scrolls the document past it at ${width}px`, async ({ page, readerUrl }) => {
+    await page.setViewportSize({ width, height })
+    await mockGateway(page)
+    await page.goto(readerUrl)
+    const nav = primaryNav(page)
+    const viewport = page.locator('.r06-viewport')
+
+    async function expectAnchoredAfterScrollingToEnd(destination: string) {
+      await viewport.evaluate(element => { element.scrollTop = element.scrollHeight })
+      await viewport.hover()
+      await page.mouse.wheel(0, 2000)
+      await page.keyboard.press('End')
+      const geometry = await page.evaluate(() => ({
+        windowScroll: window.scrollY,
+        documentOverflow: document.scrollingElement!.scrollHeight - window.innerHeight,
+        innerHeight: window.innerHeight,
+      }))
+      const navBounds = (await nav.boundingBox())!
+      expect(geometry.windowScroll, `${destination} window scroll`).toBe(0)
+      expect(geometry.documentOverflow, `${destination} document overflow`).toBeLessThanOrEqual(0)
+      if (width < 768) expect(navBounds.y + navBounds.height, `${destination} nav bottom`).toBe(geometry.innerHeight)
+      else expect(navBounds.y, `${destination} rail top`).toBe(0)
+      await expect(nav).toBeInViewport({ ratio: 1 })
+    }
+
+    await expect(page.getByTestId('today-current-month-link')).toBeVisible()
+    await expectAnchoredAfterScrollingToEnd('Today')
+    await page.getByTestId('today-current-month-link').click()
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await page.getByRole('button', { name: 'Begin the Month' }).click()
+    await expect(page.getByRole('region', { name: 'Monthly Discoveries' })).toBeVisible()
+    await expectAnchoredAfterScrollingToEnd('Month')
+    for (const tab of ['Library', 'Collections', 'Settings']) {
+      await nav.getByRole('button', { name: tab }).click()
+      await expect(page.getByRole('heading', { level: 1, name: tab })).toBeVisible()
+      await expectAnchoredAfterScrollingToEnd(tab)
+    }
+  })
+}
 
 for (const width of [320, 375]) {
   devTest(`R06 navigation keeps its 2×2 large-text layout with a wide local fallback at ${width}px`, async ({ page, readerUrl }) => {
@@ -191,7 +235,7 @@ for (const width of [320, 375]) {
 
     const nav = primaryNav(page)
     const tabs = nav.getByRole('button')
-    await expect(tabs).toHaveText(['Today', 'Library', 'Collections', 'More'])
+    await expect(tabs).toHaveText(['Today', 'Library', 'Collections', 'Settings'])
     await expect(tabs.nth(0)).toHaveAttribute('aria-current', 'page')
     const primaryAction = page.getByTestId('today-primary-cta')
     await expect(primaryAction).toBeVisible()
@@ -235,7 +279,7 @@ for (const width of [320, 375]) {
     await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(100)
     expect(await nav.boundingBox()).toEqual(navBounds)
 
-    const labels = ['Today', 'Library', 'Collections', 'More']
+    const labels = ['Today', 'Library', 'Collections', 'Settings']
     await tabs.nth(0).focus()
     for (let index = 0; index < labels.length; index += 1) {
       await expect(tabs.nth(index)).toBeFocused()
@@ -320,7 +364,7 @@ devTest('R06 desktop navigation stays in a sidebar beside the reader', async ({ 
   const nav = primaryNav(page)
   await expect(nav).toHaveCSS('display', 'grid')
   const tabs = nav.getByRole('button')
-  await expect(tabs).toHaveText(['Today', 'Library', 'Collections', 'More'])
+  await expect(tabs).toHaveText(['Today', 'Library', 'Collections', 'Settings'])
   const navBounds = (await nav.boundingBox())!
   const readerBounds = (await page.locator('.r06-viewport').boundingBox())!
   expect(navBounds.x + navBounds.width).toBe(readerBounds.x)
@@ -376,7 +420,7 @@ test.describe('Quartz Ridge2 canonical artifact', () => {
 
         const nav = primaryNav(page)
         const tabs = nav.getByRole('button')
-        const labels = ['Today', 'Library', 'Collections', 'More']
+        const labels = ['Today', 'Library', 'Collections', 'Settings']
         await expect(tabs).toHaveText(labels)
         for (const [index, label] of labels.entries()) {
           await expect(tabs.nth(index)).toHaveAccessibleName(label)
@@ -475,12 +519,19 @@ test.describe('Quartz Ridge2 canonical artifact', () => {
 
         await page.keyboard.press('Enter')
         await expect(tabs.last()).toHaveAttribute('aria-current', 'page')
-        await expect(page.getByRole('heading', { name: 'More', exact: true, level: 1 })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Settings', exact: true, level: 1 })).toBeVisible()
         for (const index of [1, 2, 0]) {
           await tabs.nth(index).click()
           await expect(tabs.nth(index)).toHaveAttribute('aria-current', 'page')
           await expect(page.getByRole('heading', { name: labels[index], exact: true, level: 1 })).toBeVisible()
         }
+        // Choosing Today opens its landing at the top; Back restores the earlier position.
+        await expect.poll(scrollTop).toBe(0)
+        await page.goBack()
+        await page.goBack()
+        await page.goBack()
+        await page.goBack()
+        await expect(tabs.first()).toHaveAttribute('aria-current', 'page')
         await expect(cta).toBeFocused()
         await expect.poll(scrollTop).toBe(100)
         expect(await nav.boundingBox()).toEqual(bar)

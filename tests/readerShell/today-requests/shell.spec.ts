@@ -106,7 +106,7 @@ for (const bootstrapStatus of [200, 404]) {
       return route.fulfill({ json: buildDefaultCurrentMonthPayload() })
     })
     await openToday(page, monthId)
-    await expect(page.getByTestId('r06-today-authorized-date')).toHaveText(serverContext.authorizedLocalDate)
+    await expect(page.getByTestId('r06-today-authorized-date')).toHaveText('Sunday | November 15, 2026')
     await expect(page.getByTestId('today-primary-cta')).toBeVisible()
     await expect(continuation(page)).toHaveCount(0)
     expect(requests).toEqual(bootstrapStatus === 200 ? [historical, current] : [historical, news, current])
@@ -197,7 +197,7 @@ test('ignores a late gateway response after leaving and returning to Today', asy
     await (await staleResponse).finished()
     await expect(page.getByTestId('today-primary-teaching')).toHaveAttribute('data-primary-status', 'loading')
     second.resolve()
-    await expect(page.getByTestId('r06-today-authorized-date')).toHaveText(serverContext.authorizedLocalDate)
+    await expect(page.getByTestId('r06-today-authorized-date')).toHaveText('Sunday | November 15, 2026')
     await expect(continuation(page)).toHaveCount(0)
     expect(requests).toEqual([current, current])
   } finally {

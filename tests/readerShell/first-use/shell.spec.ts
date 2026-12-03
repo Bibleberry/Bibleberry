@@ -496,7 +496,7 @@ test('G09 J2 warm external ingress preempts active first-use Introduction withou
   await deniedFreshPage.close()
 })
 
-test('G09 J7 More replay preserves skipped/pending statuses and all reading data, and flag-off legacy stays unaffected', async ({
+test('G09 J7 Settings replay preserves skipped/pending statuses and all reading data, and flag-off legacy stays unaffected', async ({
   page,
   context,
 }) => {
@@ -531,7 +531,7 @@ test('G09 J7 More replay preserves skipped/pending statuses and all reading data
 
   await page.goto(serverUrl())
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
-  await primaryNav(page).getByRole('button', { name: 'More', exact: true }).click()
+  await primaryNav(page).getByRole('button', { name: 'Settings', exact: true }).click()
   const reviewButton = page.getByRole('button', { name: 'Review Introduction' })
   await expect(reviewButton).toBeVisible()
   const shelfBeforeReplay = await page.evaluate(key => localStorage.getItem(key), shelfKey)
