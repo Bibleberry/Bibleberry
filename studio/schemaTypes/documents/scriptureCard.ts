@@ -113,7 +113,7 @@ export const scriptureCard = defineType({
       group: 'card',
       options: {hotspot: false},
       description:
-        'Primary editorial artifact containing the illustration and baked-in biblical text/explanation. Do not recreate a second visual layout in separate fields.',
+        'Primary editorial artifact containing the illustration and baked-in biblical text/explanation. Preferred editorial convention: portrait PNG, 3:4 aspect ratio, targeting 1200 × 1600 px (advisory only, not a hard upload validation constraint). Do not recreate a second visual layout in separate fields.',
       validation: Rule =>
         Rule.required().custom(value => {
           const ref = (value as {asset?: {_ref?: unknown}} | undefined)?.asset?._ref

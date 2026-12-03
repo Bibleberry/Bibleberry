@@ -819,8 +819,9 @@ test('D-2: valid discoveries preserve exact ordering and stable identities acros
     ['motif-alpha', 'motif-beta'],
   )
 
+  const deref = toDereferencedMonthlyDetailDoc(YEAR_MONTH, docs as never)
   const detail = validateAndProjectMonthDetail(
-    toDereferencedMonthlyDetailDoc(YEAR_MONTH, docs as never),
+    deref,
     YEAR_MONTH,
     {authorizedLocalDate: '2098-04-01', effectiveTimeZone: TIME_ZONE},
     PROJECTION_OPTIONS,
@@ -828,11 +829,35 @@ test('D-2: valid discoveries preserve exact ordering and stable identities acros
   assert.equal(detail.ok, true)
   if (detail.ok) {
     assert.deepEqual(
-      detail.document.month.discoveries.map(d => ({id: d.discoveryId, kind: d.kind})),
+      detail.document.month.discoveries.map(d => ({id: d.discoveryId, kind: d.kind, hasTitle: d.title !== undefined})),
       [
-        {id: `discovery:${YEAR_MONTH}:motif-alpha`, kind: 'thematic'},
-        {id: `discovery:${YEAR_MONTH}:motif-beta`, kind: 'thematic'},
-        {id: `discovery:${YEAR_MONTH}:full-month`, kind: 'fullMonth'},
+        {id: `hidden:${YEAR_MONTH}:1`, kind: 'thematic', hasTitle: false},
+        {id: `hidden:${YEAR_MONTH}:2`, kind: 'thematic', hasTitle: false},
+        {id: `discovery:${YEAR_MONTH}:full-month`, kind: 'fullMonth', hasTitle: true},
+      ],
+    )
+    assert.equal(JSON.stringify(detail.document).includes('motif-alpha'), false)
+    assert.equal(JSON.stringify(detail.document).includes('motif-beta'), false)
+  }
+
+  const allCompleted = aprilMonth(docs).rosterFinalization.finalizedChallengeIds.map(
+    (id: string) => `cms:${id}`,
+  )
+  const earnedProgress = evaluateMonthProgress(
+    deref,
+    YEAR_MONTH,
+    {authorizedLocalDate: '2098-04-30', effectiveTimeZone: TIME_ZONE},
+    allCompleted,
+    PROJECTION_OPTIONS,
+  )
+  assert.equal(earnedProgress.ok, true)
+  if (earnedProgress.ok) {
+    assert.deepEqual(
+      earnedProgress.document.discoveries.map(d => ({id: d.discoveryId, kind: d.kind, isEarned: d.isEarned})),
+      [
+        {id: `discovery:${YEAR_MONTH}:motif-alpha`, kind: 'thematic', isEarned: true},
+        {id: `discovery:${YEAR_MONTH}:motif-beta`, kind: 'thematic', isEarned: true},
+        {id: `discovery:${YEAR_MONTH}:full-month`, kind: 'fullMonth', isEarned: true},
       ],
     )
   }

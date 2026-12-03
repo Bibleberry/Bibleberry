@@ -369,7 +369,7 @@ export const monthlyPublication = defineType({
       type: 'array',
       group: 'discoveries',
       description:
-        'Thematic discovery rules. Qualifying Challenge references must remain a strict subset of finalizedChallengeIds (V-DISC-SUBSET). Link each discovery’s scriptureCard via card (or retain reservedCardId on legacy synthetic fixtures).',
+        'Optional thematic Discovery rules. Qualifying Challenges must belong to scheduled slots in this month (and finalizedChallengeIds on legacy months). Titles and artwork stay hidden until earned. Link each discovery’s scriptureCard via card.',
       of: [defineArrayMember({type: 'monthlyDiscovery'})],
       initialValue: [],
     }),
@@ -379,7 +379,7 @@ export const monthlyPublication = defineType({
       type: 'object',
       group: 'discoveries',
       description:
-        'Earned only by completing every active Challenge in the finalized monthly roster. Link a monthlyFull scriptureCard document via card; reservedCardId remains supported for legacy synthetic fixtures.',
+        'Optional full-month goal (always shown last in Monthly Discoveries). Earned only by completing every active Challenge in the finalized monthly roster. On version 2 months, finalize the roster under Roster finalization once all Challenges for the month are scheduled.',
       fields: [
         defineField({
           name: 'title',
@@ -507,7 +507,267 @@ export const monthlyPublication = defineType({
           }
         }
 
-        if (scheduledSlots.length > 0 && !isDraftDoc) {
+        const scheduledIdSet = new Set(scheduledSlots.map(s => s.challengeId))
+        const v2Discoveries = Array.isArray(doc.discoveries) ? doc.discoveries : []
+        const v2SeenSlugs = new Set<string>()
+        const v2SeenCardRefs = new Map<string, string>()
+        const v2LinkedCardEntries: LinkedCardReference[] = []
+
+        const collectV2CardRef = (
+          rawCardRef: unknown,
+          legacyReservedId: unknown,
+          expectedCategory: 'monthlyThematic' | 'monthlyFull',
+          path: (string | number)[],
+          label: string,
+        ) => {
+          const rawRef = typeof rawCardRef === 'string' ? rawCardRef.trim() : ''
+          if (!rawRef) return
+          if (rawRef.startsWith('drafts.')) {
+            v2Issues.push({
+              message: `${label} cannot reference draft Scripture Card ID "${rawRef}". Reference the published base ID instead.`,
+              path,
+            })
+            return
+          }
+          const baseRef = stripDraftPrefix(rawRef)
+          if (!CARD_PLACEHOLDER_PATTERN.test(baseRef)) {
+            v2Issues.push({
+              message: `Linked Scripture Card reference "${rawRef}" (${label}) must follow deterministic identity card-<slug>.`,
+              path,
+            })
+            return
+          }
+          const priorLabel = v2SeenCardRefs.get(baseRef)
+          if (priorLabel !== undefined) {
+            v2Issues.push({
+              message: `Duplicate Scripture Card "${baseRef}" within this month (already linked in ${priorLabel}).`,
+              path,
+            })
+          } else {
+            v2SeenCardRefs.set(baseRef, label)
+          }
+          if (
+            typeof legacyReservedId === 'string'
+            && legacyReservedId.trim()
+            && legacyReservedId.trim() !== baseRef
+          ) {
+            v2Issues.push({
+              message: `Linked Scripture Card "${baseRef}" (${label}) conflicts with legacy reservedCardId "${legacyReservedId.trim()}".`,
+              path,
+            })
+          }
+          v2LinkedCardEntries.push({
+            baseRef,
+            rawRef,
+            expectedCategory,
+            path,
+            label,
+          })
+        }
+
+        for (let d = 0; d < v2Discoveries.length; d++) {
+          const disc = v2Discoveries[d]
+          const slug = typeof disc.discoverySlug === 'string' ? disc.discoverySlug.trim() : ''
+          if (slug) {
+            if (slug === 'full-month') {
+              v2Issues.push({
+                message: 'Thematic discoverySlug cannot be "full-month" (reserved for the full-month goal).',
+                path: ['discoveries', d, 'discoverySlug'],
+              })
+            } else if (v2SeenSlugs.has(slug)) {
+              v2Issues.push({
+                message: `Duplicate discoverySlug "${slug}" within this month.`,
+                path: ['discoveries', d, 'discoverySlug'],
+              })
+            }
+            v2SeenSlugs.add(slug)
+          }
+
+          const refs = Array.isArray(disc.qualifyingChallenges) ? disc.qualifyingChallenges : []
+          for (const refObj of refs) {
+            const ref = typeof refObj?._ref === 'string' ? refObj._ref.trim() : ''
+            if (!ref) continue
+            const baseRef = stripDraftPrefix(ref)
+            if (ref.startsWith('drafts.')) {
+              v2Issues.push({
+                message: `Discovery "${slug || d}" cannot reference draft ID "${ref}".`,
+                path: ['discoveries', d, 'qualifyingChallenges'],
+              })
+            } else if (hasNamespaceDelimiter(baseRef)) {
+              v2Issues.push({
+                message: `Discovery "${slug || d}" references non-canonical Challenge ID "${ref}".`,
+                path: ['discoveries', d, 'qualifyingChallenges'],
+              })
+            } else if (!scheduledIdSet.has(baseRef)) {
+              v2Issues.push({
+                message: `Discovery "${slug || d}" references Challenge "${baseRef}" which is not in a scheduled calendar slot of this month.`,
+                path: ['discoveries', d, 'qualifyingChallenges'],
+              })
+            }
+          }
+
+          const discLabel = slug ? `discovery "${slug}"` : `discovery #${d + 1}`
+          collectV2CardRef(
+            disc.card?._ref,
+            disc.reservedCardId,
+            'monthlyThematic',
+            ['discoveries', d, 'card'],
+            discLabel,
+          )
+        }
+
+        collectV2CardRef(
+          doc.fullMonthCard?.card?._ref,
+          doc.fullMonthCard?.reservedCardId,
+          'monthlyFull',
+          ['fullMonthCard', 'card'],
+          'fullMonthCard',
+        )
+
+        const hasFullMonthCard = Boolean(
+          typeof doc.fullMonthCard?.card?._ref === 'string' && doc.fullMonthCard.card._ref.trim(),
+        )
+        const rf = doc.rosterFinalization
+        const rawFinalizedIds = Array.isArray(rf?.finalizedChallengeIds) ? rf.finalizedChallengeIds : []
+        const rawPriorRosters = Array.isArray(rf?.priorRosters) ? rf.priorRosters : []
+        const hasRosterCommitment =
+          rf?.isFinalized === true || rawFinalizedIds.length > 0 || rawPriorRosters.length > 0
+        const v2RawSlots = Array.isArray(doc.slots) ? doc.slots : []
+        const v2WithdrawnSlots = v2RawSlots
+          .map((slot, index) => ({slot, index}))
+          .filter(entry => entry.slot?.slotStatus === 'withdrawn')
+
+        const finalizedSet = new Set<string>()
+        let validFinalizedIds = rawFinalizedIds.length > 0
+        for (const item of rawFinalizedIds) {
+          if (typeof item !== 'string' || !item.trim() || item.startsWith('drafts.') || hasNamespaceDelimiter(item) || finalizedSet.has(item)) {
+            validFinalizedIds = false
+            break
+          }
+          finalizedSet.add(item)
+        }
+        const v2RosterVersion =
+          typeof rf?.rosterVersion === 'number'
+          && Number.isInteger(rf.rosterVersion)
+          && rf.rosterVersion >= 1
+            ? rf.rosterVersion
+            : null
+
+        if (hasFullMonthCard || hasRosterCommitment) {
+          const matchesScheduled =
+            validFinalizedIds
+            && finalizedSet.size === scheduledIdSet.size
+            && [...scheduledIdSet].every(id => finalizedSet.has(id))
+
+          if (hasFullMonthCard && (rf?.isFinalized !== true || v2RosterVersion === null || !matchesScheduled)) {
+            v2Issues.push({
+              message:
+                'A full-month Scripture Card requires a finalized roster (Roster finalization → Finalize roster from scheduled slots) matching all scheduled Challenges in this month.',
+              path: ['rosterFinalization'],
+            })
+          } else if (rf?.isFinalized === true) {
+            if (v2RosterVersion === null) {
+              v2Issues.push({
+                message: 'Finalized roster requires an integer rosterVersion >= 1.',
+                path: ['rosterFinalization', 'rosterVersion'],
+              })
+            }
+            if (!matchesScheduled) {
+              v2Issues.push({
+                message: `finalizedChallengeIds must exactly match all ${scheduledIdSet.size} active scheduled slot Challenge ID(s) with no drafts or duplicates.`,
+                path: ['rosterFinalization', 'finalizedChallengeIds'],
+              })
+            }
+          }
+
+          if (rf?.finalizedAt !== undefined && rf.finalizedAt !== null) {
+            if (typeof rf.finalizedAt !== 'string' || !Number.isFinite(Date.parse(rf.finalizedAt))) {
+              v2Issues.push({
+                message: 'rosterFinalization.finalizedAt must be a valid ISO timestamp.',
+                path: ['rosterFinalization', 'finalizedAt'],
+              })
+            }
+          }
+
+          if (rf?.isFinalized === true && v2RosterVersion === 1) {
+            if (v2WithdrawnSlots.length > 0) {
+              v2Issues.push({
+                message: 'Initial roster finalization (rosterVersion 1) cannot contain withdrawn slots. Record an explicit roster amendment (rosterVersion >= 2) with priorRosters.',
+                path: ['rosterFinalization', 'rosterVersion'],
+              })
+            }
+            if (rawPriorRosters.length > 0) {
+              v2Issues.push({
+                message: 'Initial roster finalization (rosterVersion 1) cannot record superseded priorRosters.',
+                path: ['rosterFinalization', 'priorRosters'],
+              })
+            }
+          } else if (rf?.isFinalized === true && v2RosterVersion !== null && v2RosterVersion >= 2) {
+            if (rawPriorRosters.length < v2RosterVersion - 1) {
+              v2Issues.push({
+                message: `Amended roster v${v2RosterVersion} requires at least ${v2RosterVersion - 1} prior roster snapshot(s) in priorRosters for audit history.`,
+                path: ['rosterFinalization', 'priorRosters'],
+              })
+            } else {
+              const seenPriorVersions = new Set<number>()
+              for (let p = 0; p < rawPriorRosters.length; p++) {
+                const prior = rawPriorRosters[p]
+                if (
+                  typeof prior?.rosterVersion !== 'number'
+                  || !Number.isInteger(prior.rosterVersion)
+                  || prior.rosterVersion < 1
+                  || prior.rosterVersion >= v2RosterVersion
+                  || seenPriorVersions.has(prior.rosterVersion)
+                ) {
+                  v2Issues.push({
+                    message: `Prior roster entry ${p + 1} must record a unique integer rosterVersion < ${v2RosterVersion}.`,
+                    path: ['rosterFinalization', 'priorRosters'],
+                  })
+                } else {
+                  seenPriorVersions.add(prior.rosterVersion)
+                }
+                const priorIds = Array.isArray(prior?.finalizedChallengeIds) ? prior.finalizedChallengeIds : []
+                const priorIdSet = new Set<string>()
+                let validPriorIds = priorIds.length > 0
+                for (const pid of priorIds) {
+                  if (typeof pid !== 'string' || !pid.trim() || pid.startsWith('drafts.') || hasNamespaceDelimiter(pid) || priorIdSet.has(pid)) {
+                    validPriorIds = false
+                    break
+                  }
+                  priorIdSet.add(pid)
+                }
+                if (!validPriorIds) {
+                  v2Issues.push({
+                    message: `Prior roster entry ${p + 1} must record a non-empty list of unique canonical finalizedChallengeIds.`,
+                    path: ['rosterFinalization', 'priorRosters'],
+                  })
+                }
+                if (typeof prior?.supersededAt !== 'string' || !Number.isFinite(Date.parse(prior.supersededAt))) {
+                  v2Issues.push({
+                    message: `Prior roster entry ${p + 1} must include a valid supersededAt timestamp.`,
+                    path: ['rosterFinalization', 'priorRosters'],
+                  })
+                }
+                if (typeof prior?.reason !== 'string' || !prior.reason.trim()) {
+                  v2Issues.push({
+                    message: `Prior roster entry ${p + 1} must include a non-empty amendment reason.`,
+                    path: ['rosterFinalization', 'priorRosters'],
+                  })
+                }
+              }
+            }
+            for (const entry of v2WithdrawnSlots) {
+              if (typeof entry.slot?.withdrawalReason !== 'string' || !entry.slot.withdrawalReason.trim()) {
+                v2Issues.push({
+                  message: `Withdrawn slot at index ${entry.index + 1} requires an explicit withdrawalReason.`,
+                  path: ['slots', entry.index, 'withdrawalReason'],
+                })
+              }
+            }
+          }
+        }
+
+        if ((scheduledSlots.length > 0 || v2LinkedCardEntries.length > 0 || hasRosterCommitment) && !isDraftDoc) {
           const baseClient = context.getClient?.({apiVersion: '2026-11-01'})
           if (!baseClient || typeof baseClient.fetch !== 'function') {
             v2Issues.push({
@@ -521,15 +781,101 @@ export const monthlyPublication = defineType({
                 : baseClient
             try {
               const ids = scheduledSlots.map(s => s.challengeId)
-              const publishedChallenges = await publishedClient.fetch<RemoteChallengeProjection[]>(
-                `*[_type == "challenge" && _id in $ids]{
-                  _id,
-                  withdrawn,
-                  ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ},
-                  ${CHALLENGE_SCREENS_PROJECTION_GROQ}
-                }`,
-                {ids},
-              )
+              const linkedCardIds = [...new Set(v2LinkedCardEntries.map(e => e.baseRef))]
+              const [publishedChallenges, otherMonths, publishedCards, publishedSelf] = await Promise.all([
+                ids.length > 0
+                  ? publishedClient.fetch<RemoteChallengeProjection[]>(
+                      `*[_type == "challenge" && _id in $ids]{
+                        _id,
+                        withdrawn,
+                        ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ},
+                        ${CHALLENGE_SCREENS_PROJECTION_GROQ}
+                      }`,
+                      {ids},
+                    )
+                  : Promise.resolve([] as RemoteChallengeProjection[]),
+                ids.length > 0
+                  ? publishedClient.fetch<RemoteOtherMonthProjection[]>(
+                      `*[_type == "monthlyPublication" && !(_id in [$baseId, $draftId]) && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && defined(slots)]{
+                        _id,
+                        yearMonth,
+                        "challengeRefs": slots[defined(challenge._ref)].challenge._ref
+                      }`,
+                      {baseId: expectedBaseId, draftId: `drafts.${expectedBaseId}`},
+                    )
+                  : Promise.resolve([] as RemoteOtherMonthProjection[]),
+                linkedCardIds.length > 0
+                  ? publishedClient.fetch<RemoteScriptureCardProjection[]>(
+                      `*[_type == "scriptureCard" && _id in $cardIds && !(_id in path("drafts.**"))]{
+                        _id,
+                        cardCategory,
+                        plannedYearMonth,
+                        publicationStatus,
+                        editorialStatus,
+                        withdrawn,
+                        "hasArtwork": defined(artwork.asset->url),
+                        illustrationAlt,
+                        accessibleTranscription,
+                        "artworkRightsConfirmed": rightsAndAttribution.usageRightsConfirmed,
+                        "translation": scriptureCitation.translation
+                      }`,
+                      {cardIds: linkedCardIds},
+                    )
+                  : Promise.resolve([] as RemoteScriptureCardProjection[]),
+                publishedClient.fetch<{rosterFinalization?: MonthlyPublicationValue['rosterFinalization']} | null>(
+                  `*[_type == "monthlyPublication" && _id == $selfBaseId && !(_id in path("drafts.**")) && !(_id in path("versions.**"))][0]{
+                    rosterFinalization
+                  }`,
+                  {selfBaseId: expectedBaseId},
+                ),
+              ])
+
+              // Prevent silently rewriting or dropping an already-published finalized roster commitment
+              const publishedRf =
+                publishedSelf && !Array.isArray(publishedSelf) && typeof publishedSelf === 'object'
+                  ? publishedSelf.rosterFinalization
+                  : undefined
+              if (publishedRf?.isFinalized === true) {
+                const pubIds = Array.isArray(publishedRf.finalizedChallengeIds)
+                  ? publishedRf.finalizedChallengeIds.filter(
+                      (id: unknown): id is string => typeof id === 'string' && id.trim().length > 0,
+                    )
+                  : []
+                const pubSet = new Set<string>(pubIds)
+                const pubVersion =
+                  typeof publishedRf.rosterVersion === 'number'
+                  && Number.isInteger(publishedRf.rosterVersion)
+                  && publishedRf.rosterVersion >= 1
+                    ? publishedRf.rosterVersion
+                    : 1
+                const sameAsPublished =
+                  rf?.isFinalized === true
+                  && validFinalizedIds
+                  && finalizedSet.size === pubSet.size
+                  && [...pubSet].every(id => finalizedSet.has(id))
+                if (!sameAsPublished) {
+                  if (rf?.isFinalized !== true || v2RosterVersion === null || v2RosterVersion <= pubVersion) {
+                    v2Issues.push({
+                      message: `Cannot modify or unfinalize published roster commitment v${pubVersion} without incrementing rosterVersion above ${pubVersion} and preserving the prior roster in priorRosters.`,
+                      path: ['rosterFinalization', 'rosterVersion'],
+                    })
+                  } else {
+                    const hasMatchingPriorSnapshot = rawPriorRosters.some(prior => {
+                      if (prior?.rosterVersion !== pubVersion) return false
+                      const priorIds = Array.isArray(prior.finalizedChallengeIds)
+                        ? prior.finalizedChallengeIds.filter((id): id is string => typeof id === 'string')
+                        : []
+                      return priorIds.length === pubSet.size && priorIds.every(id => pubSet.has(id))
+                    })
+                    if (!hasMatchingPriorSnapshot) {
+                      v2Issues.push({
+                        message: `Amending published roster v${pubVersion} to v${v2RosterVersion} must preserve the superseded v${pubVersion} finalizedChallengeIds snapshot in priorRosters.`,
+                        path: ['rosterFinalization', 'priorRosters'],
+                      })
+                    }
+                  }
+                }
+              }
               const byId = new Map<string, RemoteChallengeProjection>()
               if (Array.isArray(publishedChallenges)) {
                 for (const item of publishedChallenges) {
@@ -567,16 +913,7 @@ export const monthlyPublication = defineType({
                 }
               }
 
-              const otherMonths = await publishedClient.fetch<RemoteOtherMonthProjection[]>(
-                `*[_type == "monthlyPublication" && !(_id in [$baseId, $draftId]) && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && defined(slots)]{
-                  _id,
-                  yearMonth,
-                  "challengeRefs": slots[defined(challenge._ref)].challenge._ref
-                }`,
-                {baseId: expectedBaseId, draftId: `drafts.${expectedBaseId}`},
-              )
               if (Array.isArray(otherMonths)) {
-                const scheduledIdSet = new Set(ids)
                 for (const other of otherMonths) {
                   const refs = Array.isArray(other?.challengeRefs) ? other.challengeRefs : []
                   for (const ref of refs) {
@@ -589,9 +926,32 @@ export const monthlyPublication = defineType({
                   }
                 }
               }
+
+              if (v2LinkedCardEntries.length > 0) {
+                const publishedCardById = new Map<string, RemoteScriptureCardProjection>()
+                if (Array.isArray(publishedCards)) {
+                  for (const card of publishedCards) {
+                    if (card && typeof card._id === 'string' && !card._id.startsWith('drafts.')) {
+                      publishedCardById.set(card._id, card)
+                    }
+                  }
+                }
+                const normalizedMonthYM =
+                  typeof doc.yearMonth === 'string' && doc.yearMonth.trim()
+                    ? doc.yearMonth.trim()
+                    : null
+                for (const entry of v2LinkedCardEntries) {
+                  validateRemoteLinkedCard(
+                    entry,
+                    publishedCardById.get(entry.baseRef),
+                    normalizedMonthYM,
+                    v2Issues,
+                  )
+                }
+              }
             } catch {
               v2Issues.push({
-                message: 'Fail-closed: Unable to reach Sanity (published perspective) to verify version 2 Challenges.',
+                message: 'Fail-closed: Unable to reach Sanity (published perspective) to verify version 2 Challenges and Scripture Cards.',
                 path: ['slots'],
               })
             }

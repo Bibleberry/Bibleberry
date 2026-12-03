@@ -40,7 +40,7 @@ function buildMonthDetail(
     discoveries?: {
       discoveryId: string
       kind: 'thematic' | 'fullMonth'
-      title: string
+      title?: string
       targetCount: number
     }[]
   },
@@ -151,9 +151,8 @@ function buildMonthDetail(
           targetCount: totalChallenges,
         },
         {
-          discoveryId: `discovery:${yearMonth}:light`,
+          discoveryId: `hidden:${yearMonth}:1`,
           kind: 'thematic' as const,
-          title: 'Walking in Light',
           targetCount: 2,
         },
       ],
@@ -879,15 +878,28 @@ test.describe('Copper Meadow — Functional R06 Month Screen weekly agenda', () 
           thematicEarnedCount: ym === '2098-03' ? 1 : 0,
           thematicTotalCount: 1,
           discoveries: [
-            {
-              discoveryId: `discovery:${ym}:light`,
-              kind: 'thematic',
-              title: 'Walking in Light',
-              achievedCount: ym === '2098-03' ? 2 : 0,
-              targetCount: 2,
-              isEarned: ym === '2098-03',
-              ...(ym === '2098-03' ? { awardId: 'card:monthly:2098-03:light', earnedCard } : {}),
-            },
+            ...(ym === '2098-03'
+              ? [
+                  {
+                    discoveryId: `discovery:${ym}:light`,
+                    kind: 'thematic',
+                    title: 'Walking in Light',
+                    achievedCount: 2,
+                    targetCount: 2,
+                    isEarned: true,
+                    awardId: 'card:monthly:2098-03:light',
+                    earnedCard,
+                  },
+                ]
+              : [
+                  {
+                    discoveryId: `hidden:${ym}:1`,
+                    kind: 'thematic',
+                    achievedCount: 0,
+                    targetCount: 2,
+                    isEarned: false,
+                  },
+                ]),
             {
               discoveryId: `discovery:${ym}:full-month`,
               kind: 'fullMonth',

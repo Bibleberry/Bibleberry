@@ -112,9 +112,8 @@ function makeMonthDetailPayload(yearMonth = '2026-11', days = 30, availableThrou
       slots: makeSlots(yearMonth, days, availableThroughDay),
       discoveries: [
         {
-          discoveryId: `discovery:${yearMonth}:psalms`,
+          discoveryId: `hidden:${yearMonth}:1`,
           kind: 'thematic',
-          title: 'Psalms of Thanksgiving',
           targetCount: 3,
         },
         {

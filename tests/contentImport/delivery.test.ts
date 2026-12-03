@@ -68,7 +68,7 @@ test('a Challenge that is not monthly-managed is reported instead of silently mi
   assert.match(result.problems.join('\n'), /gh-test-2098-05-03 will not be delivered \(invalidCalendarAssignment\)/)
 })
 
-test('Discoveries on a version 2 month are noted as not yet delivered and do not block the teaching', async () => {
+test('Discoveries on a version 2 month deliver anonymously once Cards are released and do not block the teaching', async () => {
   const month = makeMonth({
     discoveries: [{
       _key: 'd1', _type: 'monthlyDiscovery', discoverySlug: 'planted', title: 'Planted',
@@ -77,6 +77,6 @@ test('Discoveries on a version 2 month are noted as not yet delivered and do not
   })
   const result = await preview(replaceMonth(month), '2098-05-20T00:00:00Z')
   assert.deepEqual(result.problems, [])
-  assert.match(result.months[0].notes.join(' '), /earned-Card delivery for version 2 months is not implemented/)
+  assert.match(result.months[0].notes.join(' '), /Thematic Discoveries deliver anonymously until earned/)
   assert.equal(result.months[0].now.available, 25)
 })

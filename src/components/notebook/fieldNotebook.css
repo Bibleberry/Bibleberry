@@ -101,8 +101,8 @@
 .notebook-card__media img {
   display: block;
   width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
+  aspect-ratio: 3 / 4;
+  object-fit: contain;
 }
 
 .notebook-card__media-fallback {
