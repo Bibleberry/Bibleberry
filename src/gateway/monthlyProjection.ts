@@ -306,7 +306,6 @@ function validateV2FinalizedRoster(
   activeScheduledBaseIds: ReadonlySet<string>,
   emergencyWithdrawnBaseIds: ReadonlySet<string>,
   withdrawnSlotCount: number,
-  options?: { readonly requirePriorRosters?: boolean },
 ): { readonly finalized: true; readonly rosterVersion: number } | { readonly finalized: false } {
   const rf = doc.rosterFinalization
   if (!isPlainObject(rf) || rf.isFinalized !== true) {
@@ -335,7 +334,8 @@ function validateV2FinalizedRoster(
   }
 
   const hasPriorRostersField = rf.priorRosters !== undefined && rf.priorRosters !== null
-  if (hasPriorRostersField || options?.requirePriorRosters) {
+  {
+    // Single shared history rule for every v2 path (ordinary delivery and trusted award verification).
     if (rf.rosterVersion === 1) {
       if (hasPriorRostersField && (!Array.isArray(rf.priorRosters) || rf.priorRosters.length > 0)) {
         return { finalized: false }
@@ -409,14 +409,12 @@ function validateV2DiscoveriesAndFullMonth(
   emergencyWithdrawnBaseIds: ReadonlySet<string>,
   withdrawnSlotCount: number,
   options?: MonthlyProjectionOptions,
-  rosterOptions?: { readonly requirePriorRosters?: boolean },
 ): V2ValidatedDiscoveries {
   const rosterCheck = validateV2FinalizedRoster(
     doc,
     activeScheduledBaseIds,
     emergencyWithdrawnBaseIds,
     withdrawnSlotCount,
-    rosterOptions,
   )
   const rawDiscoveries = Array.isArray(doc.discoveries) ? doc.discoveries : []
 
@@ -623,7 +621,6 @@ function validateV2MonthDetailInternal(
   serverContext: GatewayServerContext,
   nowTime: number | undefined,
   options?: MonthlyProjectionOptions,
-  rosterOptions?: { readonly requirePriorRosters?: boolean },
 ): ProjectionValidationResult<ValidatedV2MonthDetail> {
   const parsedYM = parseYearMonth(requestedYearMonth)
   if (!parsedYM || !isValidCivilDate(serverContext.authorizedLocalDate)) {
@@ -776,7 +773,6 @@ function validateV2MonthDetailInternal(
     emergencyWithdrawnBaseIds,
     withdrawnSlotCount,
     options,
-    rosterOptions,
   )
 
   const summaryDiscoveries: GatewayMonthDiscoverySummary[] = discoveries.publicThematic.map((d, index) => ({
@@ -2406,7 +2402,6 @@ export function evaluateTrustedMonthAwardEligibility(
         { authorizedLocalDate, effectiveTimeZone: 'UTC' },
         nowTime,
         options,
-        { requirePriorRosters: true },
       )
       if (!v2.ok) {
         return v2

@@ -76,10 +76,11 @@ test('provider refuses non-approved datasets, bad project IDs and missing creden
 })
 
 test('public queries are unchanged: the verification-only fields never appear in public month queries', () => {
-  for (const q of [MONTHLY_DETAIL_BY_ID_GROQ_QUERY, MONTHLY_PREVIEW_BY_ID_GROQ_QUERY]) {
-    assert.equal(q.includes('priorRosters'), false)
-    assert.equal(q.includes('_rev'), false)
-  }
+  assert.equal(MONTHLY_PREVIEW_BY_ID_GROQ_QUERY.includes('priorRosters'), false)
+  assert.equal(MONTHLY_PREVIEW_BY_ID_GROQ_QUERY.includes('_rev'), false)
+  // The detail query projects the same private roster history as the trusted query (validated, never returned).
+  assert.equal(MONTHLY_DETAIL_BY_ID_GROQ_QUERY.includes('priorRosters'), true)
+  assert.equal(MONTHLY_DETAIL_BY_ID_GROQ_QUERY.includes('_rev'), false)
   assert.equal(TRUSTED_AWARD_VERIFICATION_MONTH_GROQ_QUERY.includes('perspective'), false, 'perspective is enforced by the URL builder')
   assert.match(TRUSTED_AWARD_VERIFICATION_MONTH_GROQ_QUERY, /!\(_id in path\("drafts\.\*\*"\)\)/)
 })

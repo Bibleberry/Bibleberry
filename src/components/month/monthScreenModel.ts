@@ -488,10 +488,29 @@ export function extractEarnedDiscoveryProofsForMonth(
 }
 
 /**
- * Returns true when gateway progress is unavailable (`progress === null`), the month declares
- * anonymous thematic summaries, and the reader already holds stored thematic awards for the
- * month — meaning remaining unearned thematic summaries cannot be safely correlated without
- * guessing by count or position.
+ * Thematic awards durably stored for the month whose Discovery the current gateway progress does
+ * not identify (progress absent, or the reader's earned proof could not be correlated, e.g.
+ * after an artwork revision, an award stored before its Card snapshot existed, or a retired
+ * Discovery). Their place among the anonymous goals cannot be proven, so they must never be
+ * matched by count or position.
+ */
+function selectUncorrelatedStoredThematicAwards(
+  progress: MonthProgressData | null,
+  normalizedMonth: string,
+  participationData: ReaderParticipationData,
+): EarnedAwardRecord[] {
+  const representedIds = new Set((progress?.discoveries ?? []).map(d => d.discoveryId))
+  return selectEarnedAwardsForMonth(participationData, normalizedMonth).filter(
+    a => a.kind === 'thematic' && !representedIds.has(a.discoveryId),
+  )
+}
+
+/**
+ * Returns true when remaining anonymous thematic goals cannot be safely attributed because the
+ * reader holds stored thematic awards for this month that are not correlated with the gateway's
+ * Discoveries: gateway progress is unavailable (`progress === null`), or the progress is present
+ * but an earned proof could not be matched. Durable earned Cards are always preserved; the
+ * uncorrelated remaining goals are withheld instead of guessed or duplicated.
  */
 export function hasUncorrelatedOfflineDiscoveries(
   summaries: readonly MonthDiscoverySummary[],
@@ -500,16 +519,23 @@ export function hasUncorrelatedOfflineDiscoveries(
   participationData?: ReaderParticipationData | null,
 ): boolean {
   const normalizedExpectedMonth = parsePublicationYearMonth(expectedMonthId)
-  const validProgress =
-    progress && normalizedExpectedMonth && progress.monthId === normalizedExpectedMonth
-      ? progress
-      : null
-  if (validProgress || !normalizedExpectedMonth || !participationData) return false
-  const hasThematicSummaries = summaries.some(s => s.kind === 'thematic')
-  if (!hasThematicSummaries) return false
-  return selectEarnedAwardsForMonth(participationData, normalizedExpectedMonth).some(
-    a => a.kind === 'thematic',
+  if (!normalizedExpectedMonth || !participationData) return false
+  const validProgress = progress && progress.monthId === normalizedExpectedMonth ? progress : null
+  const uncorrelated = selectUncorrelatedStoredThematicAwards(
+    validProgress,
+    normalizedExpectedMonth,
+    participationData,
   )
+  if (uncorrelated.length === 0) return false
+  if (validProgress) {
+    const storedIds = new Set(
+      selectEarnedAwardsForMonth(participationData, normalizedExpectedMonth).map(a => a.discoveryId),
+    )
+    return validProgress.discoveries.some(
+      d => d.kind === 'thematic' && !d.isEarned && !storedIds.has(d.discoveryId),
+    )
+  }
+  return summaries.some(s => s.kind === 'thematic')
 }
 
 /**
@@ -580,7 +606,21 @@ export function resolveMonthDiscoveryPresentations(
       safeParticipation,
     )
 
+    // When a stored thematic award cannot be correlated with any gateway Discovery, every remaining
+    // anonymous thematic goal could be that same goal; withhold them rather than duplicate or guess.
+    const withholdAnonymousThematic = normalizedExpectedMonth
+      ? selectUncorrelatedStoredThematicAwards(validProgress, normalizedExpectedMonth, safeParticipation).length > 0
+      : false
+
     validProgress.discoveries.forEach((prog, index) => {
+      if (
+        withholdAnonymousThematic
+        && prog.kind === 'thematic'
+        && !prog.isEarned
+        && !storedMonthAwards.some(a => a.discoveryId === prog.discoveryId)
+      ) {
+        return
+      }
       const combinedEntry = combinedEntries[index]
       const durable = resolveDurableDiscoveryAward(
         participationData,

@@ -466,7 +466,9 @@ test('offline non-first-earned, retired/replaced rules, and online amended rules
   ]
   assert.equal(hasUncorrelatedOfflineDiscoveries(oneNewSummary, null, ym, withThirdEarned), true)
 
-  // 4. Online with retired earned award + 1 new unearned Discovery: shows BOTH new anonymous goal AND retained historical award.
+  // 4. Online with a stored award the gateway cannot correlate (retired, or its Card artwork was revised) +
+  // 1 anonymous unearned Discovery: the durable Card is kept, the anonymous goal could be that same goal so it
+  // is withheld (no duplicate, no guess), and the explicit unavailable state is raised.
   const onlineRetiredPlusNew = resolveMonthDiscoveryPresentations(
     oneNewSummary,
     {
@@ -486,9 +488,22 @@ test('offline non-first-earned, retired/replaced rules, and online amended rules
   assert.deepEqual(
     onlineRetiredPlusNew.map(d => ({ id: d.discoveryId, isEarned: d.isEarned, achieved: d.achievedCount, target: d.targetCount })),
     [
-      { id: `hidden:${ym}:1`, isEarned: false, achieved: 1, target: 4 },
       { id: `discovery:${ym}:third-rule`, isEarned: true, achieved: 1, target: 1 },
     ],
+  )
+  assert.equal(
+    hasUncorrelatedOfflineDiscoveries(oneNewSummary, {
+      releaseContractVersion: 2,
+      monthId: ym,
+      completedInMonthCount: 1,
+      totalChallenges: 4,
+      thematicEarnedCount: 0,
+      thematicTotalCount: 1,
+      discoveries: [
+        { discoveryId: `hidden:${ym}:1`, kind: 'thematic', achievedCount: 1, targetCount: 4, isEarned: false },
+      ],
+    }, ym, withThirdEarned),
+    true,
   )
 
   // 5. Online after amendment expanded already-earned rule (target 5 -> 6): correlated via earnedProofs ->
@@ -527,6 +542,54 @@ test('offline non-first-earned, retired/replaced rules, and online amended rules
   assert.equal(thirdRow.achievedCount, 5)
   assert.equal(thirdRow.targetCount, 6)
   assert.equal(thirdRow.earnedCard?.cardDocumentId, thirdCard.cardDocumentId)
+  // Correlated: no unavailable state is raised.
+  assert.equal(
+    hasUncorrelatedOfflineDiscoveries(summaries, {
+      releaseContractVersion: 2,
+      monthId: ym,
+      completedInMonthCount: 5,
+      totalChallenges: 10,
+      thematicEarnedCount: 0,
+      thematicTotalCount: 3,
+      discoveries: [
+        { discoveryId: `hidden:${ym}:1`, kind: 'thematic', achievedCount: 0, targetCount: 4, isEarned: false },
+        { discoveryId: `hidden:${ym}:2`, kind: 'thematic', achievedCount: 0, targetCount: 4, isEarned: false },
+        { discoveryId: `discovery:${ym}:third-rule`, kind: 'thematic', title: 'Third Discovery', achievedCount: 5, targetCount: 6, isEarned: false },
+        { discoveryId: `discovery:${ym}:full-month`, kind: 'fullMonth', title: 'Complete August', achievedCount: 5, targetCount: 10, isEarned: false },
+      ],
+    }, ym, withThirdEarned),
+    false,
+  )
+
+  // 5b. Online but correlation cannot be proven (e.g. the Card artwork was revised, or the award predates its
+  // snapshot, so the earned proof fails): ALL three goals arrive anonymous. The durable earned Card and the
+  // full-month goal are preserved; anonymous thematic goals are withheld (one of them may be the earned goal),
+  // so nothing is duplicated or guessed, and the unavailable state is explicit.
+  const uncorrelatedProgress = {
+    releaseContractVersion: 2 as const,
+    monthId: ym,
+    completedInMonthCount: 5,
+    totalChallenges: 10,
+    thematicEarnedCount: 0,
+    thematicTotalCount: 3,
+    discoveries: [
+      { discoveryId: `hidden:${ym}:1`, kind: 'thematic' as const, achievedCount: 0, targetCount: 4, isEarned: false },
+      { discoveryId: `hidden:${ym}:2`, kind: 'thematic' as const, achievedCount: 0, targetCount: 4, isEarned: false },
+      { discoveryId: `hidden:${ym}:3`, kind: 'thematic' as const, achievedCount: 5, targetCount: 6, isEarned: false },
+      { discoveryId: `discovery:${ym}:full-month`, kind: 'fullMonth' as const, title: 'Complete August', achievedCount: 5, targetCount: 10, isEarned: false },
+    ],
+  }
+  const onlineUncorrelated = resolveMonthDiscoveryPresentations(summaries, uncorrelatedProgress, ym, withThirdEarned)
+  assert.deepEqual(
+    onlineUncorrelated.map(d => ({ id: d.discoveryId, kind: d.kind, isEarned: d.isEarned })),
+    [
+      { id: `discovery:${ym}:third-rule`, kind: 'thematic', isEarned: true },
+      { id: `discovery:${ym}:full-month`, kind: 'fullMonth', isEarned: false },
+    ],
+  )
+  assert.equal(onlineUncorrelated[0].earnedCard?.cardDocumentId, thirdCard.cardDocumentId)
+  assert.equal(JSON.stringify(onlineUncorrelated).includes('hidden:'), false)
+  assert.equal(hasUncorrelatedOfflineDiscoveries(summaries, uncorrelatedProgress, ym, withThirdEarned), true)
 
   // 6. monthProvider accepts canonical ID + title on isEarned:false ONLY when caller supplied matching earnedProofs
   const correlatedPayload = {

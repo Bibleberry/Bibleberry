@@ -171,7 +171,7 @@ export function MonthScreenView({
 
           {hasUncorrelatedOfflineDiscoveries && !progressLoading && (
             <p className="month-discoveries__offline-note" role="status">
-              Remaining Monthly Discovery progress is unavailable right now. Retry when connected to view updated progress.
+              Remaining Monthly Discovery progress is unavailable right now. Your earned Cards are kept. Retry when connected to view updated progress.
             </p>
           )}
 
