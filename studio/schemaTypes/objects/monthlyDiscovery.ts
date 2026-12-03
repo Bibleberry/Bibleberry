@@ -1,4 +1,5 @@
 import {defineArrayMember, defineField, defineType} from 'sanity'
+import {DiscoveryDaysInput} from '../../components/DiscoveryDaysInput'
 import {CARD_PLACEHOLDER_PATTERN, SLUG_TOKEN_PATTERN} from '../monthlyHelpers'
 
 export const monthlyDiscovery = defineType({
@@ -6,7 +7,7 @@ export const monthlyDiscovery = defineType({
   title: 'Monthly discovery',
   type: 'object',
   description:
-    'Thematic earning rule anchored to qualifying Challenges within the month. Qualifying Challenge references must belong to scheduled slots in this month (and the active finalized roster on legacy months). The Discovery title, Card artwork, biblical content, and qualifying Challenges stay hidden until earned.',
+    'Readers earn the linked Card by completing the qualifying Challenges in this month. The Discovery stays anonymous until earned.',
   fields: [
     defineField({
       name: 'discoverySlug',
@@ -27,10 +28,11 @@ export const monthlyDiscovery = defineType({
     }),
     defineField({
       name: 'qualifyingChallenges',
-      title: 'Qualifying Challenges (kept secret until earned)',
+      title: 'Qualifying Challenges',
       type: 'array',
       description:
-        'Select one or more Challenges scheduled in this month. One Challenge may contribute to multiple Discoveries. Never exposed to readers.',
+        'Enter the day numbers from this publication’s calendar. A Challenge can count toward more than one Discovery.',
+      components: {input: DiscoveryDaysInput},
       of: [
         defineArrayMember({
           type: 'reference',
@@ -47,14 +49,15 @@ export const monthlyDiscovery = defineType({
       to: [{type: 'scriptureCard'}],
       weak: true,
       description:
-        'Optional reference to a monthlyThematic scriptureCard document (card-<slug>). Linking a Card defines the earning target only; it never records reader awards or exposes unearned artwork.',
+        'Choose the Scripture Card readers earn for completing these Challenges.',
     }),
     defineField({
       name: 'reservedCardId',
       title: 'Legacy reserved Scripture Card ID',
       type: 'string',
+      hidden: ({value}) => value == null || value === '',
       description:
-        'Optional legacy placeholder card ID (card-<slug>) retained for R08A synthetic fixtures. Prefer linking a scriptureCard document in the card field.',
+        'Existing placeholder. Clear it if you link a different Card.',
       validation: Rule =>
         Rule.custom(value => {
           if (value === undefined || value === null || value === '') return true
@@ -68,19 +71,19 @@ export const monthlyDiscovery = defineType({
       title: 'title',
       discoverySlug: 'discoverySlug',
       qualifyingChallenges: 'qualifyingChallenges',
-      cardRef: 'card._ref',
-      reservedCardId: 'reservedCardId',
+      cardId: 'card._id',
+      cardTitle: 'card.title',
+      cardArtwork: 'card.artwork',
     },
-    prepare({title, discoverySlug, qualifyingChallenges, cardRef, reservedCardId}) {
+    prepare({title, discoverySlug, qualifyingChallenges, cardId, cardTitle, cardArtwork}) {
       const count = qualifyingChallenges?.length || 0
-      const cardStatus = cardRef
-        ? ` · ${cardRef}`
-        : reservedCardId
-          ? ` · legacy ${reservedCardId}`
-          : ''
+      const cardStatus = typeof cardTitle === 'string' && cardTitle.trim()
+        ? `Card: ${cardTitle.trim()}`
+        : cardId ? 'Linked Card is untitled' : 'No linked Card found'
       return {
         title: title || discoverySlug || 'Untitled discovery',
-        subtitle: `${count} qualifying Challenge${count === 1 ? '' : 's'}${cardStatus}`,
+        subtitle: `${count} qualifying Challenge${count === 1 ? '' : 's'} · ${cardStatus}`,
+        media: cardArtwork,
       }
     },
   },

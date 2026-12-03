@@ -340,9 +340,6 @@ function evaluateLinkedCardMetadata(
     blockingIssues.push(`Scripture Card "${cardBaseId}" is missing required rightsAndAttribution.rightsStatus.`)
   }
 
-  if (!isNonEmptyString(target.book)) {
-    blockingIssues.push(`Scripture Card "${cardBaseId}" is missing required scriptureCitation.book.`)
-  }
   if (!isNonEmptyString(target.scriptureReference)) {
     blockingIssues.push(`Scripture Card "${cardBaseId}" is missing required scriptureCitation.reference.`)
   }
@@ -2206,7 +2203,7 @@ export function evaluateMonthlyReadiness(
         } else if (withdrawnSlotBaseIds.has(baseQRef)) {
           subsetValid = false
           subsetViolationsCount += 1
-          const msg = `V-DISC-SUBSET violation: ${discLabel} references withdrawn slot Challenge "${baseQRef}".`
+          const msg = `${discLabel} references withdrawn Challenge "${baseQRef}".`
           discIssues.push(msg)
           pushFinding({
             severity: 'blocking',
@@ -2219,7 +2216,7 @@ export function evaluateMonthlyReadiness(
         } else if (!activeScheduledBaseIds.has(baseQRef) || (isFinalized && !finalizedIdSet.has(baseQRef))) {
           subsetValid = false
           subsetViolationsCount += 1
-          const msg = `V-DISC-SUBSET violation: ${discLabel} references Challenge "${baseQRef}" outside the active finalized month roster.`
+          const msg = `${discLabel} references Challenge "${baseQRef}" outside the active finalized month roster.`
           discIssues.push(msg)
           pushFinding({
             severity: 'blocking',

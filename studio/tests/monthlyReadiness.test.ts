@@ -628,7 +628,7 @@ test('surfaces diagnostics aligned with @sanity/validation across Challenge, Car
       news: [previewNews],
       expectedFindingMatch: r =>
         r.discoveryAndCardSummary.subsetViolationsCount === 1 &&
-        r.findings.some(f => f.category === 'discoveries' && /V-DISC-SUBSET violation/i.test(f.message)),
+        r.findings.some(f => f.category === 'discoveries' && /outside the active finalized month roster/i.test(f.message)),
     })
   }
 
@@ -710,7 +710,6 @@ test('surfaces diagnostics aligned with @sanity/validation across Challenge, Car
     mutatedCards[0].assetRevision = ''
     mutatedCards[0].rightsAndAttribution.attribution = ''
     mutatedCards[0].rightsAndAttribution.rightsStatus = ''
-    mutatedCards[0].scriptureCitation.book = ''
     mutatedCards[0].scriptureCitation.reference = ''
     mutatedCards[0].scriptureCitation.translation = ''
     mutatedCards[1].artwork = {_type: 'image', asset: {_type: 'reference', _ref: 'bad-asset-ref'}}
@@ -737,7 +736,6 @@ test('surfaces diagnostics aligned with @sanity/validation across Challenge, Car
     assert.ok(report.findings.some(f => f.category === 'cards' && /assetRevision/i.test(f.message)))
     assert.ok(report.findings.some(f => f.category === 'cards' && /rightsAndAttribution\.attribution/i.test(f.message)))
     assert.ok(report.findings.some(f => f.category === 'cards' && /rightsAndAttribution\.rightsStatus/i.test(f.message)))
-    assert.ok(report.findings.some(f => f.category === 'cards' && /scriptureCitation\.book/i.test(f.message)))
     assert.ok(report.findings.some(f => f.category === 'cards' && /scriptureCitation\.reference/i.test(f.message)))
     assert.ok(report.findings.some(f => f.category === 'cards' && /scriptureCitation\.translation/i.test(f.message)))
     assert.ok(report.findings.some(f => f.category === 'cards' && /artwork asset reference/i.test(f.message)))

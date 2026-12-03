@@ -15,21 +15,24 @@ export function buildCardExportFileName(
 
 export function buildCardShareText(card: EarnedScriptureCardSnapshot): string {
   const title = card.title.trim()
-  const reference = card.scripture.reference.trim()
-  const translation = card.scripture.translation.trim()
-  const book = card.scripture.book.trim()
   const explanation = card.accessibleTranscription.trim()
   const attribution = card.attribution.trim()
 
   return [
     title,
-    `${reference} (${translation} · ${book})`,
+    formatCardScriptureCitation(card.scripture),
     '',
     explanation,
     '',
     `Attribution: ${attribution}`,
     'Shared from Bibleberry',
   ].join('\n')
+}
+
+export function formatCardScriptureCitation(scripture: EarnedScriptureCardSnapshot['scripture']): string {
+  const book = scripture.book?.trim()
+  const edition = [scripture.translation.trim(), book].filter(Boolean).join(' · ')
+  return `${scripture.reference.trim()} (${edition})`
 }
 
 export function buildCardSharePayload(
@@ -39,7 +42,6 @@ export function buildCardSharePayload(
 ): CardSharePayload | null {
   const title = card.title.trim()
   const reference = card.scripture.reference.trim()
-  const book = card.scripture.book.trim()
   const translation = card.scripture.translation.trim()
   const explanation = card.accessibleTranscription.trim()
   const attribution = card.attribution.trim()
@@ -47,7 +49,6 @@ export function buildCardSharePayload(
   if (
     !title
     || !reference
-    || !book
     || !translation
     || !explanation
     || !attribution
@@ -84,7 +85,7 @@ export function buildCardSharePayload(
       title,
       fileName,
       shareText,
-      scriptureReference: `${reference} (${translation} · ${book})`,
+      scriptureReference: formatCardScriptureCitation(card.scripture),
       theologicalExplanation: explanation,
       attribution,
       exportedWidth: exportedImage.width,

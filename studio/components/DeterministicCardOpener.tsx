@@ -66,7 +66,7 @@ const linkBoxStyle: CSSProperties = {
 
 export function DeterministicCardOpener() {
   const {ChildLink} = usePaneRouter()
-  const [rawSlug, setRawSlug] = useState('2027-03-vineyard-imagery')
+  const [rawSlug, setRawSlug] = useState('')
   const parsed = parseDeterministicCardTarget(rawSlug)
 
   return (
@@ -84,15 +84,21 @@ export function DeterministicCardOpener() {
         id="deterministic-card-slug-input"
         type="text"
         value={rawSlug}
-        placeholder="2027-03-vineyard-imagery"
+        placeholder="2026-12-card-name-here"
+        autoCapitalize="none"
+        spellCheck={false}
+        aria-invalid={Boolean(rawSlug.trim()) && !parsed.ok}
         style={inputStyle}
         onChange={event => setRawSlug(event.target.value)}
       />
 
       {!parsed.ok ? (
-        <div role="alert" style={metaBoxStyle}>
-          {parsed.error}
-        </div>
+        <>
+          {rawSlug.trim() && <div role="alert" style={metaBoxStyle}>{parsed.error}</div>}
+          <div style={actionRowStyle}>
+            <button type="button" disabled style={linkBoxStyle}>Open or Create Scripture Card</button>
+          </div>
+        </>
       ) : (
         <>
           <div style={metaBoxStyle}>

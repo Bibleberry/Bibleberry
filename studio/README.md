@@ -1,6 +1,6 @@
 # Bibleberry Sanity Studio — Milestone A
 
-Standalone Sanity Studio for project **`80016lrq`**, dataset **`production`**. This workspace contains only the Studio content foundation and the November 2 draft template. The existing Bibleberry React application, fixtures, routes, styling, and reader state were not modified. **Milestone B has not started.**
+Sanity Studio for project **`80016lrq`** with separate Production and Staging workspaces.
 
 ## Launch and access
 
@@ -38,7 +38,7 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:3333** and sign in with the Sanity account that has access to project `80016lrq`.
+For staging authoring, open **http://localhost:3333/staging** and verify the workspace selector says **Bibleberry Staging** before editing. The bare URL opens the first configured workspace, **Bibleberry Production**. Sign in with the Sanity account that has access to project `80016lrq`.
 
 The Studio is configured in `sanity.config.ts` and `sanity.cli.ts`; no additional project should be created.
 
@@ -55,6 +55,8 @@ No dataset documents were created or published by the implementation process bec
 
 ## Editing guide
 
+- **Scripture Cards:** Open a Card by its slug. Record the complete passage references and edition, then paste comma-separated themes or keywords in the metadata fields. Increment the asset revision when replacing artwork.
+- **Monthly Discoveries:** Link a Scripture Card, enter comma-separated days from the publication calendar, and review the dates and titles before choosing **Apply days**. Configure the full-month goal through roster finalization.
 - **Reorder teaching:** Under **Challenge content → Guided screens**, drag screens into the intended order. Open a screen to add, remove, or reorder its content blocks. There is no fixed screen-count rule.
 - **Edit prose:** Use **Rich teaching text** for paragraphs, emphasis, lists, headings, quotations, and verified external links.
 - **Preserve meaningful presentations:** Use **Visual cards** for the Gospel statements and **Connected teaching sequence** for the done/doing/promised argument rather than flattening them into generic paragraphs.
