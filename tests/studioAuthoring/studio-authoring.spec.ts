@@ -3,11 +3,14 @@ import {createServer, type ViteDevServer} from 'vite'
 
 let server: ViteDevServer
 let url: string
+const harness = 'studio/tests/authoringHarness/index.html'
 
 test.beforeAll(async () => {
   server = await createServer({
     configFile: false,
     logLevel: 'error',
+    cacheDir: 'node_modules/.vite-studio-authoring',
+    optimizeDeps: {entries: [harness]},
     esbuild: {jsx: 'automatic'},
     resolve: {dedupe: ['react', 'react-dom']},
     server: {host: '127.0.0.1', port: 0},
@@ -15,7 +18,7 @@ test.beforeAll(async () => {
   await server.listen()
   const address = server.httpServer?.address()
   if (!address || typeof address === 'string') throw new Error('The local Studio test server did not start.')
-  url = `http://127.0.0.1:${address.port}/studio/tests/authoringHarness/index.html`
+  url = `http://127.0.0.1:${address.port}/${harness}`
 })
 
 test.afterAll(async () => { await server?.close() })
