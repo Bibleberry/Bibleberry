@@ -22,7 +22,7 @@ export interface GatewayEarnedScriptureCardInput {
   readonly illustrationAlt: string
   readonly accessibleTranscription: string
   readonly scripture: {
-    readonly book: string
+    readonly book?: string
     readonly reference: string
     readonly translation: string
   }
@@ -186,7 +186,7 @@ export function validateEarnedCardSnapshot(
   const book = normalizeNonEmptyString(rawCard.scripture.book)
   const reference = normalizeNonEmptyString(rawCard.scripture.reference)
   const translation = normalizeNonEmptyString(rawCard.scripture.translation)
-  if (!book || !reference || !translation) return null
+  if (!reference || !translation) return null
 
   const attribution = normalizeNonEmptyString(rawCard.attribution)
   const rightsStatus = normalizeNonEmptyString(rawCard.rightsStatus)
@@ -207,7 +207,7 @@ export function validateEarnedCardSnapshot(
     illustrationAlt,
     accessibleTranscription,
     scripture: Object.freeze({
-      book,
+      ...(book ? { book } : {}),
       reference,
       translation,
     }),

@@ -1,17 +1,35 @@
-import {hasChallengeReleasePolicy, isValidMonthlyManagedChallengeMarkers} from '../../src/gateway/monthlyRelease'
-import {hasValidChallengeScreens, hasValidCompanionLinks, sanitizeScripture} from '../../src/gateway/projection'
+import {isV2ChallengeTechnicallyEligible} from '../../src/gateway/monthlyProjection'
+import {hasChallengeReleasePolicy, parseMonthlyReleaseInstant} from '../../src/gateway/monthlyRelease'
+import {hasValidChallengeScreens} from '../../src/gateway/projection'
+import {
+  CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ,
+  CHALLENGE_SCREENS_PROJECTION_GROQ,
+  COMPANION_LINKS_PROJECTION_GROQ,
+} from '../../src/gateway/query'
 import {daysInMonth, formatCivilDate, parseYearMonth} from '../schemaTypes/monthlyHelpers'
+
+export const assignedChallengesQuery = `*[_type == "challenge" && _id in $ids]{
+  _id, _type, title, "slug": slug.current, challengeType, withdrawn,
+  primaryScripture{reference, translation, textStatus, passage, practiceStatus},
+  ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ},
+  ${CHALLENGE_SCREENS_PROJECTION_GROQ},
+  ${COMPANION_LINKS_PROJECTION_GROQ},
+  "otherMonthIds": *[_type == "monthlyPublication" && _id != $monthId
+    && ^._id in slots[].challenge._ref]._id
+}`
 
 export type DiscoverySlot = {
   _key?: string
   dayOfMonth?: number
   date?: string
   slotStatus?: string
+  availableAt?: string
   challenge?: {_ref?: string}
 }
 
 export type DiscoveryChallenge = {
   _id: string
+  _type: 'challenge'
   title?: string
   slug?: string
   challengeType?: string
@@ -39,12 +57,15 @@ export function buildDiscoveryDays(
   yearMonth: string,
   slots: readonly DiscoverySlot[],
   challenges: readonly DiscoveryChallenge[],
-  contractVersion: number | undefined,
+  contractVersion: unknown,
   finalizedIds: readonly string[],
+  monthAvailableAt?: unknown,
 ): DayResult[] {
   const calendar = parseYearMonth(yearMonth)
   if (!calendar) return []
   const {year, month} = calendar
+  const monthId = `month-${yearMonth}`
+  const monthRelease = parseMonthlyReleaseInstant(monthAvailableAt)
   const byId = new Map(challenges.map(challenge => [challenge._id, challenge]))
 
   return Array.from({length: daysInMonth(year, month)}, (_, index): DayResult => {
@@ -59,6 +80,12 @@ export function buildDiscoveryDays(
     }
     if (slot.slotStatus === 'break') return {error: `Day ${day} is a planned break.`}
     if (slot.slotStatus === 'withdrawn') return {error: `Day ${day} has been withdrawn.`}
+    if (Object.hasOwn(slot, 'availableAt')) {
+      const slotRelease = parseMonthlyReleaseInstant(slot.availableAt)
+      if (contractVersion !== 2 || slotRelease === undefined || (monthRelease !== undefined && slotRelease < monthRelease)) {
+        return {error: `Day ${day} has an invalid release time.`}
+      }
+    }
 
     const id = slot.challenge?._ref
     if (slot.slotStatus !== 'scheduled' || !id) return {error: `Day ${day} has no assigned Challenge.`}
@@ -66,7 +93,7 @@ export function buildDiscoveryDays(
     if (slots.filter(other => other?.challenge?._ref === id).length !== 1) {
       return {error: `Day ${day} refers to a Challenge assigned to more than one day.`}
     }
-    if (contractVersion == null && !finalizedIds.includes(id)) {
+    if (contractVersion === undefined && !finalizedIds.includes(id)) {
       return {error: `Day ${day} is outside the finalized roster.`}
     }
 
@@ -76,15 +103,13 @@ export function buildDiscoveryDays(
     if (challenge.otherMonthIds?.length) {
       return {error: `The Challenge on day ${day} is also assigned to another month.`}
     }
-    const releasePolicyValid = contractVersion === 2
-      ? isValidMonthlyManagedChallengeMarkers(challenge)
-      : contractVersion == null && !hasChallengeReleasePolicy(challenge)
     const title = typeof challenge.title === 'string' ? challenge.title.trim() : ''
-    if (!releasePolicyValid || (challenge.withdrawn != null && challenge.withdrawn !== false)
-      || !title || !hasValidChallengeScreens(challenge.screens)
-      || (contractVersion === 2 && (typeof challenge.slug !== 'string' || !challenge.slug.trim()
-        || !['teaching', 'discipline', 'reflection', 'memorization'].includes(challenge.challengeType ?? '')
-        || !sanitizeScripture(challenge.primaryScripture) || !hasValidCompanionLinks(challenge.companionLinks)))) {
+    // The open month form establishes the containing assignment. The query checks for competing published months.
+    const eligible = contractVersion === 2
+      ? isV2ChallengeTechnicallyEligible({...challenge, assignedMonthIds: [monthId]}, id, monthId).ok
+      : contractVersion === undefined && !hasChallengeReleasePolicy(challenge)
+        && (challenge.withdrawn == null || challenge.withdrawn === false) && hasValidChallengeScreens(challenge.screens)
+    if (!eligible || !title) {
       return {error: `The Challenge on day ${day} is ineligible for this month.`}
     }
     return {resolved: {day, date, title, id}}

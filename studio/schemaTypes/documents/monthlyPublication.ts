@@ -369,7 +369,7 @@ export const monthlyPublication = defineType({
       type: 'array',
       group: 'discoveries',
       description:
-        'Optional thematic Discovery rules. Qualifying Challenges must belong to scheduled slots in this month (and finalizedChallengeIds on legacy months). Titles and artwork stay hidden until earned. Link each discovery’s scriptureCard via card.',
+        'For each Discovery, link a Scripture Card and enter its qualifying calendar days. Readers see the title and artwork after earning it.',
       of: [defineArrayMember({type: 'monthlyDiscovery'})],
       initialValue: [],
     }),
@@ -400,8 +400,9 @@ export const monthlyPublication = defineType({
           name: 'reservedCardId',
           title: 'Legacy reserved Scripture Card ID',
           type: 'string',
+          hidden: ({value}) => value == null || value === '',
           description:
-            'Optional legacy placeholder card-<slug> ID retained for R08A synthetic fixtures. Prefer linking a scriptureCard document in card.',
+            'Existing placeholder. Clear it if you link a different Card.',
           validation: Rule =>
             Rule.custom(value => {
               if (value === undefined || value === null || value === '') return true
@@ -1383,12 +1384,12 @@ export const monthlyPublication = defineType({
               })
             } else if (withdrawnSlotRefs.has(baseRef)) {
               issues.push({
-                message: `V-DISC-SUBSET violation: Discovery "${String(disc.discoverySlug || d)}" references withdrawn slot Challenge "${baseRef}". Remove or replace it in the amendment.`,
+                message: `Discovery "${String(disc.discoverySlug || d)}" references withdrawn Challenge "${baseRef}". Remove or replace it in the amendment.`,
                 path: ['discoveries', d, 'qualifyingChallenges'],
               })
             } else if (!expectedActiveIds.has(baseRef) || !finalizedIdSet.has(baseRef)) {
               issues.push({
-                message: `V-DISC-SUBSET violation: Discovery "${String(disc.discoverySlug || d)}" references Challenge "${baseRef}" which is not in the active finalized roster.`,
+                message: `Discovery "${String(disc.discoverySlug || d)}" references Challenge "${baseRef}" outside the active finalized roster.`,
                 path: ['discoveries', d, 'qualifyingChallenges'],
               })
             }

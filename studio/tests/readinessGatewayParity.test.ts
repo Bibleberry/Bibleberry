@@ -618,6 +618,8 @@ function buildDetailDocWithLinkedCards(
 
 test('D-1: genuinely linked thematic and full-month Cards pass readiness and project earnedCard only once earned', async () => {
   const {docs, cards, assets} = buildLinkedCardMonthFixture()
+  const multiBookCitation = {reference: 'John 15:1–5, Romans 12:1–2', translation: 'WEBP'}
+  cards[0].scriptureCitation = multiBookCitation
   const {client} = createReadOnlyTestClient({
     months: docs.filter(d => d._type === 'monthlyPublication'),
     challenges: docs.filter(d => d._type === 'challenge'),
@@ -679,6 +681,8 @@ test('D-1: genuinely linked thematic and full-month Cards pass readiness and pro
       ],
     )
     assert.equal(earned.document.discoveries[0].earnedCard?.cardDocumentId, cards[0]._id)
+    assert.deepEqual(earned.document.discoveries[0].earnedCard?.scripture, multiBookCitation)
+    assert.equal(earned.document.discoveries[1].earnedCard?.scripture.book, cards[1].scriptureCitation.book)
     assert.equal(earned.document.discoveries[1].earnedCard?.cardDocumentId, cards[1]._id)
     assert.equal(earned.document.discoveries[2].earnedCard?.cardDocumentId, cards[2]._id)
   }
@@ -701,7 +705,6 @@ test('D-1: readiness blocks every linked Card metadata/asset defect that causes 
     {label: 'thematic Card missing rightsAndAttribution.attribution', targetIndex: 0, mutate: c => { c.rightsAndAttribution.attribution = '' }},
     {label: 'full-month Card missing rightsAndAttribution.rightsStatus', targetIndex: 2, mutate: c => { c.rightsAndAttribution.rightsStatus = '' }},
     {label: 'thematic Card unconfirmed artwork usageRightsConfirmed', targetIndex: 0, mutate: c => { c.rightsAndAttribution.usageRightsConfirmed = false }},
-    {label: 'thematic Card missing scriptureCitation.book', targetIndex: 0, mutate: c => { c.scriptureCitation.book = '' }},
     {label: 'full-month Card missing scriptureCitation.reference', targetIndex: 2, mutate: c => { c.scriptureCitation.reference = '' }},
     {label: 'thematic Card missing scriptureCitation.translation', targetIndex: 0, mutate: c => { c.scriptureCitation.translation = '' }},
     {

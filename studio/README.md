@@ -55,6 +55,8 @@ No dataset documents were created or published by the implementation process bec
 
 ## Editing guide
 
+- **Scripture Cards:** Open a Card by its slug. Record the complete passage references and edition, then paste comma-separated themes or keywords in the metadata fields. Increment the asset revision when replacing artwork.
+- **Monthly Discoveries:** Link a Scripture Card, enter comma-separated days from the publication calendar, and review the dates and titles before choosing **Apply days**. Configure the full-month goal through roster finalization.
 - **Reorder teaching:** Under **Challenge content → Guided screens**, drag screens into the intended order. Open a screen to add, remove, or reorder its content blocks. There is no fixed screen-count rule.
 - **Edit prose:** Use **Rich teaching text** for paragraphs, emphasis, lists, headings, quotations, and verified external links.
 - **Preserve meaningful presentations:** Use **Visual cards** for the Gospel statements and **Connected teaching sequence** for the done/doing/promised argument rather than flattening them into generic paragraphs.

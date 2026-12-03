@@ -194,6 +194,19 @@ test('uses the stored earned card when caller-supplied title or Scripture metada
   }
 })
 
+test('shares a multi-book citation with its full reference and edition', async () => {
+  const scripture = {reference: 'John 15:1–5, Romans 12:1–2', translation: 'WEBP'}
+  const award = makeAwardRecord({earnedCard: makeCardSnapshot({scripture})})
+  let sharedText = ''
+  const service = createCardSharingService({
+    exporter: makeStubExporter(),
+    platform: makeStubPlatform({async webShare(payload) { sharedText = payload.text }}),
+  })
+  const outcome = await service.shareEarnedCard({award, participationData: makeParticipationWithAward(award)})
+  assert.equal(outcome.status, 'shared')
+  assert.match(sharedText, /John 15:1–5, Romans 12:1–2 \(WEBP\)/)
+})
+
 test('rejects cards marked shareEligible: false and fails closed for unapproved rightsStatus values', async () => {
   const service = createCardSharingService({
     exporter: makeStubExporter(),

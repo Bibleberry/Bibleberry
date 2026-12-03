@@ -241,7 +241,7 @@ export interface GatewayEarnedScriptureCard {
   readonly illustrationAlt: string
   readonly accessibleTranscription: string
   readonly scripture: {
-    readonly book: string
+    readonly book?: string
     readonly reference: string
     readonly translation: string
   }

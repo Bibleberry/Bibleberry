@@ -10,7 +10,8 @@ import {buildDiscoveryDays, referencesForDiscoveryDays, type ChallengeRef, type 
 const month = '2027-02'
 const legacy = new URLSearchParams(location.search).has('legacy')
 const slots: DiscoverySlot[] = [
-  {_key: 'day-19', dayOfMonth: 19, date: `${month}-19`, slotStatus: 'scheduled', challenge: {_ref: 'feb-day-19'}},
+  {_key: 'day-19', dayOfMonth: 19, date: `${month}-19`, slotStatus: 'scheduled', challenge: {_ref: 'feb-day-19'},
+    ...(!legacy && {availableAt: `${month}-19T00:00:00Z`})},
   {_key: 'day-01', dayOfMonth: 1, date: `${month}-01`, slotStatus: 'scheduled', challenge: {_ref: 'feb-day-01'}},
   {_key: 'day-03', dayOfMonth: 3, date: `${month}-03`, slotStatus: 'break'},
   {_key: 'day-08', dayOfMonth: 8, date: `${month}-08`, slotStatus: 'withdrawn', challenge: {_ref: 'feb-day-08'}},
@@ -24,6 +25,7 @@ const slots: DiscoverySlot[] = [
 ]
 const challenges = ['jan-day-01', 'feb-day-01', 'feb-day-08', 'feb-day-12', 'feb-day-17', 'feb-day-19', 'feb-day-20'].map(id => ({
   _id: id,
+  _type: 'challenge' as const,
   title: id.endsWith('-01') ? 'Repeated test title' : `Test Challenge ${id.slice(-2)}`,
   slug: id,
   challengeType: 'teaching',

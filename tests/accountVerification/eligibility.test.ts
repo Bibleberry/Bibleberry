@@ -135,7 +135,7 @@ test('draft, held, withdrawn, unlicensed-artwork, blank-citation, mis-categorise
     held: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { publicationStatus: 'held' }),
     withdrawn: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { withdrawn: true }),
     unlicensedArt: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { rightsAndAttribution: { attribution: 'x', rightsStatus: 'x', usageRightsConfirmed: false } }),
-    blankCitation: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { scriptureCitation: { book: '  ', reference: 'John 1:1', translation: 'WEBP' } }),
+    blankCitation: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { scriptureCitation: { reference: '  ', translation: 'WEBP' } }),
     wrongCategory: makeCard(`${YM}-shepherd-theme`, 'monthlyFull', YM),
     wrongMonth: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', '2026-08'),
     wrongProjectArt: makeCard(`${YM}-shepherd-theme`, 'monthlyThematic', YM, { artwork: { url: 'https://cdn.sanity.io/images/otherproj/staging/x-1x1.png' } }),

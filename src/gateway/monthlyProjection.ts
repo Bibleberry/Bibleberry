@@ -583,7 +583,7 @@ function validateV2DiscoveriesAndFullMonth(
   }
 }
 
-function isV2ChallengeTechnicallyEligible(
+export function isV2ChallengeTechnicallyEligible(
   ch: unknown,
   expectedChallengeId: string,
   expectedMonthDocId: string,
@@ -1334,7 +1334,7 @@ function validateAndProjectLinkedCard(
   const book = typeof citation.book === 'string' ? citation.book.trim() : ''
   const reference = typeof citation.reference === 'string' ? citation.reference.trim() : ''
   const translation = typeof citation.translation === 'string' ? citation.translation.trim() : ''
-  if (!book || !reference || !translation) {
+  if (!reference || !translation) {
     return { linked: true, cardId }
   }
   // The Card's Scripture citation is publisher-supplied metadata. Artwork/media rights below
@@ -1376,7 +1376,7 @@ function validateAndProjectLinkedCard(
       illustrationAlt,
       accessibleTranscription,
       scripture: {
-        book,
+        ...(book ? { book } : {}),
         reference,
         translation,
       },

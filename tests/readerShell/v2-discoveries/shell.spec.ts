@@ -81,6 +81,7 @@ function makeV2Card(
   cardCategory: 'monthlyThematic' | 'monthlyFull',
   yearMonth: string,
   reference: string,
+  book?: string,
 ) {
   return {
     _id: `card-${slug}`,
@@ -96,7 +97,7 @@ function makeV2Card(
     illustrationAlt: `Synthetic 3:4 portrait notebook study graphic for ${title}.`,
     accessibleTranscription: `Synthetic accessible study transcription for ${title} (${reference}).`,
     scriptureCitation: {
-      book: 'Psalms',
+      ...(book ? { book } : {}),
       reference,
       translation: 'WEBP',
     },
@@ -148,7 +149,7 @@ function buildSyntheticSanityDataset(options: {
     'Vessels of Mercy Card',
     'monthlyThematic',
     CURRENT_YM,
-    'Psalm 51:17',
+    'Psalm 51:17, Romans 12:1–2',
   )
   const cardBeta = makeV2Card(
     `${CURRENT_YM}-beta-watchmen`,
@@ -156,6 +157,7 @@ function buildSyntheticSanityDataset(options: {
     'monthlyThematic',
     CURRENT_YM,
     'Psalm 130:6',
+    'Psalms',
   )
   const cardFull = makeV2Card(
     `${CURRENT_YM}-full-journey`,
@@ -163,6 +165,7 @@ function buildSyntheticSanityDataset(options: {
     'monthlyFull',
     CURRENT_YM,
     'Romans 12:1',
+    'Romans',
   )
 
   const decMonth: Record<string, unknown> = {
@@ -525,7 +528,8 @@ test('v2 full journey: anonymous Discoveries advance on Finish, reveal & earn Sc
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   await expect(dialog).toContainText('Vessels of Mercy Card')
-  await expect(dialog).toContainText('Psalm 51:17')
+  await expect(dialog).toContainText('Psalm 51:17, Romans 12:1–2')
+  await expect(dialog.getByText('(WEBP)', { exact: true })).toBeVisible()
   await expect(dialog).toContainText('Synthetic accessible study transcription for Vessels of Mercy Card')
   const viewerFit = await dialog.locator('.earned-card-viewer__image').evaluate(
     el => getComputedStyle(el).objectFit,
