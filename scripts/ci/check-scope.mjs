@@ -128,6 +128,8 @@ export const TARGET_PATTERNS = {
     /^src\/types\//,
     /^src\/utils\//,
     /^tests\/gateway\//,
+    // The roster-parity gateway test imports the shared trusted-month fixtures.
+    /^tests\/accountVerification\/fixtures\.ts$/,
     /^wrangler.*\.jsonc$/,
   ],
   'collections-browser': [
