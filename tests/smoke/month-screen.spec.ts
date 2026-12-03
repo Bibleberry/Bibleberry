@@ -439,25 +439,25 @@ test.describe('R08A-6 Calendar Month Screen Integration', () => {
     await page.reload()
     await expect(page.getByRole('heading', { level: 1, name: 'March 2098 (31d)' })).toBeVisible()
 
-    // Check 28d (2098-02), 29d leap (2096-02), 30d (2098-04) via month navigation
-    await page.getByRole('button', { name: /2098-02/ }).click()
+    // Check 28d (2098-02), 29d leap (2096-02), 30d (2098-04) via direct month links
+    // (the manual month selector was retired in #534).
+    await expect(page.locator('#month-jump-input')).toHaveCount(0)
+    await page.goto('/#/month/2098-02')
     await completeIntroIfPresent(page)
     await expect(page.getByRole('heading', { level: 1, name: 'February 2098 (28d)' })).toBeVisible()
     const feb2098Weeks = await page.locator('.month-week').count()
     expect(feb2098Weeks).toBe(5)
     await expect(page.locator('.month-day')).toHaveCount(28)
 
-    // Switch via input[type="month"] to leap year 2096-02
-    await page.locator('#month-jump-input').fill('2096-02')
-    await page.getByRole('button', { name: 'Go', exact: true }).click()
+    // Leap year 2096-02
+    await page.goto('/#/month/2096-02')
     await completeIntroIfPresent(page)
     await expect(page.getByRole('heading', { level: 1, name: 'February 2096 Leap (29d)' })).toBeVisible()
     await expect(page.locator('.month-day')).toHaveCount(29)
     await expect(page.locator('.month-day--unavailable')).toHaveCount(1)
 
-    // Switch to 30-day April 2098
-    await page.locator('#month-jump-input').fill('2098-04')
-    await page.getByRole('button', { name: 'Go', exact: true }).click()
+    // 30-day April 2098
+    await page.goto('/#/month/2098-04')
     await completeIntroIfPresent(page)
     await expect(page.getByRole('heading', { level: 1, name: 'April 2098 (30d)' })).toBeVisible()
     await expect(page.locator('.month-day')).toHaveCount(30)
@@ -722,12 +722,12 @@ test.describe('R08A-6 Calendar Month Screen Integration', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'March 2098 Challenges' })).toBeVisible()
     await expect(page.locator('.month-ticker')).toContainText('0 of 29')
 
-    // Assert Discoveries render strictly BELOW Calendar and fullMonth renders strictly LAST
+    // Assert Discoveries render strictly ABOVE the Calendar (#534) and fullMonth renders strictly LAST
     const calendarBox = await page.locator('.month-calendar').boundingBox()
     const discoveriesBox = await page.locator('.month-discoveries').boundingBox()
     expect(calendarBox).not.toBeNull()
     expect(discoveriesBox).not.toBeNull()
-    expect(discoveriesBox!.y).toBeGreaterThan(calendarBox!.y + calendarBox!.height - 2)
+    expect(calendarBox!.y).toBeGreaterThan(discoveriesBox!.y + discoveriesBox!.height - 2)
 
     const discoveryTitles = await page.locator('.month-discovery h3').allTextContents()
     expect(discoveryTitles).toEqual(['Light Discovery', 'Full Month Walk'])
@@ -987,10 +987,10 @@ test.describe('R08A-6 Calendar Month Screen Integration', () => {
     expect(afterEarlyClose).toBeNull()
 
     // Navigate away to another month and return -> incomplete intro reappears automatically
-    await page.getByRole('button', { name: /2096-01/ }).click()
+    await page.goto('/#/month/2096-01')
     await expect(page.getByRole('heading', { level: 1, name: 'Entering 2096-01' })).toBeVisible()
     await page.getByRole('button', { name: /Close introduction/i }).click()
-    await page.getByRole('button', { name: /2096-02/ }).click()
+    await page.goto('/#/month/2096-02')
     await expect(page.getByRole('heading', { level: 1, name: 'Entering 2096-02' })).toBeVisible()
 
     // Navigate away to Hub and return via reload -> incomplete intro still reappears
