@@ -2,7 +2,7 @@
 
 This page gives orientation: where the project broadly stands, what is active, and what comes next. It is not a live board. Issues, PRs and `main` are the record, so check them when a decision depends on exact state.
 
-**Last updated:** December 2, 2026, at accepted `main` [`407a92a`](https://github.com/Bibleberry/Bibleberry/commit/407a92aa7a8aa6aa9065d3d9a35b7dd2efcd1491) (Mnemonic North #508).
+**Last updated:** December 2, 2026 ET, at accepted `main` [`3afe072`](https://github.com/Bibleberry/Bibleberry/commit/3afe07210b5d9dc5d28397b31740b35a618c0cef).
 
 ## How we work
 
@@ -17,13 +17,13 @@ Aaron directs the project and commissions work directly. Admin is his continuing
 
 ## Where the product stands
 
-- **Reader.** The R06 shell (`src/readerShell/`) is the active reader. Its four tabs are Today, Library, Collections and Settings. It is connected to the release gateway and covered by synthetic-fixture browser suites. On December 2 Aaron simplified launch scope ([#531](https://github.com/Bibleberry/Bibleberry/issues/531)): the Shelf, Active Focus, the post-rollover continuation offer, Browse All Months, Library and Collections search, palettes, the Appearance screen and the Today account invitation are retired; Library shows Foundations, Resources and past months directly. On December 3 ([#534](https://github.com/Bibleberry/Bibleberry/issues/534)) Settings replaced More, Ministry News moved into Library, tab selection opens each landing, the manual month selector was retired and Monthly Discoveries moved above the Challenge list. The legacy `src/App.tsx` shell is frozen and will be retired before launch ([Dawn Elm #519](https://github.com/Bibleberry/Bibleberry/issues/519)).
+- **Reader.** The R06 shell (`src/readerShell/`) is the active reader. Its four tabs are Today, Library, Collections and Settings. It is connected to the release gateway and covered by synthetic-fixture browser suites. On December 2 Aaron simplified launch scope ([#531](https://github.com/Bibleberry/Bibleberry/issues/531)): the Shelf, Active Focus, the post-rollover continuation offer, Browse All Months, Library and Collections search, palettes, the Appearance screen and the Today account invitation are retired; Library shows Foundations, Resources and past months directly. On December 3 ([#534](https://github.com/Bibleberry/Bibleberry/issues/534)) Settings replaced More, Ministry News moved into Library, tab selection opens each landing, the manual month selector was retired and Monthly Discoveries moved above the Challenge list. [PR #537](https://github.com/Bibleberry/Bibleberry/pull/537) removed backward controls from the initial Challenge and Monthly Introduction screens; owner walkthrough confirmed the Challenge behavior. These are current working refinements, not final launch design acceptance. The legacy `src/App.tsx` shell is frozen and will be retired before launch ([Dawn Elm #519](https://github.com/Bibleberry/Bibleberry/issues/519)).
 - **Content delivery.** On December 1, Aaron settled fourteen product decisions on [Golden Harvest #504](https://github.com/Bibleberry/Bibleberry/issues/504); [Admin memory](../ai-operations/admin-memory.md#product-decisions-worth-remembering) summarizes them. Accepted on `main` since then:
   - Technical publication eligibility replacing editorial approval gates ([#520](https://github.com/Bibleberry/Bibleberry/pull/520)).
   - Monthly release compatibility and versioned monthly delivery ([#522](https://github.com/Bibleberry/Bibleberry/pull/522), [#525](https://github.com/Bibleberry/Bibleberry/pull/525)).
   - The offline content-package validator and lifecycle planner ([#521](https://github.com/Bibleberry/Bibleberry/pull/521), [#524](https://github.com/Bibleberry/Bibleberry/pull/524)).
 
-  v2 monthly publication on the live staging service is still held until delivery is qualified.
+  [Golden Harvest #527](https://github.com/Bibleberry/Bibleberry/pull/527) merged, and 32 actual December Worship documents were imported into Sanity staging. The owner has exercised the content through a local release gateway and local R06 reader ([#504 evidence](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7354378657)). This is exploratory local testing, not deployed staging Worker qualification. V2 monthly Discovery/award integration is the immediate remaining gap.
 - **Staging.** Private staging (Sanity datasets `production` and `staging` only) has historical single-Challenge proof ([#63](https://github.com/Bibleberry/Bibleberry/issues/63)). The deployed staging Worker predates the current delivery code ([#334](https://github.com/Bibleberry/Bibleberry/issues/334)).
 - **Not yet established:**
   - Full M1 connected-reader acceptance ([#328](https://github.com/Bibleberry/Bibleberry/issues/328), [#419](https://github.com/Bibleberry/Bibleberry/issues/419)).
@@ -36,13 +36,7 @@ Aaron directs the project and commissions work directly. Admin is his continuing
 
 ## Active work
 
-- **Golden Harvest: get real content into the reader** ([#504](https://github.com/Bibleberry/Bibleberry/issues/504)). This is the current priority. [PR #527](https://github.com/Bibleberry/Bibleberry/pull/527) is open and awaiting Aaron. It contains the structural Scripture contract (no per-passage rights flag or source proof; artwork rights kept) and a working `check`/`apply`/`remove` staging import. After it merges:
-  1. Convert the December corpus into an import package and run `check`.
-  2. Aaron authorizes the staging `apply`.
-  3. Read the content through the local Worker until the staging Worker is redeployed.
-  4. Resume hands-on testing.
-
-  [#526](https://github.com/Bibleberry/Bibleberry/pull/526) (Draft) and the source-proof scope of [#513](https://github.com/Bibleberry/Bibleberry/issues/513) and [#514](https://github.com/Bibleberry/Bibleberry/issues/514) are superseded by #527. Close or narrow them when #527 merges.
+- **Golden Harvest: populated reader testing** ([#504](https://github.com/Bibleberry/Bibleberry/issues/504)). December teaching is already imported; do not reimport it wholesale. The private corpus and package remain on the owner's machine. Current priority is the [revised Scripture Card Discovery experience](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7368058052). The owner reports Neon is working on the integration under #515. Four provisional December Card graphics are prepared; create Card documents and qualification relationships through staging Sanity Studio, not application assets. No Card import or Studio mutation has yet been reported. Extend the test corpus with distinct October/November historical months after this; preserve the reserved staging rehearsal data. No new live-service write is implied by this status.
 - **Remaining December 1 program.** Open Issues exist for:
   - availability and awards ([#515](https://github.com/Bibleberry/Bibleberry/issues/515)),
   - flexible blocks ([#516](https://github.com/Bibleberry/Bibleberry/issues/516)),
@@ -58,9 +52,9 @@ Aaron directs the project and commissions work directly. Admin is his continuing
 
 ## Next steps
 
-1. Aaron reviews and merges #527, then authorizes the first staging import.
-2. Populated hands-on testing with Admin, with fixes commissioned directly from what testing shows.
-3. Commission the remaining December 1 program in coherent pieces, ordered by what testing shows matters most.
+1. Prepare the four December Card documents and earning relationships through staging Studio alongside the #515 engineering work; owner controls service writes.
+2. Review and merge the integrated Discovery implementation when ready, update the local reader/gateway and exercise real earning and reveal behavior. Extend the populated test corpus with October/November and representative Foundations, Resources and News as useful.
+3. Continue coherent commissions from hands-on findings and qualify the actual integrated candidate before hosted/native acceptance.
 
 ## Historical checkpoints
 
