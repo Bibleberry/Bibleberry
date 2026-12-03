@@ -1755,11 +1755,9 @@ test('G09 J6 records a two-award Finish silently off Today and announces one com
   await expect(announcement(page)).toHaveCount(0)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  // The Today tab still holds the Month route; it stays silent until the Today landing returns.
+  // Selecting Today opens its landing (#534), where the batch is announced once.
   await selectTab(page, 'Today')
-  await expect(page.getByRole('heading', { name: currentMonthTitle, exact: true })).toBeVisible()
-  await expect(announcement(page)).toHaveCount(0)
-  await selectTab(page, 'Today')
+  await expect(page.getByRole('heading', { name: 'Today', exact: true, level: 1 })).toBeVisible()
   await expect(announcement(page)).toHaveCount(1)
   await expect(announcement(page)).toHaveAttribute('data-award-count', '2')
   await expect(announcement(page).getByRole('heading', { name: '2 New Scripture Cards Earned' })).toBeVisible()

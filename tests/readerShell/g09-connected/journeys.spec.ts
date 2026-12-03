@@ -291,9 +291,12 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     await expect(page.getByTestId('today-continue-study')).toHaveCount(0)
     await expect(page.getByText(/Continue Your Study/)).toHaveCount(0)
 
-    // Library keeps the October Month Screen in its tab; reopening the Challenge resumes it.
+    // Library opens its landing (#534); reopening October and its Challenge resumes it.
     await tab(page, 'Library')
+    await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
+    await page.getByRole('button', { name: /October 2026/ }).click()
     await expect(page.getByRole('heading', { name: monthTitle, exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Test Challenge 25/ })).toContainText('Continue')
     await page.getByRole('button', { name: /Test Challenge 25/ }).click()
     await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 2 of 2')
     await button(page, 'Finish').click()

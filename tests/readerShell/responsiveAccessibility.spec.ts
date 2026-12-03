@@ -250,6 +250,8 @@ for (const width of [320, 375]) {
       expect(defaultLayout[index].left).toBeGreaterThan(defaultLayout[index - 1].right)
     }
     await expect(nav).toHaveCSS('flex-wrap', 'wrap')
+    await expect(nav.locator('svg')).toHaveCount(4)
+    for (const icon of await nav.locator('svg').all()) await expect(icon).toBeVisible()
     await page.screenshot({ path: `test-results/issue-355/after-navigation-${width}px-normal.png`, fullPage: true })
 
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
@@ -258,12 +260,20 @@ for (const width of [320, 375]) {
     expect(largeTextLayout.map(button => button.fontSize)).toEqual(Array(4).fill('32px'))
     expect(largeTextLayout.map(button => button.textLines)).toEqual([1, 1, 1, 1])
     expect(largeTextLayout.every(button => button.textFits && button.width >= 44 && button.height >= 44)).toBe(true)
-    const [today, library, collections, more] = largeTextLayout
+    const [today, library, collections, settings] = largeTextLayout
     expect(today.top).toBe(library.top)
-    expect(collections.top).toBe(more.top)
     expect(collections.top).toBeGreaterThan(library.bottom)
     expect(library.left).toBeGreaterThan(today.right)
-    expect(more.left).toBeGreaterThan(collections.right)
+    if (width >= 375) {
+      expect(collections.top).toBe(settings.top)
+      expect(settings.left).toBeGreaterThan(collections.right)
+    } else {
+      // At 320px “Collections” and “Settings” cannot share one row at 200% text.
+      expect(settings.top).toBeGreaterThan(collections.bottom)
+    }
+    // Decorative tab icons give way to the labels when text is enlarged on a phone.
+    expect(await nav.locator('svg').evaluateAll(icons => icons.map(icon => getComputedStyle(icon).display)))
+      .toEqual(Array(4).fill('none'))
 
     const viewport = page.locator('.r06-viewport')
     const readerBounds = (await viewport.boundingBox())!
