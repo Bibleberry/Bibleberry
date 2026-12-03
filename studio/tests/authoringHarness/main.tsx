@@ -29,7 +29,7 @@ const challenges = ['jan-day-01', 'feb-day-01', 'feb-day-08', 'feb-day-12', 'feb
   screens: [{_type: 'challengeScreen', _key: 'screen', blocks: [{_type: 'statementBlock', _key: 'text', text: 'Synthetic test placeholder.'}]}],
 }))
 
-function Harness() {
+export function Harness() {
   const [target, setTarget] = useState('')
   const [themes, setThemes] = useState(['Covenant'])
   const [roster, setRoster] = useState(slots)

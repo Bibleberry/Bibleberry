@@ -32,7 +32,7 @@ export function DiscoveryDaysEditor({calendar, savedIds, readOnly, loadFailed, e
 
   return (
     <div style={{display: 'grid', gap: 8}}>
-      {calendar && savedIds.length > 0 && (
+      {(calendar || loadFailed) && savedIds.length > 0 && (
         <div>
           <strong>Saved qualifying Challenges</strong>
           <ul>

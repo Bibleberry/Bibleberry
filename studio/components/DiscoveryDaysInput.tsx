@@ -9,7 +9,8 @@ import {buildDiscoveryDays, referencesForDiscoveryDays, type ChallengeRef, type 
 import {DiscoveryDaysEditor} from './DiscoveryDaysEditor'
 
 const assignedChallengesQuery = `*[_type == "challenge" && _id in $ids]{
-  _id, title, "slug": slug.current, challengeType, withdrawn, primaryScripture,
+  _id, title, "slug": slug.current, challengeType, withdrawn,
+  primaryScripture{reference, translation, textStatus, passage, practiceStatus},
   ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ},
   ${CHALLENGE_SCREENS_PROJECTION_GROQ},
   ${COMPANION_LINKS_PROJECTION_GROQ},
@@ -20,10 +21,12 @@ const assignedChallengesQuery = `*[_type == "challenge" && _id in $ids]{
 export function DiscoveryDaysInput(props: ArrayOfObjectsInputProps<ChallengeRef>) {
   const store = useDocumentStore()
   const yearMonth = (useFormValue(['yearMonth']) as string | undefined) ?? ''
-  const slots = (useFormValue(['slots']) as DiscoverySlot[] | undefined) ?? []
+  const slotValue = useFormValue(['slots'])
+  const slots: DiscoverySlot[] = Array.isArray(slotValue) ? slotValue : []
   const releaseVersion = useFormValue(['releaseContractVersion']) as number | undefined
   const finalized = useFormValue(['rosterFinalization', 'isFinalized']) === true
-  const finalizedIds = useFormValue(['rosterFinalization', 'finalizedChallengeIds']) as string[] | undefined
+  const finalizedValue = useFormValue(['rosterFinalization', 'finalizedChallengeIds'])
+  const finalizedIds: string[] = finalized && Array.isArray(finalizedValue) ? finalizedValue : []
   const idsKey = JSON.stringify([...new Set(slots.flatMap(slot => typeof slot?.challenge?._ref === 'string' ? [slot.challenge._ref] : []))].sort())
   const [data, setData] = useState<{key: string; challenges?: DiscoveryChallenge[]}>()
   const key = `${yearMonth}:${idsKey}`
@@ -43,7 +46,7 @@ export function DiscoveryDaysInput(props: ArrayOfObjectsInputProps<ChallengeRef>
   }, [store, idsKey, key, yearMonth])
 
   const challenges = idsKey === '[]' ? [] : data?.key === key ? data.challenges : undefined
-  const calendar = challenges && buildDiscoveryDays(yearMonth, slots, challenges, releaseVersion, finalized ? finalizedIds ?? [] : [])
+  const calendar = challenges && buildDiscoveryDays(yearMonth, slots, challenges, releaseVersion, finalizedIds)
   const saved = props.value ?? []
 
   function apply(days: ResolvedDay[]) {
