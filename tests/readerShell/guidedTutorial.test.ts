@@ -43,19 +43,19 @@ test('step navigation helpers traverse all four destinations cleanly', () => {
   assert.equal(stepIndexForTab('today'), 0)
   assert.equal(stepIndexForTab('library'), 1)
   assert.equal(stepIndexForTab('collections'), 2)
-  assert.equal(stepIndexForTab('more'), 3)
+  assert.equal(stepIndexForTab('settings'), 3)
 
   assert.equal(previousTutorialTab('today'), null)
   assert.equal(nextTutorialTab('today'), 'library')
   assert.equal(previousTutorialTab('library'), 'today')
   assert.equal(nextTutorialTab('library'), 'collections')
   assert.equal(previousTutorialTab('collections'), 'library')
-  assert.equal(nextTutorialTab('collections'), 'more')
-  assert.equal(previousTutorialTab('more'), 'collections')
-  assert.equal(nextTutorialTab('more'), null)
+  assert.equal(nextTutorialTab('collections'), 'settings')
+  assert.equal(previousTutorialTab('settings'), 'collections')
+  assert.equal(nextTutorialTab('settings'), null)
 
   assert.equal(formatTutorialStepProgress('today'), 'Step 1 of 4')
-  assert.equal(formatTutorialStepProgress('more'), 'Step 4 of 4')
+  assert.equal(formatTutorialStepProgress('settings'), 'Step 4 of 4')
   assert.equal(stepForTab('collections').targetId, 'tab-collections')
 })
 
@@ -119,18 +119,18 @@ test('computeSpotlightGeometry handles valid, clamped, missing, degenerate, and 
   )
 })
 
-test('opening Guided App Tutorial from More starts at Today and returns to More without altering activeTab', () => {
-  const more = navigationReducer(createNavigationState(), { type: 'selectTab', tab: 'more' })
-  const tutorial = navigationReducer(more, { type: 'openTutorial' })
+test('opening Guided App Tutorial from Settings starts at Today and returns to Settings without altering activeTab', () => {
+  const settings = navigationReducer(createNavigationState(), { type: 'selectTab', tab: 'settings' })
+  const tutorial = navigationReducer(settings, { type: 'openTutorial' })
 
-  assert.equal(tutorial.activeTab, 'more')
+  assert.equal(tutorial.activeTab, 'settings')
   assert.equal(globalNavigation(tutorial), 'guided')
   assert.deepEqual(tutorial.focused, { kind: 'tutorial', shownTab: 'today' })
 
   const step2 = navigationReducer(tutorial, { type: 'showTutorialTab', tab: 'library' })
-  assert.equal(step2.activeTab, 'more')
+  assert.equal(step2.activeTab, 'settings')
   assert.deepEqual(step2.focused, { kind: 'tutorial', shownTab: 'library' })
 
   const closed = navigationReducer(step2, { type: 'closeGuidance' })
-  assert.deepEqual(closed, more)
+  assert.deepEqual(closed, settings)
 })

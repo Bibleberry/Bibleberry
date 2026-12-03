@@ -9,7 +9,7 @@ import type { GuidedTutorialRenderer } from '../entry/index.ts'
 import type { TutorialSaveFailure } from './useReaderNavigation.ts'
 import { activeRoute, type NavigationAction, type NavigationState } from '../navigation/index.ts'
 import { activeScreenKey } from '../navigation/routeTable.ts'
-import { MoreIntroductionReplay } from './MoreIntroductionReplay.tsx'
+import { IntroductionReplay } from './IntroductionReplay.tsx'
 import { AccountProgressScreen } from './AccountProgressScreen.tsx'
 import { CollectionsLanding } from '../collections/CollectionsLanding.tsx'
 import { LibraryDestinationScreen } from '../library/LibraryDestinationScreen.tsx'
@@ -23,7 +23,7 @@ const LibraryLanding = deferReaderRoute(() => import('../library/LibraryLanding.
 const FieldNotebookHost = deferReaderRoute(() => import('../../components/notebook/FieldNotebookHost.tsx').then(module => module.FieldNotebookHost))
 const SavedScriptureHost = deferReaderRoute(() => import('../../components/savedScripture/SavedScriptureHost.tsx').then(module => module.SavedScriptureHost))
 const NewsReaderHost = deferReaderRoute(() => import('../../components/news/NewsReaderHost.tsx').then(module => module.NewsReaderHost))
-const MoreLanding = deferReaderRoute(() => import('./MoreLanding.tsx').then(module => module.MoreLanding))
+const SettingsLanding = deferReaderRoute(() => import('./SettingsLanding.tsx').then(module => module.SettingsLanding))
 const ViewDiscoveriesGallery = deferReaderRoute(() => import('../today/ViewDiscoveriesGallery.tsx').then(module => module.ViewDiscoveriesGallery))
 
 type Send = (action: NavigationAction) => void
@@ -156,14 +156,14 @@ function CurrentScreen({
       />
     )
   }
-  if (!state.problem && focus?.kind === 'intro' && state.activeTab === 'more') {
-    return <MoreIntroductionReplay store={profileStore} onBack={() => send({ type: 'closeGuidance' })} />
+  if (!state.problem && focus?.kind === 'intro' && state.activeTab === 'settings') {
+    return <IntroductionReplay store={profileStore} onBack={() => send({ type: 'closeGuidance' })} />
   }
   if (
     !state.problem &&
     focus?.kind === 'tutorial' &&
     renderGuidedTutorial &&
-    (state.activeTab === 'today' || state.activeTab === 'more')
+    (state.activeTab === 'today' || state.activeTab === 'settings')
   ) {
     const mode = state.activeTab === 'today' ? 'first-use' : 'replay'
     return (
@@ -227,12 +227,10 @@ function CurrentScreen({
             onOpenSavedScripture={() => send({ type: 'push', route: { kind: 'savedScripture' } })}
           />
         )
-      case 'more':
+      case 'settings':
         return (
-          <MoreLanding
+          <SettingsLanding
             profileStore={profileStore}
-            onOpenFeatured={documentId => openNewsArticle(send, documentId)}
-            onOpenNews={() => send(openNews)}
             onOpenAbout={() => send({ type: 'push', route: { kind: 'detail', screen: 'aboutBibleberry' } })}
             onOpenAccountProgress={() => send({ type: 'push', route: { kind: 'detail', screen: 'accountProgress' } })}
             onReplayIntroduction={() => send({ type: 'openIntro' })}
@@ -249,7 +247,6 @@ function CurrentScreen({
           yearMonth={route.yearMonth}
           inReaderShell
           captureReplayReturn={captureReplayReturn}
-          onSelectYearMonth={yearMonth => openMonth(send, yearMonth)}
           onOpenChallenge={(slug, yearMonth, expectedDocumentId) => {
             if (yearMonth === route.yearMonth) send({ type: 'openChallenge', slug, expectedDocumentId })
           }}
@@ -293,7 +290,7 @@ function CurrentScreen({
         return (
           <Landing title="About Bibleberry">
             <p>Bibleberry is offered by Spiritually Hungry.</p>
-            <Action onClick={() => send(back)}>Back to More</Action>
+            <Action onClick={() => send(back)}>Back to Settings</Action>
           </Landing>
         )
       }
@@ -301,7 +298,7 @@ function CurrentScreen({
         return (
           <AccountProgressScreen
             onBack={() => send(back)}
-            backLabel={state.activeTab === 'more' ? 'Back to More' : 'Back to Today'}
+            backLabel={state.activeTab === 'settings' ? 'Back to Settings' : 'Back to Today'}
           />
         )
       }
@@ -358,11 +355,10 @@ export function ReaderScreens({
   const newsReader = !state.problem && !state.focused && (
     route.kind === 'news' || (route.kind === 'detail' && route.screen === 'newsArticle' && Boolean(route.id))
   )
-  const moreLanding = !state.problem && !state.focused && route.kind === 'landing' && route.tab === 'more'
   const introScreen =
     !state.problem &&
     state.focused?.kind === 'intro' &&
-    (state.activeTab === 'today' || state.activeTab === 'more')
+    (state.activeTab === 'today' || state.activeTab === 'settings')
   return (
     <>
       {kept.map(screen => {
@@ -377,6 +373,7 @@ export function ReaderScreens({
                       <LibraryLanding
                         onOpenFoundations={() => sendFromHost(foundations)}
                         onOpenResources={() => sendFromHost(resources)}
+                        onOpenNews={() => sendFromHost(openNews)}
                         onOpenMonth={yearMonth => openMonth(sendFromHost, yearMonth)}
                       />
                     )
@@ -394,7 +391,7 @@ export function ReaderScreens({
           className="r06-screen"
           tabIndex={-1}
           data-month-screen={monthScreen || undefined}
-          data-news-screen={!pending && (newsReader || moreLanding) || undefined}
+          data-news-screen={!pending && newsReader || undefined}
           role={!pending && (newsReader || introScreen) ? undefined : 'main'}
         >
           {pending

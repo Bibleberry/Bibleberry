@@ -59,32 +59,6 @@ body:has(.month-screen) {
   margin-bottom: 24px;
 }
 
-.month-switcher {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.month-switcher__jump {
-  display: inline-flex;
-  flex-wrap: wrap;
-  max-width: 100%;
-  align-items: center;
-  gap: 6px;
-}
-
-.month-switcher__jump input {
-  min-width: 0;
-  max-width: 100%;
-  min-height: 44px;
-  padding: 6px 10px;
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  background: var(--input-bg);
-  color: var(--ink);
-  font-size: 13px;
-}
 
 .month-header {
   display: grid;
@@ -124,25 +98,15 @@ body:has(.month-screen) {
 }
 
 .month-ticker {
-  display: inline-flex;
-  flex-wrap: wrap;
+  margin: 0;
   max-width: 100%;
-  align-items: baseline;
-  gap: 8px;
-  padding: 10px 14px;
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  background: var(--surface);
-  font-size: 13px;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 
 .month-ticker strong {
   color: var(--accent);
   font-weight: 600;
-}
-
-.month-ticker span {
-  color: var(--muted);
 }
 
 .month-provisional-note {
@@ -170,7 +134,9 @@ body:has(.month-screen) {
 }
 
 .month-calendar {
-  margin-top: 28px;
+  margin-top: 38px;
+  padding-top: 28px;
+  border-top: 1px solid var(--rule);
 }
 
 .month-calendar__header {
@@ -345,11 +311,6 @@ button.month-day:focus-visible {
   color: var(--ink);
 }
 
-.month-day__badge--available {
-  border: 1px solid var(--rule);
-  color: var(--accent);
-}
-
 .month-day__badge--comingSoon,
 .month-day__badge--unavailable {
   border: 1px solid var(--rule);
@@ -382,9 +343,7 @@ button.month-day:focus-visible {
 }
 
 .month-discoveries {
-  margin-top: 38px;
-  padding-top: 28px;
-  border-top: 1px solid var(--rule);
+  margin-top: 28px;
 }
 
 .month-discoveries__header {
@@ -403,13 +362,6 @@ button.month-day:focus-visible {
 .month-discoveries__syncing {
   color: var(--muted);
   font-size: 12px;
-}
-
-.month-discoveries__intro {
-  max-width: 65ch;
-  margin-bottom: 18px;
-  color: var(--muted);
-  font-size: 13px;
 }
 
 .month-discoveries__error {
@@ -640,15 +592,6 @@ button.month-day:focus-visible {
 @media (max-width: 320px) {
   .standard-page.month-screen {
     padding-inline: 12px;
-  }
-
-  .month-switcher,
-  .month-switcher__jump {
-    width: 100%;
-  }
-
-  .month-switcher__jump input {
-    width: 100%;
   }
 
   .month-screen__topbar button,

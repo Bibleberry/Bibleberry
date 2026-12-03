@@ -1,4 +1,4 @@
-import { BookOpen, ChevronRight, Headphones } from 'lucide-react'
+import { BookOpen, ChevronRight, Headphones, Newspaper } from 'lucide-react'
 import { HistoricalLibraryHost } from '../../components/library/HistoricalLibraryHost.tsx'
 import type { LibraryMonthIndexProvider } from '../../cms/reader/libraryMonthIndexProvider.ts'
 import '../../components/library/library.css'
@@ -6,6 +6,7 @@ import '../../components/library/library.css'
 export interface LibraryLandingProps {
   readonly onOpenFoundations: () => void
   readonly onOpenResources: () => void
+  readonly onOpenNews: () => void
   readonly onOpenMonth: (yearMonth: string) => void
   readonly libraryProvider?: LibraryMonthIndexProvider
 }
@@ -13,18 +14,20 @@ export interface LibraryLandingProps {
 const destinations = [
   { id: 'foundations', label: 'Foundations', Icon: BookOpen },
   { id: 'resources', label: 'Resources', Icon: Headphones },
+  { id: 'news', label: 'Ministry News', Icon: Newspaper },
 ] as const
 
 /**
- * The Library tab: Foundations, Resources, and the available past months, newest first.
+ * The Library tab: Foundations, Resources, Ministry News, and the available past months, newest first.
  */
 export function LibraryLanding({
   onOpenFoundations,
   onOpenResources,
+  onOpenNews,
   onOpenMonth,
   libraryProvider,
 }: LibraryLandingProps) {
-  const open = { foundations: onOpenFoundations, resources: onOpenResources }
+  const open = { foundations: onOpenFoundations, resources: onOpenResources, news: onOpenNews }
   return (
     <div className="library-page" data-testid="library-landing">
       <h1>Library</h1>

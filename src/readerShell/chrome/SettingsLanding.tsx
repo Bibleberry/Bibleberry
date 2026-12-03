@@ -1,42 +1,37 @@
-import { NewsReaderHost } from '../../components/news/NewsReaderHost.tsx'
 import type { ReaderProfileStore } from '../../readerProfile/store.ts'
 import { AppearanceControl } from '../appearance/AppearanceControl.tsx'
 
-interface MoreLandingProps {
+interface SettingsLandingProps {
   readonly profileStore: ReaderProfileStore
-  readonly onOpenFeatured: (documentId: string) => void
-  readonly onOpenNews: () => void
   readonly onOpenAbout: () => void
   readonly onOpenAccountProgress: () => void
   readonly onReplayIntroduction: () => void
   readonly onReplayTutorial?: () => void
 }
 
-export function MoreLanding({
+/** The Settings tab: account, appearance, application information and guidance replay. */
+export function SettingsLanding({
   profileStore,
-  onOpenFeatured,
-  onOpenNews,
   onOpenAbout,
   onOpenAccountProgress,
   onReplayIntroduction,
   onReplayTutorial,
-}: MoreLandingProps) {
+}: SettingsLandingProps) {
   return (
-    <div className="r06-landing r06-more">
-      <h1>More</h1>
-      <NewsReaderHost onOpenFeatured={onOpenFeatured} />
-      <ul className="r06-more__entries">
-        <li><button type="button" className="button button--secondary" onClick={onOpenNews}>Ministry News</button></li>
+    <div className="r06-landing r06-settings">
+      <h1>Settings</h1>
+      <ul className="r06-settings__entries">
         <li>
           <button
             type="button"
             className="button button--secondary"
-            data-testid="more-account-progress-button"
+            data-testid="settings-account-progress-button"
             onClick={onOpenAccountProgress}
           >
             Account &amp; Progress
           </button>
         </li>
+        <li><AppearanceControl store={profileStore} /></li>
         <li><button type="button" className="button button--secondary" onClick={onOpenAbout}>About Bibleberry</button></li>
         <li>
           <button type="button" className="button button--secondary" onClick={onReplayIntroduction}>Review Introduction</button>
@@ -45,14 +40,13 @@ export function MoreLanding({
           <button
             type="button"
             className="button button--secondary"
-            data-testid="more-app-tutorial-button"
+            data-testid="settings-app-tutorial-button"
             onClick={onReplayTutorial}
             disabled={!onReplayTutorial}
           >
             App Tutorial
           </button>
         </li>
-        <li><AppearanceControl store={profileStore} /></li>
       </ul>
     </div>
   )

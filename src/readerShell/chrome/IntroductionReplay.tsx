@@ -3,7 +3,8 @@ import { ReplayableOnboarding } from '../../components/onboardingReplay/Replayab
 import { createPlatformReaderProfileStore } from '../../readerProfile/platformStore.ts'
 import type { ReaderProfileStore } from '../../readerProfile/store.ts'
 
-export function MoreIntroductionReplay({
+/** Review Introduction from Settings. */
+export function IntroductionReplay({
   onBack,
   store: injectedStore,
 }: {
@@ -27,7 +28,7 @@ export function MoreIntroductionReplay({
   return (
     <ReplayableOnboarding
       mode="replay"
-      origin={{ label: 'More' }}
+      origin={{ label: 'Settings' }}
       initialReminderTime={reminderTime}
       onReturnToOrigin={onBack}
       onSaveReplayReminder={async time => (await store.setReminder({ enabled: true, time })).ok}

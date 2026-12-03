@@ -17,7 +17,6 @@ export interface NewsReaderHostProps {
   readonly onCategoryChange?: (category: NewsFilterCategory) => void
   readonly onNavigate?: (destination: { kind: 'month'; monthId: string }) => void
   readonly onBack?: () => void
-  readonly onOpenFeatured?: (documentId: string) => void
   readonly articleDocumentId?: string
   readonly onOpenArticle?: (documentId: string) => void
 }
@@ -34,7 +33,6 @@ export function NewsReaderHost({
   onCategoryChange,
   onNavigate,
   onBack,
-  onOpenFeatured,
   articleDocumentId,
   onOpenArticle,
 }: NewsReaderHostProps) {
@@ -117,35 +115,8 @@ export function NewsReaderHost({
 
   const displayedArticles = filterNewsArticles(articles, activeCategory)
 
-  const article = articleDocumentId
-    ? articles.find(item => item.documentId === articleDocumentId)
-    : articles[0]
+  const article = articles.find(item => item.documentId === articleDocumentId)
   const unavailable = status === 'offline' || status === 'error'
-
-  if (onOpenFeatured) {
-    return (
-      <section className="r06-more__feature" aria-labelledby="r06-featured-news">
-        <h2 id="r06-featured-news">Latest Ministry News</h2>
-        {status === 'loading' && <p role="status">Checking for ministry news…</p>}
-        {status === 'empty' && <p role="status">No ministry news has been published yet.</p>}
-        {unavailable && (
-          <>
-            <p role="alert">Unable to load ministry news.</p>
-            <button type="button" className="button button--secondary" onClick={handleRetry}>Retry</button>
-          </>
-        )}
-        {status === 'ready' && article && (
-          <button
-            type="button"
-            className="button button--secondary"
-            onClick={() => onOpenFeatured(article.documentId)}
-          >
-            {article.title}
-          </button>
-        )}
-      </section>
-    )
-  }
 
   if (articleDocumentId) {
     return (

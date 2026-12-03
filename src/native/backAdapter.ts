@@ -62,7 +62,7 @@ export function decideR06NativeBack(frame: R06BackFrame): R06BackDecision {
   }
   if (focused) {
     // The first-use actions have profile semantics. Only use an explicit replay close.
-    return state.activeTab === 'more' && (focused.kind === 'intro' || focused.kind === 'tutorial') && closeGuidance
+    return state.activeTab === 'settings' && (focused.kind === 'intro' || focused.kind === 'tutorial') && closeGuidance
       ? { kind: 'closeGuidance', run: closeGuidance }
       : noAction
   }

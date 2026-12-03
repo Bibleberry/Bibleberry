@@ -22,7 +22,9 @@ import {
 
 // Version 2 (launch scope simplification): sessions from version 1 can hold retired Shelf,
 // Browse All Months and Appearance screens, so they start fresh instead.
-export const NAVIGATION_SESSION_VERSION = 2
+// Version 3 (#534): the More tab became Settings and Ministry News moved to Library. Earlier
+// sessions start fresh; their `#/more` and `#/news` addresses still resolve from the URL.
+export const NAVIGATION_SESSION_VERSION = 3
 const version = NAVIGATION_SESSION_VERSION
 const navigationId = z.int().positive()
 const receiptSchema = z.object({ version: z.literal(version), sessionId: z.string().min(1), navId: navigationId })

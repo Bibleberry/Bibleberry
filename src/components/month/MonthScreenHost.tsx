@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, RotateCcw } from 'lucide-react'
+import { ArrowLeft, RotateCcw } from 'lucide-react'
 import {
   defaultGatewayMonthProvider,
   type MonthDetailData,
@@ -28,7 +28,6 @@ import {
   deriveMonthSlotPresentations,
   extractCompletedCmsChallengeIdsForMonth,
   formatYearMonthHeading,
-  getAdjacentYearMonths,
   groupMonthSlotsByWeek,
   isValidYearMonth,
   resolveDurableDiscoveryAward,
@@ -45,7 +44,6 @@ export type MonthScreenHostProps = {
   store?: ReaderParticipationStore
   introStore?: MonthIntroStore
   onOpenChallenge: (slug: string, yearMonth: string, expectedDocumentId: string) => void
-  onSelectYearMonth: (yearMonth: string) => void
   onExit?: () => void
   exitLabel?: string
 }
@@ -56,7 +54,7 @@ type LoadedMonthState =
   | { readonly status: 'requestError'; readonly message: string }
   | { readonly status: 'validationError'; readonly message: string }
   | { readonly status: 'readyPreview'; readonly month: MonthPreviewData }
-  | { readonly status: 'readyDetail'; readonly month: MonthDetailData; readonly authorizedLocalDate: string }
+  | { readonly status: 'readyDetail'; readonly month: MonthDetailData }
 
 /**
  * Connected container for the feature-gated Month Screen (R08A-6 / Phase 03C).
@@ -77,7 +75,6 @@ function MonthScreen({
   store = defaultGuestParticipationStore,
   introStore = defaultMonthIntroStore,
   onOpenChallenge,
-  onSelectYearMonth,
   onExit,
   exitLabel = 'Return to Today',
 }: MonthScreenHostProps) {
@@ -102,8 +99,6 @@ function MonthScreen({
     yearMonth: string
     awardId: CanonicalAwardId
   } | null>(null)
-
-  const [jumpInput, setJumpInput] = useState(cleanYearMonth)
 
   const retryLoad = useCallback(() => {
     setMonthState({ status: 'loading' })
@@ -135,11 +130,7 @@ function MonthScreen({
       if (ignore) return
 
       if (detailResult.status === 'ready') {
-        setMonthState({
-          status: 'readyDetail',
-          month: detailResult.month,
-          authorizedLocalDate: detailResult.serverContext.authorizedLocalDate,
-        })
+        setMonthState({ status: 'readyDetail', month: detailResult.month })
         return
       }
 
@@ -363,56 +354,6 @@ function MonthScreen({
     setViewerState(null)
   }, [])
 
-  const renderFallbackSwitcher = () => {
-    const valid = isValidYearMonth(cleanYearMonth)
-    const adjacent = valid ? getAdjacentYearMonths(cleanYearMonth) : null
-    return (
-      <nav className="month-switcher" aria-label="Switch publication month">
-        {adjacent && (
-          <button
-            type="button"
-            className="button button--secondary button--small"
-            onClick={() => onSelectYearMonth(adjacent.previous)}
-          >
-            <ArrowLeft size={15} aria-hidden="true" /> {adjacent.previous}
-          </button>
-        )}
-        <form
-          className="month-switcher__jump"
-          onSubmit={event => {
-            event.preventDefault()
-            if (isValidYearMonth(jumpInput)) {
-              onSelectYearMonth(jumpInput.trim())
-            }
-          }}
-        >
-          <label htmlFor="month-fallback-jump" className="sr-only">
-            Select month (YYYY-MM)
-          </label>
-          <input
-            id="month-fallback-jump"
-            type="month"
-            value={isValidYearMonth(jumpInput) ? jumpInput : ''}
-            onChange={event => setJumpInput(event.target.value)}
-            aria-label="Jump to month"
-          />
-          <button type="submit" className="button button--secondary button--small">
-            Go
-          </button>
-        </form>
-        {adjacent && (
-          <button
-            type="button"
-            className="button button--secondary button--small"
-            onClick={() => onSelectYearMonth(adjacent.next)}
-          >
-            {adjacent.next} <ArrowRight size={15} aria-hidden="true" />
-          </button>
-        )}
-      </nav>
-    )
-  }
-
   if (monthState.status === 'loading') {
     return (
       <div className="standard-page month-screen" role="status" aria-live="polite">
@@ -437,7 +378,6 @@ function MonthScreen({
               <ArrowLeft size={17} aria-hidden="true" /> {exitLabel}
             </button>
           )}
-          {renderFallbackSwitcher()}
         </div>
         <div className="error-panel" role="alert">
           <h2>Unable to load Month</h2>
@@ -459,7 +399,6 @@ function MonthScreen({
               <ArrowLeft size={17} aria-hidden="true" /> {exitLabel}
             </button>
           )}
-          {renderFallbackSwitcher()}
         </div>
         <div className="error-panel" role="alert">
           <h2>Month content unavailable</h2>
@@ -481,7 +420,6 @@ function MonthScreen({
               <ArrowLeft size={17} aria-hidden="true" /> {exitLabel}
             </button>
           )}
-          {renderFallbackSwitcher()}
         </div>
         <div className="empty-state" role="status">
           <h2>Month unavailable</h2>
@@ -570,7 +508,6 @@ function MonthScreen({
         discoveries={[]}
         onOpenChallenge={(slug, documentId) => onOpenChallenge(slug, monthState.month.monthId, documentId)}
         onOpenIntro={handleOpenIntroManually}
-        onSelectYearMonth={onSelectYearMonth}
         onExit={onExit}
         exitLabel={exitLabel}
       />
@@ -615,7 +552,6 @@ function MonthScreen({
     <MonthScreenView
       mode="detail"
       showProvisionalNotice={!inReaderShell}
-      currentDate={inReaderShell && monthState.month.phase === 'active' ? monthState.authorizedLocalDate : undefined}
       month={monthState.month}
       weeks={weeks}
       completionSummary={completionSummary}
@@ -625,7 +561,6 @@ function MonthScreen({
       onRetryProgress={retryProgress}
       onOpenChallenge={(slug, documentId) => onOpenChallenge(slug, monthState.month.monthId, documentId)}
       onOpenIntro={handleOpenIntroManually}
-      onSelectYearMonth={onSelectYearMonth}
       onExit={onExit}
       exitLabel={exitLabel}
       activeEarnedCardDiscovery={activeEarnedCardDiscovery}

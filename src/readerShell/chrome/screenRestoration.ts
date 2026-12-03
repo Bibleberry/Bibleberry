@@ -83,10 +83,9 @@ export function restoreScreen(
       ? restoration
       : undefined
     if (!saved) focusId = undefined
-    const currentWeek = saved ? null : agenda?.querySelector('[data-current-week]')
-    const targetScroll = currentWeek
-      ? viewport.scrollTop + currentWeek.getBoundingClientRect().top - viewport.getBoundingClientRect().top
-      : saved?.scrollTop ?? 0
+    // A newly opened Month starts at its heading so Monthly Discoveries, above the
+    // Challenge list, stay in view. A saved position (for example, after a Challenge) wins.
+    const targetScroll = saved?.scrollTop ?? 0
     viewport.scrollTop = targetScroll
     if (focusId) {
       const target = findSavedFocus(screen, focusId)
@@ -95,11 +94,7 @@ export function restoreScreen(
         if (document.activeElement === target) focusId = undefined
       }
     }
-    if (currentWeek && focusScreen) {
-      currentWeek.querySelector<HTMLElement>('h3')?.focus({ preventScroll: true })
-    }
-    const cover = currentWeek && screen.querySelector<HTMLImageElement>('.month-header__cover img')
-    return (!cover || cover.complete) && viewport.scrollTop >= targetScroll - 1 && !focusId
+    return viewport.scrollTop >= targetScroll - 1 && !focusId
   }
 
   if (restore()) return

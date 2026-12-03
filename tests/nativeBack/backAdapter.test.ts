@@ -77,8 +77,8 @@ test('nested navigation only follows the existing R06 predecessor; root and repl
     },
   }), noAction)
 
-  const more = advance(root(), { type: 'selectTab', tab: 'more' })
-  const news = advance(more, { type: 'push', route: { kind: 'news', category: 'all' } })
+  const library = advance(root(), { type: 'selectTab', tab: 'library' })
+  const news = advance(library, { type: 'push', route: { kind: 'news', category: 'all' } })
   assert.deepEqual(decideR06NativeBack(news), { kind: 'nestedBack', action: { type: 'closeNews' } })
 })
 

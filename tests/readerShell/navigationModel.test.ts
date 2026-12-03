@@ -24,30 +24,41 @@ const save = (scrollTop: number, focusId?: string): NavigationAction => ({
   type: 'saveRestoration', value: { scrollTop, focusId },
 })
 
-test('starts on Today and restores each tab’s nested routes and restoration context', () => {
+test('starts on Today, and primary tab selection always opens that destination’s landing at the top', () => {
   const fresh = createNavigationState()
-  assert.deepEqual(READER_TABS, ['today', 'library', 'collections', 'more'])
+  assert.deepEqual(READER_TABS, ['today', 'library', 'collections', 'settings'])
   assert.deepEqual(activeRoute(fresh), { kind: 'landing', tab: 'today' })
   assert.equal(activeRestoration(fresh), undefined)
 
   let state = navigate(
-    { type: 'push', route: november }, save(420, 'current-week'),
-    { type: 'selectTab', tab: 'library' }, { type: 'push', route: browse }, save(124),
+    save(64), { type: 'push', route: november }, save(420),
+    { type: 'selectTab', tab: 'library' }, save(33), { type: 'push', route: browse }, save(124),
     { type: 'push', route: october }, save(237),
     { type: 'selectTab', tab: 'collections' }, { type: 'push', route: notebook },
     { type: 'push', route: gallery }, save(81, 'january'),
-    { type: 'selectTab', tab: 'more' }, { type: 'push', route: article }, save(52),
+    { type: 'selectTab', tab: 'settings' }, { type: 'push', route: article }, save(52),
   )
-  const expected = [[november, 420], [october, 237], [gallery, 81], [article, 52]] as const
-  for (const [index, tab] of READER_TABS.entries()) {
+  for (const tab of READER_TABS) {
     state = reduce(state, { type: 'selectTab', tab })
-    assert.deepEqual(activeRoute(state), expected[index][0])
-    assert.equal(activeRestoration(state)?.scrollTop, expected[index][1])
+    assert.deepEqual(activeRoute(state), { kind: 'landing', tab })
+    assert.deepEqual(activeRestoration(state), { scrollTop: 0 })
+    assert.deepEqual(state.stacks[tab], [])
   }
-  state = reduce(state, { type: 'selectTab', tab: 'collections' })
-  assert.equal(activeRestoration(state)?.focusId, 'january')
+})
+
+test('a newly opened screen starts at its top while Back restores the screen it returns to', () => {
+  let state = navigate(
+    save(64), { type: 'push', route: november }, save(420, 'week-3'),
+    { type: 'push', route: article }, save(12),
+  )
   state = reduce(state, { type: 'pop' })
-  assert.deepEqual(activeRoute(state), notebook)
+  assert.deepEqual(activeRoute(state), november)
+  assert.deepEqual(activeRestoration(state), { scrollTop: 420, focusId: 'week-3' })
+  state = reduce(state, { type: 'pop' })
+  assert.equal(activeRestoration(state)?.scrollTop, 64)
+
+  // Opening the same Month again from Today is a fresh entry, not a return.
+  state = reduce(state, { type: 'push', route: november })
   assert.equal(activeRestoration(state), undefined)
 })
 
@@ -78,7 +89,7 @@ test('Challenge Exit, Finish and in-app Back restore each actual internal origin
       kind: 'challenge', entry: 'inSession', slug: 'ordinary-teaching', origin, expectedDocumentId: 'cms-id',
     })
     assert.equal(globalNavigation(reading), 'hidden')
-    assert.equal(reduce(reading, { type: 'selectTab', tab: 'more' }), reading)
+    assert.equal(reduce(reading, { type: 'selectTab', tab: 'settings' }), reading)
     assert.equal(reduce(reading, save(999)), reading)
     for (const type of ['exitChallenge', 'finishChallenge', 'pop'] as const) {
       assert.deepEqual(reduce(reading, { type }), before)
@@ -87,15 +98,15 @@ test('Challenge Exit, Finish and in-app Back restore each actual internal origin
 })
 
 test('guided and introduction modes preserve origin and never replace an active Challenge', () => {
-  const more = navigate({ type: 'selectTab', tab: 'more' }, save(51, 'app-tutorial'))
-  const intro = reduce(more, { type: 'openIntro' })
+  const settings = navigate({ type: 'selectTab', tab: 'settings' }, save(51, 'app-tutorial'))
+  const intro = reduce(settings, { type: 'openIntro' })
   assert.equal(globalNavigation(intro), 'hidden')
-  assert.deepEqual(reduce(intro, { type: 'closeGuidance' }), more)
-  const tutorial = reduce(more, { type: 'openTutorial' })
+  assert.deepEqual(reduce(intro, { type: 'closeGuidance' }), settings)
+  const tutorial = reduce(settings, { type: 'openTutorial' })
   assert.equal(globalNavigation(tutorial), 'guided')
   const librarySpotlight = reduce(tutorial, { type: 'showTutorialTab', tab: 'library' })
   assert.deepEqual(librarySpotlight.focused, { kind: 'tutorial', shownTab: 'library' })
-  assert.deepEqual(reduce(librarySpotlight, { type: 'closeGuidance' }), more)
+  assert.deepEqual(reduce(librarySpotlight, { type: 'closeGuidance' }), settings)
 
   const month = navigate({ type: 'push', route: november }, save(88))
   const monthIntro = reduce(month, { type: 'openMonthIntro' })
@@ -111,7 +122,7 @@ test('guided and introduction modes preserve origin and never replace an active 
 test('warm external entry bypasses guidance and explicit return goes to Today without clearing other tabs', () => {
   const tutorial = navigate(
     { type: 'selectTab', tab: 'library' }, { type: 'push', route: october },
-    { type: 'selectTab', tab: 'more' }, { type: 'openTutorial' },
+    { type: 'selectTab', tab: 'settings' }, { type: 'openTutorial' },
   )
   const reading = reduce(tutorial, { type: 'enterExternalChallenge', slug: 'external-teaching' })
   assert.deepEqual(reading.focused, {
