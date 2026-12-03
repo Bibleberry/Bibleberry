@@ -393,13 +393,38 @@ button.month-day:focus-visible {
   border-left: 3px solid var(--accent);
 }
 
+.month-discovery--anonymous {
+  cursor: default;
+}
+
+.month-discovery__anonymous-head {
+  display: inline-flex;
+  align-items: center;
+}
+
+.month-discovery__mystery-mark {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--page);
+  color: var(--muted);
+  font-family: 'Lora', serif;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+}
+
 .month-discovery.is-earned {
   border-color: var(--accent);
 }
 
 .month-discovery__top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
@@ -503,8 +528,8 @@ button.month-day:focus-visible {
 
 .month-discovery__thumb {
   flex: 0 0 auto;
-  width: 72px;
-  height: 72px;
+  width: 60px;
+  aspect-ratio: 3 / 4;
   overflow: hidden;
   border: 1px solid var(--rule);
   border-radius: 3px;
@@ -515,7 +540,7 @@ button.month-day:focus-visible {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .month-discovery__card-copy {

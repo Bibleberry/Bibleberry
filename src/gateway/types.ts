@@ -201,7 +201,8 @@ export type GatewayMonthSlot =
 export interface GatewayMonthDiscoverySummary {
   readonly discoveryId: string
   readonly kind: 'thematic' | 'fullMonth'
-  readonly title: string
+  /** Present for `fullMonth` only; omitted on anonymous unearned thematic summaries. */
+  readonly title?: string
   readonly targetCount: number
 }
 
@@ -254,7 +255,8 @@ export interface GatewayEarnedScriptureCard {
 export interface GatewayMonthProgressDiscovery {
   readonly discoveryId: string
   readonly kind: 'thematic' | 'fullMonth'
-  readonly title: string
+  /** Present for `fullMonth` and earned `thematic` discoveries; omitted for unearned `thematic` discoveries. */
+  readonly title?: string
   readonly achievedCount: number
   readonly targetCount: number
   readonly isEarned: boolean

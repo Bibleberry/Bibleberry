@@ -198,3 +198,193 @@ test('reader provider, sparse calendar weeks, Today neutral gaps, read-ahead sam
     assert.deepEqual(admitGatewayMonthProgressAwards({ ok: true, serverContext: prog.serverContext, ...prog.progress }), [])
   }
 })
+
+test('v2 Discoveries & Scripture Cards: anonymous pre-earning, retroactive recognition, idempotent repeat Finish, and privacy guardrails', async () => {
+  const ym = '2098-07'
+  const monthId = `month-${ym}`
+  const ch1 = makeV2Challenge('v2-card-ch-01', 'v2-card-day-01', 'Day 1 Study', monthId)
+  const ch2 = makeV2Challenge('v2-card-ch-02', 'v2-card-day-02', 'Day 2 Study', monthId)
+  const cardDoc = {
+    _id: `card-${ym}-hidden-motif`,
+    _type: 'scriptureCard',
+    title: 'Synthetic Motif Card',
+    slug: `${ym}-hidden-motif`,
+    cardCategory: 'monthlyThematic',
+    plannedYearMonth: ym,
+    assetRevision: 'v1',
+    artwork: { url: `https://cdn.sanity.io/images/80016lrq/staging/synthetic-${ym}-hidden-motif-1200x1600.png` },
+    illustrationAlt: 'Synthetic portrait card illustration.',
+    accessibleTranscription: 'Synthetic accessible biblical study transcription.',
+    scriptureCitation: { book: 'Psalms', reference: 'Psalm 23:1', translation: 'WEBP' },
+    rightsAndAttribution: { attribution: 'Synthetic QA', rightsStatus: 'Synthetic only', usageRightsConfirmed: true },
+    shareEligible: true,
+    publicationStatus: 'released',
+    withdrawn: false,
+  }
+  const fullCardDoc = {
+    ...cardDoc,
+    _id: `card-${ym}-full-month`,
+    title: 'Synthetic Full Month Card',
+    slug: `${ym}-full-month`,
+    cardCategory: 'monthlyFull',
+    artwork: { url: `https://cdn.sanity.io/images/80016lrq/staging/synthetic-${ym}-full-month-1200x1600.png` },
+  }
+
+  // Start with a v2 month that has NO Cards configured yet; reader finishes ch1 & ch2.
+  let activeMonthDoc: Record<string, unknown> = {
+    _id: monthId,
+    _type: 'monthlyPublication',
+    yearMonth: ym,
+    year: 2098,
+    month: 7,
+    title: 'July Program',
+    publicationStatus: 'scheduled',
+    withdrawn: false,
+    releaseContractVersion: 2,
+    availableAt: '2098-07-01T14:00:00Z',
+    releaseEvidence: { releaseContractVersion: 2, availableAt: '2098-07-01T14:00:00Z' },
+    introduction: {
+      previewScreens: [makeIntroScreen('intro-1', 'Preview')],
+      welcomeScreen: makeIntroScreen('welcome', 'Welcome'),
+    },
+    slots: [
+      { _key: 'day-01', dayOfMonth: 1, date: '2098-07-01', slotStatus: 'scheduled', rawChallengeRef: ch1._id, challengeRef: ch1._id, slotReleaseEvidence: { challenge: { _ref: ch1._id } }, challenge: ch1 },
+      { _key: 'day-02', dayOfMonth: 2, date: '2098-07-02', slotStatus: 'scheduled', rawChallengeRef: ch2._id, challengeRef: ch2._id, slotReleaseEvidence: { challenge: { _ref: ch2._id } }, challenge: ch2 },
+    ],
+  }
+
+  const now = new Date('2098-07-05T15:00:00Z')
+  const provider = createGatewayMonthProvider({
+    baseUrl: 'https://gateway.test',
+    fetchImpl: async (input, init) => handleGatewayRequest(new Request(input, init), ENV, {
+      getNow: () => now,
+      fetchImpl: async () => new Response(JSON.stringify({ result: activeMonthDoc }), { status: 200 }),
+    }),
+    resolveTimeZone: () => 'UTC',
+  })
+
+  const mem = new Map<string, string>()
+  const driver = {
+    getItem: async (key: string) => mem.get(key) ?? null,
+    setItem: async (key: string, value: string) => { mem.set(key, value) },
+    removeItem: async (key: string) => { mem.delete(key) },
+  }
+  const store = createReaderParticipationStore(
+    createEnvelopePersistenceAdapter({ storageKey: 'v2-awards-test', driver }),
+  )
+  await store.whenReady()
+
+  const admitted1 = admitTrustedCatalogChallenge({ documentId: ch1._id, screens: [{ id: `${ch1._id}-s1` }] })!
+  const admitted2 = admitTrustedCatalogChallenge({ documentId: ch2._id, screens: [{ id: `${ch2._id}-s1` }] })!
+  await store.dispatch({ type: 'completeChallenge', challengeId: admitted1.challengeId, completedOn: parseLocalCalendarDate('2098-07-01')! })
+
+  // Now Cards & finalized roster are configured in Sanity!
+  activeMonthDoc = {
+    ...activeMonthDoc,
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 1,
+      finalizedChallengeIds: [ch1._id, ch2._id],
+    },
+    discoveries: [
+      {
+        _key: 'hidden-motif',
+        discoverySlug: 'hidden-motif',
+        title: 'Revealed Motif Title',
+        qualifyingChallengeIds: [ch1._id],
+        rawCardRef: cardDoc._id,
+        card: cardDoc,
+      },
+    ],
+    fullMonthCard: {
+      title: 'Complete July',
+      rawCardRef: fullCardDoc._id,
+      card: fullCardDoc,
+    },
+  }
+
+  // 1. Month detail keeps thematic discovery anonymous (hidden ID, no title)
+  const detail = await provider.loadMonth(ym)
+  assert.equal(detail.status, 'ready')
+  if (detail.status !== 'ready') return
+  assert.equal(detail.month.discoveries.length, 2)
+  assert.equal(detail.month.discoveries[0].discoveryId, `hidden:${ym}:1`)
+  assert.equal(detail.month.discoveries[0].title, undefined)
+  assert.equal(detail.month.discoveries[1].kind, 'fullMonth')
+  assert.equal(detail.month.discoveries[1].title, 'Complete July')
+
+  // 2. Previously completed ch1 is recognized immediately via progress + award admission without repeating teaching!
+  const prog1 = await provider.loadMonthProgress(ym, [`cms:${ch1._id}`])
+  assert.equal(prog1.status, 'ready')
+  if (prog1.status !== 'ready') return
+  assert.equal(prog1.progress.discoveries[0].isEarned, true)
+  assert.equal(prog1.progress.discoveries[0].title, 'Revealed Motif Title')
+  assert.equal(prog1.progress.discoveries[0].earnedCard?.cardDocumentId, cardDoc._id)
+  const admittedAwards = admitGatewayMonthProgressAwards({ ok: true, serverContext: prog1.serverContext, ...prog1.progress })
+  assert.equal(admittedAwards.length, 1)
+  assert.equal(admittedAwards[0].awardId, `card:monthly:${ym}:hidden-motif`)
+  await store.dispatch({ type: 'recordEarnedAwards', awards: admittedAwards })
+
+  // 3. Finishing ch2 via reconcileFinishedChallengeMonthAwards earns fullMonthCard too,
+  // and repeating Finish on ch2 is idempotent (no duplicate awards, earnedOn preserved).
+  await store.dispatch({ type: 'completeChallenge', challengeId: admitted2.challengeId, completedOn: parseLocalCalendarDate('2098-07-05')! })
+  const cmsCh2 = {
+    documentId: ch2._id,
+    calendarSlot: { monthId: ym, documentId: monthId, monthTitle: 'July Program', publicationDate: '2098-07-02', dayOfMonth: 2 },
+  } as unknown as CmsChallenge
+  const firstRecon = await reconcileFinishedChallengeMonthAwards({
+    store,
+    monthProvider: provider,
+    challenge: cmsCh2,
+    admittedChallenge: admitted2,
+    completionWrite: Promise.resolve(),
+  })
+  assert.equal(firstRecon, 'recorded')
+  const snapAfter = store.getSnapshot()
+  assert.equal(snapAfter.status, 'ready')
+  if (snapAfter.status !== 'ready') return
+  assert.equal(Object.keys(snapAfter.data.earnedAwards).length, 2)
+  assert.equal(snapAfter.data.earnedAwards[`card:monthly:${ym}:full-month`]?.earnedCard?.cardDocumentId, fullCardDoc._id)
+
+  // Repeat Finish reconciliation: idempotent
+  await reconcileFinishedChallengeMonthAwards({
+    store,
+    monthProvider: provider,
+    challenge: cmsCh2,
+    admittedChallenge: admitted2,
+    completionWrite: Promise.resolve(),
+  })
+  const snapAfterRepeat = store.getSnapshot()
+  assert.equal(snapAfterRepeat.status, 'ready')
+  if (snapAfterRepeat.status === 'ready') {
+    assert.equal(Object.keys(snapAfterRepeat.data.earnedAwards).length, 2)
+  }
+
+  // 4. Client privacy guardrail fails closed if an untrusted gateway leaks an unearned thematic title or slug
+  const leakyProvider = createGatewayMonthProvider({
+    baseUrl: 'https://leaky.test',
+    fetchImpl: async () => new Response(JSON.stringify({
+      ok: true,
+      releaseContractVersion: 2,
+      serverContext: { authorizedLocalDate: '2098-07-05', effectiveTimeZone: 'UTC' },
+      monthId: ym,
+      completedInMonthCount: 0,
+      totalChallenges: 2,
+      thematicEarnedCount: 0,
+      thematicTotalCount: 1,
+      discoveries: [
+        {
+          discoveryId: `discovery:${ym}:leaked-slug`,
+          kind: 'thematic',
+          title: 'Leaked Secret Title',
+          achievedCount: 0,
+          targetCount: 1,
+          isEarned: false,
+        },
+      ],
+    }), { status: 200 }),
+    resolveTimeZone: () => 'UTC',
+  })
+  const leakyRes = await leakyProvider.loadMonthProgress(ym, [])
+  assert.equal(leakyRes.status, 'validationError')
+})

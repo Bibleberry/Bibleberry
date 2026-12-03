@@ -114,7 +114,7 @@ test('invalid run identifiers are refused before any database access', async () 
   await assert.rejects(runAwardVerificationPass({ provider: provider(() => ({ status: 'notFound' }), { n: 0 }), port, now: NOW, runId: 'bad id with spaces' }), /run identifier/)
 })
 
-test('versioned monthly claims produce a private diagnostic without a database write or attestation', async () => {
+test('versioned monthly claims with invalid/mixed v2 month markers defer cleanly without attestation', async () => {
   const claim = { accountId: A, awardId: `card:monthly:${YM}:shepherd-theme`, publicationYearMonth: YM }
   const port = new FakePort([claim], new Map([[A, [canonical(YM, 1), canonical(YM, 3)]]]))
   const summary = await runAwardVerificationPass({
@@ -128,7 +128,8 @@ test('versioned monthly claims produce a private diagnostic without a database w
     now: NOW,
     runId: 'run-v2-hold',
   })
-  assert.deepEqual(summary.deferredByReason, { v2AwardRuleDeferred: 1 })
+  assert.deepEqual(summary.deferredByReason, { monthNotPublishable: 1 })
   assert.deepEqual(port.admitted, [])
-  assert.deepEqual(port.deferrals, [])
+  assert.equal(port.deferrals.length, 1)
+  assert.equal(port.deferrals[0].reason, 'monthNotPublishable')
 })

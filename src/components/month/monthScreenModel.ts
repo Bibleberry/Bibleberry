@@ -14,6 +14,7 @@ import {
 import {
   combineGatewayProgressWithStoredAwards,
   selectEarnedAward,
+  selectEarnedAwardsForMonth,
   validateEarnedCardSnapshot,
 } from '../../participation/awards.ts'
 import { emptyReaderParticipationData } from '../../participation/model.ts'
@@ -82,7 +83,8 @@ export interface MonthCalendarWeek {
 export interface MonthDiscoveryPresentation {
   readonly discoveryId: string
   readonly kind: 'thematic' | 'fullMonth'
-  readonly title: string
+  /** Present for earned discoveries and the full-month goal; omitted for anonymous unearned thematic discoveries. */
+  readonly title?: string
   readonly achievedCount: number
   readonly targetCount: number
   readonly isEarned: boolean
@@ -456,6 +458,7 @@ export function resolveDurableDiscoveryAward(
 /**
  * Resolves Monthly Discoveries for an active or historical month, placing thematic
  * goals first and the full-month completion goal strictly LAST.
+ * Unearned thematic discoveries stay anonymous (no title or descriptive slug).
  * Never invents qualifying mappings, exposes unearned Card details, or treats
  * un-admitted provisional gateway progress as a viewable stored Card.
  */
@@ -470,62 +473,169 @@ export function resolveMonthDiscoveryPresentations(
     progress && normalizedExpectedMonth && progress.monthId === normalizedExpectedMonth
       ? progress
       : null
-  const progressById = new Map(
-    (validProgress?.discoveries ?? []).map(item => [item.discoveryId, item] as const),
-  )
-  const combinedById = new Map(
-    combineGatewayProgressWithStoredAwards(
-      {
-        monthId: normalizedExpectedMonth ?? expectedMonthId,
-        discoveries: summaries.map(summary => {
-          const current = progressById.get(summary.discoveryId)
-          return current ?? {
-            discoveryId: summary.discoveryId,
-            kind: summary.kind,
-            title: summary.title,
-            achievedCount: 0,
-            targetCount: summary.targetCount,
-            isEarned: false,
-          }
-        }),
-      },
-      participationData ?? emptyReaderParticipationData(),
-    ).map(discovery => [discovery.discoveryId, discovery] as const),
-  )
+  const safeParticipation = participationData ?? emptyReaderParticipationData()
+  const storedMonthAwards = normalizedExpectedMonth
+    ? selectEarnedAwardsForMonth(safeParticipation, normalizedExpectedMonth)
+    : []
 
-  const combined: MonthDiscoveryPresentation[] = summaries.map(summary => {
-    const prog = progressById.get(summary.discoveryId)
-    const combinedEntry = combinedById.get(summary.discoveryId)
+  const buildFromDurable = (
+    award: EarnedAwardRecord,
+    fallbackTarget = 1,
+  ): MonthDiscoveryPresentation | null => {
     const durable = resolveDurableDiscoveryAward(
       participationData,
-      summary.discoveryId,
-      summary.kind,
+      award.discoveryId,
+      award.kind,
       expectedMonthId,
     )
-    const hasStoredAward = durable !== null
-    const hasCardDisplay = durable !== null && durable.validatedCard !== null
-
+    if (!durable) return null
+    const hasCardDisplay = durable.validatedCard !== null
+    const title =
+      durable.validatedCard?.title
+      ?? (award.kind === 'fullMonth'
+        ? `Complete ${formatYearMonthHeading(award.publicationYearMonth)}`
+        : 'Monthly Discovery')
     return {
-      discoveryId: summary.discoveryId,
-      kind: summary.kind,
-      title: summary.title,
-      achievedCount: prog ? prog.achievedCount : 0,
-      targetCount: prog ? prog.targetCount : summary.targetCount,
-      isEarned: combinedEntry?.effectiveEarned ?? false,
-      hasStoredAward,
+      discoveryId: award.discoveryId,
+      kind: award.kind,
+      title,
+      achievedCount: fallbackTarget,
+      targetCount: fallbackTarget,
+      isEarned: true,
+      hasStoredAward: true,
       hasCardDisplay,
-      ...(durable
-        ? {
-            awardId: durable.awardRecord.awardId,
-            earnedOn: durable.awardRecord.earnedOn,
-            cardViewed: durable.awardRecord.cardViewed,
-          }
-        : {}),
-      ...(hasCardDisplay && durable?.validatedCard
-        ? { earnedCard: durable.validatedCard }
-        : {}),
+      awardId: durable.awardRecord.awardId,
+      earnedOn: durable.awardRecord.earnedOn,
+      cardViewed: durable.awardRecord.cardViewed,
+      ...(hasCardDisplay && durable.validatedCard ? { earnedCard: durable.validatedCard } : {}),
     }
-  })
+  }
+
+  const combined: MonthDiscoveryPresentation[] = []
+  const representedDiscoveryIds = new Set<string>()
+
+  if (validProgress) {
+    const combinedEntries = combineGatewayProgressWithStoredAwards(
+      {
+        monthId: normalizedExpectedMonth ?? expectedMonthId,
+        discoveries: validProgress.discoveries,
+      },
+      safeParticipation,
+    )
+
+    validProgress.discoveries.forEach((prog, index) => {
+      const combinedEntry = combinedEntries[index]
+      const durable = resolveDurableDiscoveryAward(
+        participationData,
+        prog.discoveryId,
+        prog.kind,
+        expectedMonthId,
+      )
+      const hasStoredAward = durable !== null
+      const hasCardDisplay = durable !== null && durable.validatedCard !== null
+      const isEarned = combinedEntry?.effectiveEarned ?? false
+      const title =
+        prog.kind === 'fullMonth' || isEarned
+          ? (prog.title ?? combinedEntry?.title ?? durable?.validatedCard?.title)
+          : undefined
+
+      representedDiscoveryIds.add(prog.discoveryId)
+      combined.push({
+        discoveryId: prog.discoveryId,
+        kind: prog.kind,
+        ...(title ? { title } : {}),
+        achievedCount: prog.achievedCount,
+        targetCount: prog.targetCount,
+        isEarned,
+        hasStoredAward,
+        hasCardDisplay,
+        ...(durable
+          ? {
+              awardId: durable.awardRecord.awardId,
+              earnedOn: durable.awardRecord.earnedOn,
+              cardViewed: durable.awardRecord.cardViewed,
+            }
+          : {}),
+        ...(hasCardDisplay && durable?.validatedCard
+          ? { earnedCard: durable.validatedCard }
+          : {}),
+      })
+    })
+
+    // Preserve any durably earned awards for this month that are not represented as earned
+    // in the current gateway progress payload (e.g., after a later editorial amendment or removal).
+    for (const storedAward of storedMonthAwards) {
+      if (representedDiscoveryIds.has(storedAward.discoveryId)) continue
+      const preserved = buildFromDurable(storedAward)
+      if (preserved) {
+        representedDiscoveryIds.add(preserved.discoveryId)
+        combined.push(preserved)
+      }
+    }
+  } else {
+    const storedThematic = storedMonthAwards.filter(a => a.kind === 'thematic')
+    for (const award of storedThematic) {
+      const item = buildFromDurable(award)
+      if (item) {
+        representedDiscoveryIds.add(item.discoveryId)
+        combined.push(item)
+      }
+    }
+
+    const thematicSummaries = summaries.filter(s => s.kind === 'thematic')
+    const remainingAnonymousCount = Math.max(0, thematicSummaries.length - storedThematic.length)
+    for (let i = 0; i < remainingAnonymousCount; i++) {
+      const summary = thematicSummaries[i + storedThematic.length] ?? thematicSummaries[i]
+      combined.push({
+        discoveryId: summary.discoveryId,
+        kind: 'thematic',
+        achievedCount: 0,
+        targetCount: summary.targetCount,
+        isEarned: false,
+        hasStoredAward: false,
+        hasCardDisplay: false,
+      })
+    }
+
+    const fullMonthSummary = summaries.find(s => s.kind === 'fullMonth')
+    if (fullMonthSummary) {
+      const durable = resolveDurableDiscoveryAward(
+        participationData,
+        fullMonthSummary.discoveryId,
+        'fullMonth',
+        expectedMonthId,
+      )
+      const hasStoredAward = durable !== null
+      const hasCardDisplay = durable !== null && durable.validatedCard !== null
+      representedDiscoveryIds.add(fullMonthSummary.discoveryId)
+      combined.push({
+        discoveryId: fullMonthSummary.discoveryId,
+        kind: 'fullMonth',
+        ...(fullMonthSummary.title ? { title: fullMonthSummary.title } : {}),
+        achievedCount: hasStoredAward ? fullMonthSummary.targetCount : 0,
+        targetCount: fullMonthSummary.targetCount,
+        isEarned: hasStoredAward,
+        hasStoredAward,
+        hasCardDisplay,
+        ...(durable
+          ? {
+              awardId: durable.awardRecord.awardId,
+              earnedOn: durable.awardRecord.earnedOn,
+              cardViewed: durable.awardRecord.cardViewed,
+            }
+          : {}),
+        ...(hasCardDisplay && durable?.validatedCard
+          ? { earnedCard: durable.validatedCard }
+          : {}),
+      })
+    } else {
+      const storedFull = storedMonthAwards.find(a => a.kind === 'fullMonth')
+      if (storedFull && !representedDiscoveryIds.has(storedFull.discoveryId)) {
+        const preserved = buildFromDurable(storedFull)
+        if (preserved) combined.push(preserved)
+      }
+    }
+  }
 
   const thematic = combined.filter(d => d.kind === 'thematic')
   const fullMonth = combined.filter(d => d.kind === 'fullMonth')

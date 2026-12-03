@@ -47,6 +47,7 @@ type MockChallengeState = {
 function createMockClient({
   publishedChallenges = [],
   draftChallenges = [],
+  publishedCards = [],
   otherMonths = [],
   draftOtherMonths = [],
   initialPerspective = 'previewDrafts',
@@ -54,6 +55,7 @@ function createMockClient({
 }: {
   publishedChallenges?: MockChallengeState[]
   draftChallenges?: MockChallengeState[]
+  publishedCards?: Record<string, unknown>[]
   otherMonths?: {_id: string; yearMonth?: string; challengeRefs?: string[]}[]
   draftOtherMonths?: {_id: string; yearMonth?: string; challengeRefs?: string[]}[]
   initialPerspective?: string
@@ -70,6 +72,14 @@ function createMockClient({
             ? otherMonths
             : [...otherMonths, ...draftOtherMonths]
           return pool.filter(m => m._id !== baseId && m._id !== draftId)
+        }
+        if (query.includes('_type == "scriptureCard"')) {
+          const ids = Array.isArray(params?.cardIds)
+            ? (params.cardIds as string[])
+            : Array.isArray(params?.ids)
+              ? (params.ids as string[])
+              : []
+          return publishedCards.filter(c => typeof c._id === 'string' && ids.includes(c._id))
         }
         if (query.includes('_type == "challenge"')) {
           const ids = Array.isArray(params?.ids) ? (params.ids as string[]) : []
@@ -1158,4 +1168,106 @@ test('Studio validates positive sparse v2 monthly authoring and rejects null/mix
       JSON.stringify(markers),
     )
   }
+
+  // v2 Discoveries & Scripture Cards: thematic works without rosterFinalization; fullMonthCard requires finalized roster.
+  const scheduledIds = sparseSlots
+    .filter(s => s.slotStatus === 'scheduled' && 'challenge' in s && s.challenge?._ref)
+    .map(s => (s as {challenge: {_ref: string}}).challenge._ref)
+  const makeRemoteCard = (id: string, cardCategory: 'monthlyThematic' | 'monthlyFull', overrides: Record<string, unknown> = {}) => ({
+    _id: id,
+    cardCategory,
+    plannedYearMonth: '2098-04',
+    publicationStatus: 'released',
+    withdrawn: false,
+    hasArtwork: true,
+    illustrationAlt: 'Synthetic alt',
+    accessibleTranscription: 'Synthetic transcription',
+    artworkRightsConfirmed: true,
+    translation: 'WEBP',
+    ...overrides,
+  })
+  const thematicCard = makeRemoteCard('card-2098-04-alpha', 'monthlyThematic')
+  const heldCard = makeRemoteCard('card-2098-04-held', 'monthlyThematic', {publicationStatus: 'held'})
+  const fullCard = makeRemoteCard('card-2098-04-full', 'monthlyFull')
+  const cardClient = createMockClient({
+    publishedChallenges: v2Remote,
+    publishedCards: [thematicCard, heldCard, fullCard],
+  })
+
+  // Thematic discovery + released Card succeeds on v2 without rosterFinalization
+  const v2WithThematic = {
+    ...v2Month,
+    discoveries: [
+      {
+        _key: 'alpha',
+        _type: 'monthlyDiscovery',
+        discoverySlug: 'alpha-study',
+        title: 'Alpha Study',
+        qualifyingChallenges: [{_key: 'q1', _type: 'reference', _ref: scheduledIds[0]}],
+        card: {_type: 'reference', _ref: thematicCard._id},
+      },
+    ],
+  }
+  const thematicMarkers = await validateDocumentWithWorkspace({
+    document: v2WithThematic,
+    workspace: {schema, getClient: () => cardClient},
+    getDocumentExists: async () => true,
+  })
+  assert.deepEqual(thematicMarkers.filter(m => m.level === 'error'), [])
+
+  // fullMonthCard without rosterFinalization fails with clear guidance
+  const v2UnfinalizedFull = {
+    ...v2WithThematic,
+    fullMonthCard: {
+      title: 'Complete April',
+      card: {_type: 'reference', _ref: fullCard._id},
+    },
+  }
+  const unfinalizedMarkers = await validateDocumentWithWorkspace({
+    document: v2UnfinalizedFull,
+    workspace: {schema, getClient: () => cardClient},
+    getDocumentExists: async () => true,
+  })
+  assert.ok(
+    unfinalizedMarkers.some(m => m.level === 'error' && /full-month Scripture Card requires a finalized roster/i.test(m.message)),
+    JSON.stringify(unfinalizedMarkers),
+  )
+
+  // fullMonthCard WITH matching rosterFinalization passes cleanly
+  const v2FinalizedFull = {
+    ...v2UnfinalizedFull,
+    rosterFinalization: {
+      isFinalized: true,
+      rosterVersion: 1,
+      finalizedChallengeIds: scheduledIds,
+    },
+  }
+  const finalizedMarkers = await validateDocumentWithWorkspace({
+    document: v2FinalizedFull,
+    workspace: {schema, getClient: () => cardClient},
+    getDocumentExists: async () => true,
+  })
+  assert.deepEqual(finalizedMarkers.filter(m => m.level === 'error'), [])
+
+  // Held Card or qualifying ref outside scheduled slots fails Studio validation
+  const v2BadDiscovery = {
+    ...v2Month,
+    discoveries: [
+      {
+        _key: 'bad',
+        _type: 'monthlyDiscovery',
+        discoverySlug: 'bad-study',
+        title: 'Bad Study',
+        qualifyingChallenges: [{_key: 'q1', _type: 'reference', _ref: 'challenge-not-in-month'}],
+        card: {_type: 'reference', _ref: heldCard._id},
+      },
+    ],
+  }
+  const badDiscMarkers = await validateDocumentWithWorkspace({
+    document: v2BadDiscovery,
+    workspace: {schema, getClient: () => cardClient},
+    getDocumentExists: async () => true,
+  })
+  assert.ok(badDiscMarkers.some(m => m.level === 'error' && /not in a scheduled calendar slot/i.test(m.message)))
+  assert.ok(badDiscMarkers.some(m => m.level === 'error' && /does not have explicit release intent/i.test(m.message)))
 })

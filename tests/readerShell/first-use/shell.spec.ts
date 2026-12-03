@@ -534,6 +534,7 @@ test('G09 J7 Settings replay preserves skipped/pending statuses and all reading 
   await primaryNav(page).getByRole('button', { name: 'Settings', exact: true }).click()
   const reviewButton = page.getByRole('button', { name: 'Review Introduction' })
   await expect(reviewButton).toBeVisible()
+  const participationBeforeReplay = await page.evaluate(key => localStorage.getItem(key), participationKey)
   const shelfBeforeReplay = await page.evaluate(key => localStorage.getItem(key), shelfKey)
 
   await reviewButton.click()
@@ -546,7 +547,10 @@ test('G09 J7 Settings replay preserves skipped/pending statuses and all reading 
   await page.getByTestId('onboarding-finish-button').click()
   await expect(reviewButton).toBeFocused()
   expect(await page.evaluate(key => localStorage.getItem(key), readerProfileKey)).toBe(profileSeed)
-  expect(await page.evaluate(key => localStorage.getItem(key), participationKey)).toBe(participationSeed)
+  expect(await page.evaluate(key => localStorage.getItem(key), participationKey)).toBe(participationBeforeReplay)
+  const parsedParticipationBeforeReplay = JSON.parse(participationBeforeReplay!)
+  expect(parsedParticipationBeforeReplay.data.completedChallenges).toEqual(JSON.parse(participationSeed).data.completedChallenges)
+  expect(parsedParticipationBeforeReplay.data.inProgressChallenges).toEqual(JSON.parse(participationSeed).data.inProgressChallenges)
   expect(await page.evaluate(key => localStorage.getItem(key), shelfKey)).toBe(shelfBeforeReplay)
   expect(JSON.parse(shelfBeforeReplay!).state).toEqual(JSON.parse(shelfSeed).state)
 

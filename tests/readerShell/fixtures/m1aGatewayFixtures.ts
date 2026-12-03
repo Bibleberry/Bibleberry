@@ -57,6 +57,11 @@ export const discovery = Object.freeze({
   kind: 'thematic' as const,
   targetCount: 1,
 })
+export const discoverySummary = Object.freeze({
+  discoveryId: `hidden:${monthId}:1`,
+  kind: 'thematic' as const,
+  targetCount: 1,
+})
 
 export const currentThematicAwardId = `card:monthly:${currentMonthId}:november-reading` as const
 export const currentFullMonthAwardId = `card:monthly:${currentMonthId}:full-month` as const
@@ -64,6 +69,11 @@ export const currentFullMonthAwardId = `card:monthly:${currentMonthId}:full-mont
 export const currentThematicDiscovery = Object.freeze({
   discoveryId: `discovery:${currentMonthId}:november-reading`,
   title: 'November reading',
+  kind: 'thematic' as const,
+  targetCount: 1,
+})
+export const currentThematicDiscoverySummary = Object.freeze({
+  discoveryId: `hidden:${currentMonthId}:1`,
   kind: 'thematic' as const,
   targetCount: 1,
 })
@@ -279,7 +289,7 @@ export interface BuildMonthPayloadOptions {
   readonly context?: SyntheticServerContext
   readonly discoveries?: readonly {
     readonly discoveryId: string
-    readonly title: string
+    readonly title?: string
     readonly kind: 'thematic' | 'fullMonth'
     readonly targetCount: number
   }[]
@@ -314,9 +324,9 @@ export function buildMonthPayload(options: BuildMonthPayloadOptions) {
   const activeCount = slots.filter(slot => slot.availability !== 'unavailable').length
   const defaultDiscoveries =
     options.yearMonth === monthId
-      ? [discovery]
+      ? [discoverySummary]
       : options.yearMonth === currentMonthId
-        ? [currentThematicDiscovery, currentFullMonthDiscovery]
+        ? [currentThematicDiscoverySummary, currentFullMonthDiscovery]
         : []
 
   return {
@@ -367,7 +377,7 @@ export function buildDefaultCurrentMonthPayload(context: SyntheticServerContext 
     phase: 'active',
     title: currentMonthTitle,
     context,
-    discoveries: [currentThematicDiscovery, currentFullMonthDiscovery],
+    discoveries: [currentThematicDiscoverySummary, currentFullMonthDiscovery],
     slotOverride(dayOfMonth, date) {
       if (dayOfMonth === todayDay) {
         return {
@@ -436,18 +446,20 @@ export function buildCurrentMonthProgressPayload(
     thematicEarnedCount: Number(thematicEarned),
     thematicTotalCount: 1,
     discoveries: [
-      {
-        ...currentThematicDiscovery,
-        achievedCount: thematicEarned ? 1 : 0,
-        isEarned: thematicEarned,
-        ...(thematicEarned
-          ? {
-              awardId: currentThematicAwardId,
-              reservedCardId: currentThematicEarnedCard.cardDocumentId,
-              ...(thematicCard ? { earnedCard: thematicCard } : {}),
-            }
-          : {}),
-      },
+      thematicEarned
+        ? {
+            ...currentThematicDiscovery,
+            achievedCount: 1,
+            isEarned: true,
+            awardId: currentThematicAwardId,
+            reservedCardId: currentThematicEarnedCard.cardDocumentId,
+            ...(thematicCard ? { earnedCard: thematicCard } : {}),
+          }
+        : {
+            ...currentThematicDiscoverySummary,
+            achievedCount: 0,
+            isEarned: false,
+          },
       {
         ...currentFullMonthDiscovery,
         achievedCount: Math.min(30, uniqueIds.length),
@@ -479,12 +491,19 @@ export function buildHistoricalMonthProgressPayload(
     thematicEarnedCount: Number(earned),
     thematicTotalCount: 1,
     discoveries: [
-      {
-        ...discovery,
-        achievedCount: Number(earned),
-        isEarned: earned,
-        ...(earned ? { awardId, reservedCardId: 'card-october-reading' } : {}),
-      },
+      earned
+        ? {
+            ...discovery,
+            achievedCount: 1,
+            isEarned: true,
+            awardId,
+            reservedCardId: 'card-october-reading',
+          }
+        : {
+            ...discoverySummary,
+            achievedCount: 0,
+            isEarned: false,
+          },
     ],
   }
 }

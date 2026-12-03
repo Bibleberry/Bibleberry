@@ -26,7 +26,7 @@ function buildMonthDetailPayload(
     previewVersion?: string
     welcomeTitle?: string
     slotOverrides?: Record<number, SlotOverride>
-    discoveries?: { discoveryId: string; kind: 'thematic' | 'fullMonth'; title: string; targetCount: number }[]
+    discoveries?: { discoveryId: string; kind: 'thematic' | 'fullMonth'; title?: string; targetCount: number }[]
   },
 ) {
   const [yearStr, monthStr] = yearMonth.split('-')
@@ -143,15 +143,14 @@ function buildMonthDetailPayload(
       slots,
       discoveries: options?.discoveries ?? [
         {
-          discoveryId: `disc-full-${yearMonth}`,
+          discoveryId: `discovery:${yearMonth}:full-month`,
           kind: 'fullMonth',
           title: 'Full-Month Completion',
           targetCount: totalChallenges,
         },
         {
-          discoveryId: `disc-theme-a-${yearMonth}`,
+          discoveryId: `hidden:${yearMonth}:1`,
           kind: 'thematic',
-          title: 'Walking in Light Discovery',
           targetCount: 2,
         },
       ],
@@ -497,8 +496,8 @@ test.describe('R08A-6 Calendar Month Screen Integration', () => {
           thematicEarnedCount: 0,
           thematicTotalCount: 1,
           discoveries: [
-            { discoveryId: 'd1', kind: 'thematic', title: 'Thematic', achievedCount: 0, targetCount: 5, isEarned: false },
-            { discoveryId: 'd2', kind: 'fullMonth', title: 'Full Month', achievedCount: 0, targetCount: 29, isEarned: false },
+            { discoveryId: 'hidden:2098-03:1', kind: 'thematic', achievedCount: 0, targetCount: 5, isEarned: false },
+            { discoveryId: 'discovery:2098-03:full-month', kind: 'fullMonth', title: 'Full Month', achievedCount: 0, targetCount: 29, isEarned: false },
           ],
         },
       })
@@ -623,7 +622,7 @@ test.describe('R08A-6 Calendar Month Screen Integration', () => {
       // Put fullMonth FIRST on wire to assert UI places fullMonth strictly LAST
       discoveries: [
         { discoveryId: 'discovery:2098-03:full-month', kind: 'fullMonth', title: 'Full Month Walk', targetCount: 29 },
-        { discoveryId: 'discovery:2098-03:light-discovery', kind: 'thematic', title: 'Light Discovery', targetCount: 2 },
+        { discoveryId: 'hidden:2098-03:1', kind: 'thematic', targetCount: 2 },
       ],
     })
 
@@ -655,15 +654,15 @@ test.describe('R08A-6 Calendar Month Screen Integration', () => {
               targetCount: 29,
               isEarned: false,
             },
-            {
-              discoveryId: 'discovery:2098-03:light-discovery',
-              kind: 'thematic',
-              title: 'Light Discovery',
-              achievedCount: lightAchieved,
-              targetCount: 2,
-              isEarned: lightAchieved >= 2,
-              ...(lightAchieved >= 2
-                ? {
+            ...(lightAchieved >= 2
+              ? [
+                  {
+                    discoveryId: 'discovery:2098-03:light-discovery',
+                    kind: 'thematic',
+                    title: 'Light Discovery',
+                    achievedCount: lightAchieved,
+                    targetCount: 2,
+                    isEarned: true,
                     awardId: 'card:monthly:2098-03:light-discovery',
                     reservedCardId: 'card-2098-03-light-discovery',
                     earnedCard: {
@@ -683,9 +682,17 @@ test.describe('R08A-6 Calendar Month Screen Integration', () => {
                       rightsStatus: 'approved-ministry-use',
                       shareEligible: true,
                     },
-                  }
-                : {}),
-            },
+                  },
+                ]
+              : [
+                  {
+                    discoveryId: 'hidden:2098-03:1',
+                    kind: 'thematic',
+                    achievedCount: lightAchieved,
+                    targetCount: 2,
+                    isEarned: false,
+                  },
+                ]),
           ],
         },
       })
@@ -729,10 +736,14 @@ test.describe('R08A-6 Calendar Month Screen Integration', () => {
     expect(discoveriesBox).not.toBeNull()
     expect(calendarBox!.y).toBeGreaterThan(discoveriesBox!.y + discoveriesBox!.height - 2)
 
-    const discoveryTitles = await page.locator('.month-discovery h3').allTextContents()
-    expect(discoveryTitles).toEqual(['Light Discovery', 'Full Month Walk'])
-    // Unearned discovery shows only numeric count, zero earned card artwork
-    await expect(page.locator('.month-discovery').first()).toContainText('0 of 2')
+    // Unearned thematic discovery is anonymous (? + 0 of 2, no title, zero earned card artwork); fullMonth renders strictly LAST
+    const firstDiscovery = page.locator('.month-discovery').first()
+    const lastDiscovery = page.locator('.month-discovery').last()
+    await expect(firstDiscovery).toHaveAttribute('data-discovery-state', 'anonymous')
+    await expect(firstDiscovery.locator('.month-discovery__mystery-mark')).toHaveText('?')
+    await expect(firstDiscovery).toContainText('0 of 2')
+    await expect(firstDiscovery).not.toContainText('Light Discovery')
+    await expect(lastDiscovery.locator('h3')).toHaveText('Full Month Walk')
     await expect(page.locator('.month-discovery img')).toHaveCount(0)
 
     const nextScreenBtn = page
@@ -1223,9 +1234,9 @@ test.describe('R08A-6 Calendar Month Screen Integration', () => {
       title: 'March 2098 Historical',
       discoveries: [
         { discoveryId: 'discovery:2098-03:full-month', kind: 'fullMonth', title: 'Full Month Walk', targetCount: 31 },
-        { discoveryId: 'discovery:2098-03:light-discovery', kind: 'thematic', title: 'Light Discovery', targetCount: 2 },
-        { discoveryId: 'discovery:2098-03:bread-discovery', kind: 'thematic', title: 'Bread Discovery', targetCount: 2 },
-        { discoveryId: 'discovery:2098-03:no-art-discovery', kind: 'thematic', title: 'No-Art Discovery', targetCount: 1 },
+        { discoveryId: 'hidden:2098-03:1', kind: 'thematic', targetCount: 2 },
+        { discoveryId: 'hidden:2098-03:2', kind: 'thematic', targetCount: 2 },
+        { discoveryId: 'hidden:2098-03:3', kind: 'thematic', targetCount: 1 },
       ],
     })
 
@@ -1311,8 +1322,8 @@ test.describe('R08A-6 Calendar Month Screen Integration', () => {
     await expect(items.nth(3).getByRole('button')).toHaveCount(0)
     expect(assetRequests.includes(leakedUnearnedUrl)).toBe(false)
 
-    // No-art earned discovery is non-interactive with clear message
-    await expect(items.nth(2)).toContainText('No-Art Discovery')
+    // No-art earned discovery is non-interactive with clear message (progress failed closed on the leaked unearned card above, so anonymous summaries do not leak titles and the stored award renders the neutral fallback label)
+    await expect(items.nth(2)).toContainText('Monthly Discovery')
     await expect(items.nth(2)).toContainText('Card artwork is unavailable')
     await expect(items.nth(2).getByRole('button')).toHaveCount(0)
     await expect(items.nth(2).locator('img')).toHaveCount(0)
@@ -1354,8 +1365,10 @@ test.describe('R08A-6 Calendar Month Screen Integration', () => {
     await expect(lightBtn).toBeFocused()
 
     // Only light-discovery marked viewed; bread-discovery and no-art remain unviewed; hubAnnouncementAcked stays false
-    await expect(items.nth(0)).not.toContainText('New')
-    await expect(items.nth(1)).toContainText('New')
+    const lightItem = items.filter({ hasText: 'A Light for the Path' })
+    const breadItem = items.filter({ hasText: 'The Bread of Life' })
+    await expect(lightItem).not.toContainText('New')
+    await expect(breadItem).toContainText('New')
 
     const afterFirstView = await page.evaluate(storageKey => {
       return JSON.parse(window.localStorage.getItem(storageKey) ?? 'null')?.data?.earnedAwards
@@ -1475,8 +1488,8 @@ test.describe('R08A-6 Calendar Month Screen Integration', () => {
       phase: 'historical',
       title: 'March 2098 Resilient',
       discoveries: [
-        { discoveryId: 'discovery:2098-03:light-discovery', kind: 'thematic', title: 'Light Discovery', targetCount: 2 },
-        { discoveryId: 'discovery:2098-03:unadmitted-discovery', kind: 'thematic', title: 'Unadmitted Discovery', targetCount: 1 },
+        { discoveryId: 'hidden:2098-03:1', kind: 'thematic', targetCount: 2 },
+        { discoveryId: 'hidden:2098-03:2', kind: 'thematic', targetCount: 1 },
       ],
     })
 

@@ -171,23 +171,40 @@ export function MonthScreenView({
             <p className="month-discoveries__empty">No Monthly Discoveries for this month.</p>
           ) : (
             <div className="month-discoveries__list">
-              {discoveries.map(discovery => {
+              {discoveries.map((discovery, index) => {
                 const percent =
                   discovery.targetCount > 0
                     ? Math.min(100, Math.round((discovery.achievedCount / discovery.targetCount) * 100))
                     : 0
+                const isAnonymousThematic = discovery.kind === 'thematic' && !discovery.isEarned
+                const progressAriaLabel = isAnonymousThematic
+                  ? `Monthly Discovery ${index + 1} progress`
+                  : `${discovery.title ?? 'Monthly Discovery'} progress`
+
                 return (
                   <article
                     key={discovery.discoveryId}
-                    className={`month-discovery ${discovery.kind === 'fullMonth' ? 'month-discovery--full' : ''} ${discovery.isEarned ? 'is-earned' : ''}`}
+                    className={`month-discovery ${discovery.kind === 'fullMonth' ? 'month-discovery--full' : ''} ${isAnonymousThematic ? 'month-discovery--anonymous' : ''} ${discovery.isEarned ? 'is-earned' : ''}`}
+                    data-discovery-state={isAnonymousThematic ? 'anonymous' : discovery.isEarned ? 'earned' : 'fullMonth'}
                   >
                     <div className="month-discovery__top">
-                      <div>
-                        <span className="month-discovery__kind">
-                          {discovery.kind === 'fullMonth' ? 'Full-Month Goal' : 'Thematic Discovery'}
-                        </span>
-                        <h3>{discovery.title}</h3>
-                      </div>
+                      {isAnonymousThematic ? (
+                        <div className="month-discovery__anonymous-head">
+                          <span className="month-discovery__mystery-mark" aria-hidden="true">
+                            ?
+                          </span>
+                          <span className="sr-only">
+                            Undiscovered Monthly Discovery {index + 1}
+                          </span>
+                        </div>
+                      ) : (
+                        <div>
+                          <span className="month-discovery__kind">
+                            {discovery.kind === 'fullMonth' ? 'Full-Month Goal' : 'Thematic Discovery'}
+                          </span>
+                          <h3>{discovery.title}</h3>
+                        </div>
+                      )}
                       <span className="month-discovery__count">
                         {discovery.achievedCount} of {discovery.targetCount}
                       </span>
@@ -195,7 +212,7 @@ export function MonthScreenView({
                     <div
                       className="month-discovery__bar"
                       role="progressbar"
-                      aria-label={`${discovery.title} progress`}
+                      aria-label={progressAriaLabel}
                       aria-valuemin={0}
                       aria-valuemax={discovery.targetCount}
                       aria-valuenow={discovery.achievedCount}

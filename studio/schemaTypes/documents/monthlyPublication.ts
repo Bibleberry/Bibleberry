@@ -369,7 +369,7 @@ export const monthlyPublication = defineType({
       type: 'array',
       group: 'discoveries',
       description:
-        'Thematic discovery rules. Qualifying Challenge references must remain a strict subset of finalizedChallengeIds (V-DISC-SUBSET). Link each discovery’s scriptureCard via card (or retain reservedCardId on legacy synthetic fixtures).',
+        'Optional thematic Discovery rules. Qualifying Challenges must belong to scheduled slots in this month (and finalizedChallengeIds on legacy months). Titles and artwork stay hidden until earned. Link each discovery’s scriptureCard via card.',
       of: [defineArrayMember({type: 'monthlyDiscovery'})],
       initialValue: [],
     }),
@@ -379,7 +379,7 @@ export const monthlyPublication = defineType({
       type: 'object',
       group: 'discoveries',
       description:
-        'Earned only by completing every active Challenge in the finalized monthly roster. Link a monthlyFull scriptureCard document via card; reservedCardId remains supported for legacy synthetic fixtures.',
+        'Optional full-month goal (always shown last in Monthly Discoveries). Earned only by completing every active Challenge in the finalized monthly roster. On version 2 months, finalize the roster under Roster finalization once all Challenges for the month are scheduled.',
       fields: [
         defineField({
           name: 'title',
@@ -507,7 +507,156 @@ export const monthlyPublication = defineType({
           }
         }
 
-        if (scheduledSlots.length > 0 && !isDraftDoc) {
+        const scheduledIdSet = new Set(scheduledSlots.map(s => s.challengeId))
+        const v2Discoveries = Array.isArray(doc.discoveries) ? doc.discoveries : []
+        const v2SeenSlugs = new Set<string>()
+        const v2SeenCardRefs = new Map<string, string>()
+        const v2LinkedCardEntries: LinkedCardReference[] = []
+
+        const collectV2CardRef = (
+          rawCardRef: unknown,
+          legacyReservedId: unknown,
+          expectedCategory: 'monthlyThematic' | 'monthlyFull',
+          path: (string | number)[],
+          label: string,
+        ) => {
+          const rawRef = typeof rawCardRef === 'string' ? rawCardRef.trim() : ''
+          if (!rawRef) return
+          if (rawRef.startsWith('drafts.')) {
+            v2Issues.push({
+              message: `${label} cannot reference draft Scripture Card ID "${rawRef}". Reference the published base ID instead.`,
+              path,
+            })
+            return
+          }
+          const baseRef = stripDraftPrefix(rawRef)
+          if (!CARD_PLACEHOLDER_PATTERN.test(baseRef)) {
+            v2Issues.push({
+              message: `Linked Scripture Card reference "${rawRef}" (${label}) must follow deterministic identity card-<slug>.`,
+              path,
+            })
+            return
+          }
+          const priorLabel = v2SeenCardRefs.get(baseRef)
+          if (priorLabel !== undefined) {
+            v2Issues.push({
+              message: `Duplicate Scripture Card "${baseRef}" within this month (already linked in ${priorLabel}).`,
+              path,
+            })
+          } else {
+            v2SeenCardRefs.set(baseRef, label)
+          }
+          if (
+            typeof legacyReservedId === 'string'
+            && legacyReservedId.trim()
+            && legacyReservedId.trim() !== baseRef
+          ) {
+            v2Issues.push({
+              message: `Linked Scripture Card "${baseRef}" (${label}) conflicts with legacy reservedCardId "${legacyReservedId.trim()}".`,
+              path,
+            })
+          }
+          v2LinkedCardEntries.push({
+            baseRef,
+            rawRef,
+            expectedCategory,
+            path,
+            label,
+          })
+        }
+
+        for (let d = 0; d < v2Discoveries.length; d++) {
+          const disc = v2Discoveries[d]
+          const slug = typeof disc.discoverySlug === 'string' ? disc.discoverySlug.trim() : ''
+          if (slug) {
+            if (slug === 'full-month') {
+              v2Issues.push({
+                message: 'Thematic discoverySlug cannot be "full-month" (reserved for the full-month goal).',
+                path: ['discoveries', d, 'discoverySlug'],
+              })
+            } else if (v2SeenSlugs.has(slug)) {
+              v2Issues.push({
+                message: `Duplicate discoverySlug "${slug}" within this month.`,
+                path: ['discoveries', d, 'discoverySlug'],
+              })
+            }
+            v2SeenSlugs.add(slug)
+          }
+
+          const refs = Array.isArray(disc.qualifyingChallenges) ? disc.qualifyingChallenges : []
+          for (const refObj of refs) {
+            const ref = typeof refObj?._ref === 'string' ? refObj._ref.trim() : ''
+            if (!ref) continue
+            const baseRef = stripDraftPrefix(ref)
+            if (ref.startsWith('drafts.')) {
+              v2Issues.push({
+                message: `Discovery "${slug || d}" cannot reference draft ID "${ref}".`,
+                path: ['discoveries', d, 'qualifyingChallenges'],
+              })
+            } else if (hasNamespaceDelimiter(baseRef)) {
+              v2Issues.push({
+                message: `Discovery "${slug || d}" references non-canonical Challenge ID "${ref}".`,
+                path: ['discoveries', d, 'qualifyingChallenges'],
+              })
+            } else if (!scheduledIdSet.has(baseRef)) {
+              v2Issues.push({
+                message: `Discovery "${slug || d}" references Challenge "${baseRef}" which is not in a scheduled calendar slot of this month.`,
+                path: ['discoveries', d, 'qualifyingChallenges'],
+              })
+            }
+          }
+
+          const discLabel = slug ? `discovery "${slug}"` : `discovery #${d + 1}`
+          collectV2CardRef(
+            disc.card?._ref,
+            disc.reservedCardId,
+            'monthlyThematic',
+            ['discoveries', d, 'card'],
+            discLabel,
+          )
+        }
+
+        collectV2CardRef(
+          doc.fullMonthCard?.card?._ref,
+          doc.fullMonthCard?.reservedCardId,
+          'monthlyFull',
+          ['fullMonthCard', 'card'],
+          'fullMonthCard',
+        )
+
+        const hasFullMonthCard = Boolean(
+          typeof doc.fullMonthCard?.card?._ref === 'string' && doc.fullMonthCard.card._ref.trim(),
+        )
+        if (hasFullMonthCard) {
+          const rf = doc.rosterFinalization
+          const rawFinalizedIds = Array.isArray(rf?.finalizedChallengeIds) ? rf.finalizedChallengeIds : []
+          const finalizedSet = new Set<string>()
+          let validFinalizedIds = rawFinalizedIds.length > 0
+          for (const item of rawFinalizedIds) {
+            if (typeof item !== 'string' || !item.trim() || hasNamespaceDelimiter(item) || finalizedSet.has(item)) {
+              validFinalizedIds = false
+              break
+            }
+            finalizedSet.add(item)
+          }
+          const matchesScheduled =
+            validFinalizedIds
+            && finalizedSet.size === scheduledIdSet.size
+            && [...scheduledIdSet].every(id => finalizedSet.has(id))
+          const validVersion =
+            typeof rf?.rosterVersion === 'number'
+            && Number.isInteger(rf.rosterVersion)
+            && rf.rosterVersion >= 1
+          if (rf?.isFinalized !== true || !validVersion || !matchesScheduled) {
+            v2Issues.push({
+              message:
+                'A full-month Scripture Card requires a finalized roster (Roster finalization → Sync finalized roster from scheduled slots) matching all scheduled Challenges in this month.',
+              path: ['rosterFinalization'],
+            })
+          }
+        }
+
+        if ((scheduledSlots.length > 0 || v2LinkedCardEntries.length > 0) && !isDraftDoc) {
           const baseClient = context.getClient?.({apiVersion: '2026-11-01'})
           if (!baseClient || typeof baseClient.fetch !== 'function') {
             v2Issues.push({
@@ -521,15 +670,48 @@ export const monthlyPublication = defineType({
                 : baseClient
             try {
               const ids = scheduledSlots.map(s => s.challengeId)
-              const publishedChallenges = await publishedClient.fetch<RemoteChallengeProjection[]>(
-                `*[_type == "challenge" && _id in $ids]{
-                  _id,
-                  withdrawn,
-                  ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ},
-                  ${CHALLENGE_SCREENS_PROJECTION_GROQ}
-                }`,
-                {ids},
-              )
+              const linkedCardIds = [...new Set(v2LinkedCardEntries.map(e => e.baseRef))]
+              const [publishedChallenges, otherMonths, publishedCards] = await Promise.all([
+                ids.length > 0
+                  ? publishedClient.fetch<RemoteChallengeProjection[]>(
+                      `*[_type == "challenge" && _id in $ids]{
+                        _id,
+                        withdrawn,
+                        ${CHALLENGE_RELEASE_POLICY_EVIDENCE_GROQ},
+                        ${CHALLENGE_SCREENS_PROJECTION_GROQ}
+                      }`,
+                      {ids},
+                    )
+                  : Promise.resolve([] as RemoteChallengeProjection[]),
+                ids.length > 0
+                  ? publishedClient.fetch<RemoteOtherMonthProjection[]>(
+                      `*[_type == "monthlyPublication" && !(_id in [$baseId, $draftId]) && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && defined(slots)]{
+                        _id,
+                        yearMonth,
+                        "challengeRefs": slots[defined(challenge._ref)].challenge._ref
+                      }`,
+                      {baseId: expectedBaseId, draftId: `drafts.${expectedBaseId}`},
+                    )
+                  : Promise.resolve([] as RemoteOtherMonthProjection[]),
+                linkedCardIds.length > 0
+                  ? publishedClient.fetch<RemoteScriptureCardProjection[]>(
+                      `*[_type == "scriptureCard" && _id in $cardIds && !(_id in path("drafts.**"))]{
+                        _id,
+                        cardCategory,
+                        plannedYearMonth,
+                        publicationStatus,
+                        editorialStatus,
+                        withdrawn,
+                        "hasArtwork": defined(artwork.asset->url),
+                        illustrationAlt,
+                        accessibleTranscription,
+                        "artworkRightsConfirmed": rightsAndAttribution.usageRightsConfirmed,
+                        "translation": scriptureCitation.translation
+                      }`,
+                      {cardIds: linkedCardIds},
+                    )
+                  : Promise.resolve([] as RemoteScriptureCardProjection[]),
+              ])
               const byId = new Map<string, RemoteChallengeProjection>()
               if (Array.isArray(publishedChallenges)) {
                 for (const item of publishedChallenges) {
@@ -567,16 +749,7 @@ export const monthlyPublication = defineType({
                 }
               }
 
-              const otherMonths = await publishedClient.fetch<RemoteOtherMonthProjection[]>(
-                `*[_type == "monthlyPublication" && !(_id in [$baseId, $draftId]) && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && defined(slots)]{
-                  _id,
-                  yearMonth,
-                  "challengeRefs": slots[defined(challenge._ref)].challenge._ref
-                }`,
-                {baseId: expectedBaseId, draftId: `drafts.${expectedBaseId}`},
-              )
               if (Array.isArray(otherMonths)) {
-                const scheduledIdSet = new Set(ids)
                 for (const other of otherMonths) {
                   const refs = Array.isArray(other?.challengeRefs) ? other.challengeRefs : []
                   for (const ref of refs) {
@@ -589,9 +762,32 @@ export const monthlyPublication = defineType({
                   }
                 }
               }
+
+              if (v2LinkedCardEntries.length > 0) {
+                const publishedCardById = new Map<string, RemoteScriptureCardProjection>()
+                if (Array.isArray(publishedCards)) {
+                  for (const card of publishedCards) {
+                    if (card && typeof card._id === 'string' && !card._id.startsWith('drafts.')) {
+                      publishedCardById.set(card._id, card)
+                    }
+                  }
+                }
+                const normalizedMonthYM =
+                  typeof doc.yearMonth === 'string' && doc.yearMonth.trim()
+                    ? doc.yearMonth.trim()
+                    : null
+                for (const entry of v2LinkedCardEntries) {
+                  validateRemoteLinkedCard(
+                    entry,
+                    publishedCardById.get(entry.baseRef),
+                    normalizedMonthYM,
+                    v2Issues,
+                  )
+                }
+              }
             } catch {
               v2Issues.push({
-                message: 'Fail-closed: Unable to reach Sanity (published perspective) to verify version 2 Challenges.',
+                message: 'Fail-closed: Unable to reach Sanity (published perspective) to verify version 2 Challenges and Scripture Cards.',
                 path: ['slots'],
               })
             }

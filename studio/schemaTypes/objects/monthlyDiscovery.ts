@@ -6,13 +6,13 @@ export const monthlyDiscovery = defineType({
   title: 'Monthly discovery',
   type: 'object',
   description:
-    'Thematic earning rule anchored to qualifying Challenges within the month. Qualifying Challenge references must belong to the active finalized roster (V-DISC-SUBSET). Link a scriptureCard document via card (or keep reservedCardId for legacy synthetic fixtures).',
+    'Thematic earning rule anchored to qualifying Challenges within the month. Qualifying Challenge references must belong to scheduled slots in this month (and the active finalized roster on legacy months). The Discovery title, Card artwork, biblical content, and qualifying Challenges stay hidden until earned.',
   fields: [
     defineField({
       name: 'discoverySlug',
       title: 'Discovery slug',
       type: 'string',
-      description: 'Immutable lowercase slug token within the month (for example, vineyard-imagery).',
+      description: 'Immutable lowercase slug token within the month (for example, vineyard-imagery). Never exposed to readers before earning.',
       validation: Rule =>
         Rule.required().regex(SLUG_TOKEN_PATTERN, {
           name: 'lowercase hyphenated discovery slug',
@@ -20,16 +20,17 @@ export const monthlyDiscovery = defineType({
     }),
     defineField({
       name: 'title',
-      title: 'Reader-visible goal title',
+      title: 'Discovery title (revealed when earned)',
       type: 'string',
+      description: 'Hidden behind an anonymous question mark until the reader finishes all qualifying Challenges.',
       validation: Rule => Rule.required(),
     }),
     defineField({
       name: 'qualifyingChallenges',
-      title: 'Qualifying Challenges (kept secret on Month Screen)',
+      title: 'Qualifying Challenges (kept secret until earned)',
       type: 'array',
       description:
-        'Must contain at least one Challenge from the active finalized roster. Never exposed to readers before earning.',
+        'Select one or more Challenges scheduled in this month. One Challenge may contribute to multiple Discoveries. Never exposed to readers.',
       of: [
         defineArrayMember({
           type: 'reference',
