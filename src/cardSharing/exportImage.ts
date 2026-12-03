@@ -1,5 +1,5 @@
 import type { EarnedScriptureCardSnapshot } from '../participation/types.ts'
-import { buildCardExportFileName } from './payload.ts'
+import { buildCardExportFileName, formatCardScriptureCitation } from './payload.ts'
 import type {
   CardImageExporter,
   CardShareFailureCode,
@@ -222,7 +222,7 @@ function computeExportFooterLayout(
   const refFontSize = Math.max(14, Math.min(20, Math.round(exportWidth * 0.021)))
   const referenceLineHeight = Math.round(refFontSize * 1.35)
   const referenceFont = `600 ${refFontSize}px system-ui, -apple-system, sans-serif`
-  const referenceText = `${card.scripture.reference.trim()} (${card.scripture.translation.trim()} · ${card.scripture.book.trim()})`
+  const referenceText = formatCardScriptureCitation(card.scripture)
   const referenceLines = wrapTextForWidth(referenceText, maxTextWidth, text =>
     measureText(text, referenceFont, refFontSize),
   )

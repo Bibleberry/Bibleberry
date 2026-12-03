@@ -38,7 +38,7 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:3333** and sign in with the Sanity account that has access to project `80016lrq`.
+For staging authoring, open **http://localhost:3333/staging** and verify the workspace selector says **Bibleberry Staging** before editing. The bare URL opens the first configured workspace, **Bibleberry Production**. Sign in with the Sanity account that has access to project `80016lrq`.
 
 The Studio is configured in `sanity.config.ts` and `sanity.cli.ts`; no additional project should be created.
 

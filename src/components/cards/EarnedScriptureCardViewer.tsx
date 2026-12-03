@@ -201,7 +201,7 @@ export function EarnedScriptureCardViewer({
               <BookOpen size={16} aria-hidden="true" />
               <strong>{validatedCard.scripture.reference}</strong>
               <span>
-                ({validatedCard.scripture.translation} · {validatedCard.scripture.book})
+                ({[validatedCard.scripture.translation, validatedCard.scripture.book].filter(Boolean).join(' · ')})
               </span>
             </p>
             {renderScriptureCapture && (

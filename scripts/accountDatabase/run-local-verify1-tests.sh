@@ -13,6 +13,7 @@ MIGRATIONS=(
   "${ROOT_DIR}/supabase/migrations/20261116000001_r13_3_account_schema_and_rls.sql"
   "${ROOT_DIR}/supabase/migrations/20261118000001_r13_tx1_account_reconciliation_transaction.sql"
   "${ROOT_DIR}/supabase/migrations/20261118000002_r13_verify1_trusted_card_admission.sql"
+  "${ROOT_DIR}/supabase/migrations/20261203000001_optional_card_citation_book.sql"
 )
 
 # shellcheck source=lib/local-target-guard.sh

@@ -43,7 +43,6 @@ function hasCompleteCardContent(card: EarnedScriptureCardSnapshot): boolean {
   return (
     card.title.trim().length > 0
     && card.accessibleTranscription.trim().length > 0
-    && card.scripture.book.trim().length > 0
     && card.scripture.reference.trim().length > 0
     && card.scripture.translation.trim().length > 0
     && card.attribution.trim().length > 0
