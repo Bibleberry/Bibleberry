@@ -85,9 +85,13 @@ test('J5 Library lists past months newest first, retries an earlier page, and re
   const open = page.getByRole('button', { name: /October 2026/ })
   await open.focus()
   const viewport = page.locator('.r06-viewport')
-  await viewport.evaluate(el => { el.scrollTop = 120 })
-  const scrollTop = await viewport.evaluate(el => el.scrollTop)
-  expect(scrollTop).toBeGreaterThan(0)
+  const scrollTop = 120
+  // Use a reader scroll to cancel pending restoration and start from a known offset.
+  await viewport.hover()
+  await page.mouse.wheel(0, -2000)
+  await expect.poll(() => viewport.evaluate(el => el.scrollTop)).toBe(0)
+  await page.mouse.wheel(0, scrollTop)
+  await expect.poll(() => viewport.evaluate(el => el.scrollTop)).toBe(scrollTop)
   await page.keyboard.press('Enter')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('button', { name: 'Begin the Month' }).click()
