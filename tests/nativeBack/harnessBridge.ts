@@ -34,7 +34,7 @@ function readSurface(): Pick<R06BackFrame, 'overlay' | 'exitChallenge' | 'closeG
   if (!screen) return {}
   return {
     exitChallenge: action(screen, '.challenge-player__exit'),
-    closeGuidance: action(screen, '[aria-label="Close App Tutorial"], [aria-label="Skip replay and return to More"]'),
+    closeGuidance: action(screen, '[aria-label="Close App Tutorial"], [aria-label="Skip replay and return to Settings"]'),
   }
 }
 

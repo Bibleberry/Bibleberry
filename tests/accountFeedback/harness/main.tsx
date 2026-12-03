@@ -70,7 +70,7 @@ createRoot(document.getElementById('root')!).render(
       <a href="#today">Today</a>{' '}
       <a href="#library">Library</a>{' '}
       <a href="#collections">Collections</a>{' '}
-      <a href="#more">More</a>
+      <a href="#settings">Settings</a>
     </nav>
     <p>
       <button type="button" onClick={() => {

@@ -86,7 +86,7 @@ for (const orientation of [
 
     const navElement = nav(page)
     await expect(navElement).toBeVisible()
-    await expect(navElement.getByRole('button')).toHaveText(['Today', 'Library', 'Collections', 'More'])
+    await expect(navElement.getByRole('button')).toHaveText(['Today', 'Library', 'Collections', 'Settings'])
     const metrics = await measureComposition(page)
     console.log(`TABLET_LAYOUT ${orientation.name} ${JSON.stringify(metrics)}`)
     expect(metrics.viewport.documentWidth, 'document should not overflow horizontally').toBeLessThanOrEqual(orientation.width)
@@ -103,8 +103,8 @@ for (const orientation of [
     await expect(navButton(page, 'Library')).toHaveAttribute('aria-current', 'page')
     await navButton(page, 'Collections').click()
     await expect(page.getByRole('heading', { name: 'Collections', exact: true })).toBeVisible()
-    await navButton(page, 'More').click()
-    await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
+    await navButton(page, 'Settings').click()
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
     await navButton(page, 'Today').click()
     await expect(page.getByTestId('r06-today-landing')).toBeVisible()
 

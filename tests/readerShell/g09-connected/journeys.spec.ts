@@ -144,11 +144,11 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
 
     const tutorial = page.getByTestId('guided-app-tutorial')
     await expect(tutorial).toHaveAttribute('data-tutorial-mode', 'first-use')
-    for (const label of ['Today', 'Library', 'Collections', 'More']) {
+    for (const label of ['Today', 'Library', 'Collections', 'Settings']) {
       await expect(page.getByTestId('tutorial-step-heading')).toHaveText(label)
       await expect(page.getByTestId('tutorial-step-heading')).toBeFocused()
       await expect(nav(page).getByRole('button', { name: label, exact: true })).toHaveAttribute('aria-current', 'page')
-      if (label !== 'More') await page.getByTestId('tutorial-next-button').click()
+      if (label !== 'Settings') await page.getByTestId('tutorial-next-button').click()
     }
     await page.getByTestId('tutorial-finish-button').click()
     await expect(tutorial).toHaveCount(0)
@@ -201,7 +201,12 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     await button(page, 'Begin the Month').click()
     await expect(monthHeading).toBeVisible()
     await expect(nav(page)).toBeVisible()
-    await expect(page.getByRole('heading', { name: /^Week 3 ·/ })).toBeFocused()
+    // A fresh Month entry starts at the top, with Monthly Discoveries above the weekly list (#534).
+    await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(0)
+    await expect(page.getByRole('heading', { name: /^Week 3 ·/ })).not.toBeFocused()
+    expect(await page.getByRole('region', { name: 'Monthly Discoveries' }).evaluate(region =>
+      Boolean(region.compareDocumentPosition(document.querySelector('[data-month-agenda]')!) & Node.DOCUMENT_POSITION_FOLLOWING),
+    )).toBe(true)
     // Today's Finish already counts; the Month progress updated silently.
     await expect(page.getByLabel('Monthly completion progress')).toContainText('1 of 30')
     await expect(page.getByRole('progressbar', { name: 'November reading progress' })).toHaveAttribute('aria-valuetext', '1 of 1')
@@ -286,9 +291,12 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     await expect(page.getByTestId('today-continue-study')).toHaveCount(0)
     await expect(page.getByText(/Continue Your Study/)).toHaveCount(0)
 
-    // Library keeps the October Month Screen in its tab; reopening the Challenge resumes it.
+    // Library opens its landing (#534); reopening October and its Challenge resumes it.
     await tab(page, 'Library')
+    await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
+    await page.getByRole('button', { name: /October 2026/ }).click()
     await expect(page.getByRole('heading', { name: monthTitle, exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Test Challenge 25/ })).toContainText('Continue')
     await page.getByRole('button', { name: /Test Challenge 25/ }).click()
     await expect(position(page)).toHaveAttribute('aria-valuetext', 'Screen 2 of 2')
     await button(page, 'Finish').click()
@@ -308,7 +316,7 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     )
     expect(pending).toHaveLength(2)
     // R14-6 freezes one batch per Today visit; both awards join the batch on the next Today arrival.
-    await tab(page, 'More')
+    await tab(page, 'Settings')
     await expect(announcement(page)).toHaveCount(0)
     await tab(page, 'Today')
     await expect(announcement(page)).toHaveCount(1)
@@ -359,19 +367,18 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     expect(new Set(artRequests)).toEqual(new Set([currentThematicEarnedCard.imageUrl]))
   })
 
-  await test.step('J7 More: News feature and feed, Introduction and Tutorial replay with zero data change; Light/Dark/System', async () => {
+  await test.step('J7 Library News and Settings: Introduction and Tutorial replay with zero data change; Light/Dark/System', async () => {
     const before = await storage(page)
-    await tab(page, 'More')
-    const feature = page.getByRole('button', { name: 'Test ministry announcement' })
-    await feature.focus()
-    await feature.press('Enter')
-    await expect(page.getByRole('heading', { name: 'Test ministry announcement', level: 1 })).toBeVisible()
-    await page.getByRole('button', { name: 'Return to previous screen' }).click()
-    await expect(feature).toBeFocused()
+    await tab(page, 'Library')
     await button(page, 'Ministry News').click()
     await expect(page.getByRole('heading', { name: 'Ministry News' })).toBeVisible()
+    await expect(page.getByText('Test ministry announcement')).toBeVisible()
     await page.goBack()
-    await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
+
+    await tab(page, 'Settings')
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+    await expect(page.getByRole('main').getByRole('button', { name: 'Ministry News' })).toHaveCount(0)
     await expect(page.getByText(/Podcasts|Appearance & Settings|Scripture Card announcements/)).toHaveCount(0)
 
     const replayIntro = button(page, 'Review Introduction')
@@ -381,15 +388,15 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     await page.keyboard.press('Escape')
     await expect(replayIntro).toBeFocused()
 
-    const replayTutorial = page.getByTestId('more-app-tutorial-button')
+    const replayTutorial = page.getByTestId('settings-app-tutorial-button')
     await replayTutorial.focus()
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('guided-app-tutorial')).toHaveAttribute('data-tutorial-mode', 'replay')
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
     await expect(replayTutorial).toBeFocused()
 
-    await page.getByTestId('more-account-progress-button').click()
+    await page.getByTestId('settings-account-progress-button').click()
     await expect(page.getByTestId('account-summary-completed')).toHaveText('3')
     await expect(page.getByTestId('account-status-card')).toContainText('stored only on this device')
     await expect(page.getByRole('button', { name: /sign in|create account/i })).toHaveCount(0)
@@ -397,7 +404,7 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     await page.getByTestId('account-progress-back').click()
 
     // Appearance: System by default; Dark applies and persists; System restores the device setting.
-    const appearance = page.getByTestId('more-appearance')
+    const appearance = page.getByTestId('settings-appearance')
     await expect(appearance.getByRole('radio', { name: 'System' })).toBeChecked()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
     await appearance.getByRole('radio', { name: 'Dark' }).check()
@@ -405,8 +412,8 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     await expect.poll(async () => (await profile(page)).contrastMode).toBe('dark')
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-    await expect(page.getByTestId('more-appearance').getByRole('radio', { name: 'Dark' })).toBeChecked()
-    await page.getByTestId('more-appearance').getByRole('radio', { name: 'System' }).check()
+    await expect(page.getByTestId('settings-appearance').getByRole('radio', { name: 'Dark' })).toBeChecked()
+    await page.getByTestId('settings-appearance').getByRole('radio', { name: 'System' }).check()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
     await expect.poll(async () => (await profile(page)).contrastMode).toBe('system')
     expect((await storage(page)).participation).toBe(before.participation)
@@ -425,7 +432,7 @@ test('G09 J1→J7 continuous guest journey on one production R06 bundle, with No
     await relaunch.goto(r06.url)
     await expect(relaunch.getByTestId('onboarding-step-heading')).toHaveCount(0)
     await expect(relaunch.getByTestId('guided-app-tutorial')).toHaveCount(0)
-    await expect(relaunch.getByTestId('r06-today-authorized-date')).toHaveText('2026-12-02')
+    await expect(relaunch.getByTestId('r06-today-authorized-date')).toHaveText('Wednesday | December 2, 2026')
     await expect(relaunch.getByRole('heading', { name: decemberChallenge.title })).toBeVisible()
     // Rollover never rewrites reading, awards or preferences, and never writes Shelf state.
     const after = await storage(relaunch)
@@ -754,7 +761,7 @@ for (const width of [320, 375] as const) {
       await expect(page.getByTestId('today-primary-cta')).toBeVisible()
       await check('Today')
       const tabs = nav(page).getByRole('button')
-      await expect(tabs).toHaveText(['Today', 'Library', 'Collections', 'More'])
+      await expect(tabs).toHaveText(['Today', 'Library', 'Collections', 'Settings'])
       await tabs.nth(1).focus()
       const focusStyle = await tabs.nth(1).evaluate(element => {
         const style = getComputedStyle(element)
@@ -819,19 +826,20 @@ for (const width of [320, 375] as const) {
       await check('Saved Scripture')
     })
 
-    await test.step('More, News, appearance and Account & Progress', async () => {
-      await tab(page, 'More')
-      await check('More')
-      const dark = page.getByTestId('more-appearance').getByRole('radio', { name: 'Dark' })
+    await test.step('Settings, News, appearance and Account & Progress', async () => {
+      await tab(page, 'Settings')
+      await check('Settings')
+      const dark = page.getByTestId('settings-appearance').getByRole('radio', { name: 'Dark' })
       await dark.focus()
       await page.keyboard.press('Space')
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-      await check('More in dark appearance')
+      await check('Settings in dark appearance')
+      await tab(page, 'Library')
       await button(page, 'Ministry News').click()
       await expect(page.getByRole('heading', { name: 'Ministry News' })).toBeVisible()
       await check('News')
-      await page.goBack()
-      await page.getByTestId('more-account-progress-button').click()
+      await tab(page, 'Settings')
+      await page.getByTestId('settings-account-progress-button').click()
       await expect(page.getByTestId('account-progress-screen')).toBeVisible()
       await check('Account & Progress')
     })

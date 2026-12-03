@@ -10,13 +10,13 @@ export interface AccountProgressScreenProps {
 }
 
 /**
- * Arctic Sextant (Issue #327): always-reachable More → Account & Progress destination.
+ * Arctic Sextant (Issue #327): always-reachable Settings → Account & Progress destination.
  * Truthfully discloses device-local guest storage and guest-only alpha boundaries without
  * fabricating hosted sign-in, cloud restore, or server-side Card verification.
  */
 export function AccountProgressScreen({
   onBack,
-  backLabel = 'Back to More',
+  backLabel = 'Back to Settings',
   participationStore = defaultGuestParticipationStore,
 }: AccountProgressScreenProps) {
   const participationSnapshot = useReaderParticipation(participationStore)

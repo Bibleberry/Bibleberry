@@ -48,7 +48,7 @@ for (const device of ['Desktop Chrome', 'Pixel 5']) {
       expect(await status.ariaSnapshot()).toContain('- status:')
       await expect(signIn).toBeFocused()
       await expect(page.getByRole('dialog')).toHaveCount(0)
-      for (const name of ['Today', 'Library', 'Collections', 'More']) {
+      for (const name of ['Today', 'Library', 'Collections', 'Settings']) {
         await expect(page.getByRole('navigation').getByRole('link', { name })).toBeVisible()
       }
 

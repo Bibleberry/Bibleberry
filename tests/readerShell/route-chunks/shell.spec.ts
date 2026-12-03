@@ -53,7 +53,7 @@ test('defers unvisited routes and recovers a failed Library load without losing 
   const routeAssets: string[] = []
   page.on('request', request => {
     const path = new URL(request.url()).pathname
-    if (/^\/assets\/(?:LibraryLanding|MonthScreenHost|FieldNotebookHost|SavedScriptureHost|MoreLanding|NewsReaderHost|ViewDiscoveriesGallery)-.*\.js$/.test(path)) {
+    if (/^\/assets\/(?:LibraryLanding|MonthScreenHost|FieldNotebookHost|SavedScriptureHost|SettingsLanding|NewsReaderHost|ViewDiscoveriesGallery)-.*\.js$/.test(path)) {
       routeAssets.push(path)
     }
   })

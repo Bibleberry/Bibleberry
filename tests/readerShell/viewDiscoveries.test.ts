@@ -200,9 +200,8 @@ test('View Discoveries is a session-only Today route; Browse Full Field Notebook
   assert.equal(reduce(state, { type: 'openFieldNotebook' }), state)
   state = reduce(state, { type: 'pop' })
   assert.deepEqual(activeRoute(state), { kind: 'landing', tab: 'collections' })
+  // Choosing Today opens the Today landing rather than the earlier gallery.
   state = reduce(state, { type: 'selectTab', tab: 'today' })
-  assert.deepEqual(activeRoute(state), route)
-  state = reduce(state, { type: 'pop' })
   assert.deepEqual(activeRoute(state), { kind: 'landing', tab: 'today' })
 
   const focused = reduce(createNavigationState(), { type: 'openIntro' })

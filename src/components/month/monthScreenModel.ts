@@ -138,20 +138,25 @@ export function formatShortMonthName(yearMonth: string): string {
   }).format(new Date(Date.UTC(year, month - 1, 15)))
 }
 
-export function getAdjacentYearMonths(yearMonth: string): {
-  readonly previous: string
-  readonly next: string
-} {
-  const year = Number(yearMonth.slice(0, 4))
-  const month = Number(yearMonth.slice(5, 7))
-  const prevYear = month === 1 ? year - 1 : year
-  const prevMonth = month === 1 ? 12 : month - 1
-  const nextYear = month === 12 ? year + 1 : year
-  const nextMonth = month === 12 ? 1 : month + 1
-  return {
-    previous: `${String(prevYear).padStart(4, '0')}-${String(prevMonth).padStart(2, '0')}`,
-    next: `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}`,
-  }
+const CIVIL_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
+
+/**
+ * Formats a civil `YYYY-MM-DD` date as `Wednesday | December 2, 2026` without
+ * shifting it through the device time zone. Returns the input unchanged if invalid.
+ */
+export function formatCivilDateHeading(civilDate: string): string {
+  const match = CIVIL_DATE_PATTERN.exec(civilDate)
+  if (!match) return civilDate
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
+  if (date.toISOString().slice(0, 10) !== civilDate) return civilDate
+  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' }).format(date)
+  const calendar = new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date)
+  return `${weekday} | ${calendar}`
 }
 
 export function formatCivilYearMonthFromDate(date: Date = new Date()): string {

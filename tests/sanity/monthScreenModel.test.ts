@@ -5,7 +5,7 @@ import {
   deriveMonthCompletionSummary,
   deriveMonthSlotPresentations,
   extractCompletedCmsChallengeIdsForMonth,
-  getAdjacentYearMonths,
+  formatCivilDateHeading,
   groupMonthSlotsByWeek,
   MAX_MONTH_PROGRESS_IDS,
   resolveMonthDiscoveryPresentations,
@@ -380,7 +380,21 @@ test('manages month intro preview vs Welcome eligibility, Skip to Welcome, newer
   assert.equal(backing.has(MONTH_INTRO_STORAGE_KEY), true)
 })
 
-test('computes adjacent yearMonths cleanly across year boundaries', () => {
-  assert.deepEqual(getAdjacentYearMonths('2026-01'), { previous: '2025-12', next: '2026-02' })
-  assert.deepEqual(getAdjacentYearMonths('2026-12'), { previous: '2026-11', next: '2027-01' })
+test('formats a civil date for Today without shifting it through the device time zone', () => {
+  const zone = process.env.TZ
+  try {
+    for (const timeZone of ['UTC', 'America/New_York', 'Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+      process.env.TZ = timeZone
+      assert.equal(formatCivilDateHeading('2026-12-02'), 'Wednesday | December 2, 2026', timeZone)
+      assert.equal(formatCivilDateHeading('2026-12-31'), 'Thursday | December 31, 2026', timeZone)
+      assert.equal(formatCivilDateHeading('2027-01-01'), 'Friday | January 1, 2027', timeZone)
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  }
+  assert.equal(formatCivilDateHeading('2028-02-29'), 'Tuesday | February 29, 2028')
+  for (const invalid of ['2026-02-30', '2026-13-01', '20261202', '']) {
+    assert.equal(formatCivilDateHeading(invalid), invalid)
+  }
 })

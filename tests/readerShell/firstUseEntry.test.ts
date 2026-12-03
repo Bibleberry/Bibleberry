@@ -151,7 +151,7 @@ test('shouldEvaluateFirstUseOnBoot enforces G04-B deferral on external ingress a
   )
 
   // Non-Today tabs, nested routes, active Challenges, and problem states never trigger first-use boot gating
-  const moreTab = navigationReducer(todayLanding, { type: 'selectTab', tab: 'more' })
+  const moreTab = navigationReducer(todayLanding, { type: 'selectTab', tab: 'settings' })
   const moreIntroReplay = navigationReducer(moreTab, { type: 'openIntro' })
   assert.equal(isFirstUseGuidanceActive(moreIntroReplay), false)
   for (const state of [
@@ -185,7 +185,7 @@ test('buildIntroCompletionPatch and ReaderProfileStore persist Intro choices wit
       mode: 'replay',
       reason: 'finish',
       destination: 'foundations',
-      origin: { label: 'More' },
+      origin: { label: 'Settings' },
       reminderEnabled: true,
       reminderTime: '09:30',
     }),
@@ -273,7 +273,7 @@ test('replaceFirstUseGuidance replaces Today guidance frames in place without po
   assert.deepEqual(tutorial.navigation.state.focused, { kind: 'tutorial', shownTab: 'today' })
   assert.equal(activeScreenKey(tutorial.navigation.state), 'today:tutorial')
 
-  const shownMore = applyNavigationAction(tutorial.navigation, { type: 'showTutorialTab', tab: 'more' })
+  const shownMore = applyNavigationAction(tutorial.navigation, { type: 'showTutorialTab', tab: 'settings' })
   assert.equal(shownMore.history.type, 'replace')
   assert.equal(replaceFirstUseGuidance(shownMore.navigation, 'tutorial').history.type, 'none')
 

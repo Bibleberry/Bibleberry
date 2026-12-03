@@ -1,7 +1,6 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import {
   ArrowLeft,
-  ArrowRight,
   BookOpen,
   Calendar,
   Check,
@@ -19,8 +18,6 @@ import {
 import {
   formatShortMonthName,
   formatYearMonthHeading,
-  getAdjacentYearMonths,
-  isValidYearMonth,
   type MonthCalendarWeek,
   type MonthCompletionSummary,
   type MonthDiscoveryPresentation,
@@ -31,7 +28,6 @@ export type MonthScreenViewProps = {
   mode: 'preview' | 'detail'
   month: MonthPreviewData | MonthDetailData
   weeks: readonly MonthCalendarWeek[]
-  currentDate?: string
   showProvisionalNotice?: boolean
   completionSummary: MonthCompletionSummary | null
   discoveries: readonly MonthDiscoveryPresentation[]
@@ -40,7 +36,6 @@ export type MonthScreenViewProps = {
   onRetryProgress?: () => void
   onOpenChallenge: (slug: string, expectedDocumentId: string) => void
   onOpenIntro: () => void
-  onSelectYearMonth: (yearMonth: string) => void
   onExit?: () => void
   exitLabel?: string
   activeEarnedCardDiscovery?: MonthDiscoveryPresentation | null
@@ -59,7 +54,6 @@ function SlotStatusIcon({ status }: { status: MonthSlotPresentation['status'] })
     case 'inProgress':
       return <Clock3 size={14} aria-hidden="true" />
     case 'available':
-      return <BookOpen size={14} aria-hidden="true" />
     case 'noChallenge':
       return null
     case 'comingSoon':
@@ -69,18 +63,18 @@ function SlotStatusIcon({ status }: { status: MonthSlotPresentation['status'] })
 }
 
 /**
- * Functional R06 Month Screen weekly agenda presentation.
+ * Functional R06 Month Screen presentation.
  *
- * Renders all 28–31 civil-day slots as uninterrupted Monday–Sunday weekly agenda
- * sections from `monthScreenModel.ts` (`week.slots`), enforces non-interactive
- * Coming Soon / Unavailable states without leaking future slugs or IDs, and places
- * Monthly Discoveries below the agenda with the full-month goal last.
+ * Order: publication heading, Monthly Introduction and completion count, Monthly
+ * Discoveries (full-month goal last), then all 28–31 civil-day slots as uninterrupted
+ * Monday–Sunday weekly agenda sections from `monthScreenModel.ts` (`week.slots`).
+ * Coming Soon / Unavailable states stay non-interactive without leaking future slugs
+ * or IDs. Ordinary available Challenges carry no status badge (December 3, 2026, #534).
  */
 export function MonthScreenView({
   mode,
   month,
   weeks,
-  currentDate,
   showProvisionalNotice = true,
   completionSummary,
   discoveries,
@@ -89,7 +83,6 @@ export function MonthScreenView({
   onRetryProgress,
   onOpenChallenge,
   onOpenIntro,
-  onSelectYearMonth,
   onExit,
   exitLabel = 'Return to Today',
   activeEarnedCardDiscovery = null,
@@ -99,12 +92,6 @@ export function MonthScreenView({
   renderCardShare,
 }: MonthScreenViewProps) {
   const lastCardTriggerRef = useRef<HTMLButtonElement | null>(null)
-  const [jumpDraft, setJumpDraft] = useState<{ monthId: string; value: string }>({
-    monthId: month.monthId,
-    value: month.monthId,
-  })
-  const jumpValue = jumpDraft.monthId === month.monthId ? jumpDraft.value : month.monthId
-  const adjacent = getAdjacentYearMonths(month.monthId)
   const monthHeading = formatYearMonthHeading(month.monthId)
   const shortMonth = formatShortMonthName(month.monthId)
   const phaseLabel =
@@ -113,14 +100,6 @@ export function MonthScreenView({
       : month.phase === 'historical'
         ? 'Historical Month'
         : 'Current Month'
-
-  const handleJumpSubmit = (event: React.FormEvent) => {
-    event.preventDefault()
-    const clean = jumpValue.trim()
-    if (isValidYearMonth(clean)) {
-      onSelectYearMonth(clean)
-    }
-  }
 
   return (
     <div className="standard-page month-screen">
@@ -131,37 +110,6 @@ export function MonthScreenView({
           </button>
         )}
 
-        <nav className="month-switcher" aria-label="Switch publication month">
-          <button
-            type="button"
-            className="button button--secondary button--small"
-            onClick={() => onSelectYearMonth(adjacent.previous)}
-          >
-            <ArrowLeft size={15} aria-hidden="true" /> {adjacent.previous}
-          </button>
-          <form className="month-switcher__jump" onSubmit={handleJumpSubmit}>
-            <label htmlFor="month-jump-input" className="sr-only">
-              Select month (YYYY-MM)
-            </label>
-            <input
-              id="month-jump-input"
-              type="month"
-              value={jumpValue}
-              onChange={event => setJumpDraft({ monthId: month.monthId, value: event.target.value })}
-              aria-label="Jump to month"
-            />
-            <button type="submit" className="button button--secondary button--small">
-              Go
-            </button>
-          </form>
-          <button
-            type="button"
-            className="button button--secondary button--small"
-            onClick={() => onSelectYearMonth(adjacent.next)}
-          >
-            {adjacent.next} <ArrowRight size={15} aria-hidden="true" />
-          </button>
-        </nav>
       </div>
 
       <header className="month-header">
@@ -179,10 +127,9 @@ export function MonthScreenView({
               {mode === 'preview' ? 'Read Monthly Preview' : 'Read Monthly Introduction'}
             </button>
             {completionSummary && (
-              <div className="month-ticker" aria-label="Monthly completion progress">
-                <strong>{completionSummary.label}</strong>
-                <span>completed</span>
-              </div>
+              <p className="month-ticker" aria-label="Monthly completion progress">
+                <strong>{completionSummary.label}</strong> completed
+              </p>
             )}
           </div>
           {showProvisionalNotice && (
@@ -198,126 +145,16 @@ export function MonthScreenView({
         )}
       </header>
 
-      <section data-month-agenda={mode} className="month-calendar" aria-labelledby="month-calendar-heading">
-        <div className="month-calendar__header">
-          <h2 id="month-calendar-heading">Daily Challenges</h2>
-          <span>
-            {month.daysInMonth} days · {weeks.length} {weeks.length === 1 ? 'week' : 'weeks'}
-          </span>
-        </div>
-
-        {weeks.length === 0 ? (
-          <p className="month-calendar__empty">No daily Challenges are scheduled for this month.</p>
-        ) : (
-          <div className="month-weeks">
-            {weeks.map(week => {
-              const currentWeek = week.slots.some(slot => slot.date === currentDate)
-              const weekHeadingId = `month-week-${month.monthId}-${week.weekNumber}`
-              return (
-                <section
-                  key={week.weekNumber}
-                  className="month-week"
-                  data-current-week={currentWeek || undefined}
-                  aria-labelledby={weekHeadingId}
-                >
-                  <h3 id={weekHeadingId} className="month-week__title" tabIndex={currentWeek ? -1 : undefined}>
-                    Week {week.weekNumber} · {week.label}
-                  </h3>
-
-                  <ol className="month-week__agenda">
-                    {week.slots.map(slot => {
-                      const displayTitle =
-                        slot.status === 'noChallenge'
-                          ? 'No Challenge scheduled'
-                          : slot.status === 'unavailable'
-                            ? 'Challenge unavailable'
-                            : (slot.title ?? 'Daily Challenge')
-                      const fullDateLabel = `${slot.weekdayLabel}, ${shortMonth} ${slot.dayOfMonth}, ${month.year}`
-
-                      const rowContent = (
-                        <div className="month-day__content">
-                          <div className="month-day__meta">
-                            <time className="month-day__date" dateTime={slot.date}>
-                              <span className="month-day__weekday">{slot.weekdayLabel},</span>{' '}
-                              <strong className="month-day__calendar-day">
-                                {shortMonth} {slot.dayOfMonth}, {month.year}
-                              </strong>
-                            </time>
-                            <span className={`month-day__badge month-day__badge--${slot.status}`}>
-                              <SlotStatusIcon status={slot.status} />
-                              {slot.statusLabel}
-                            </span>
-                          </div>
-                          <div className="month-day__body">
-                            <span className="month-day__title">{displayTitle}</span>
-                            {slot.previouslyCompleted && (
-                              <small className="month-day__note">Previously completed</small>
-                            )}
-                          </div>
-                        </div>
-                      )
-
-                      if (slot.interactive && slot.slug && slot.challengeId?.startsWith('cms:')) {
-                        const slug = slot.slug
-                        const documentId = slot.challengeId.slice('cms:'.length)
-                        return (
-                          <li key={slot.date} className="month-week__item">
-                            <button
-                              type="button"
-                              className={`month-day month-day--${slot.status}`}
-                              aria-label={`${fullDateLabel}: ${displayTitle}, ${slot.statusLabel}`}
-                              onClick={() => onOpenChallenge(slug, documentId)}
-                            >
-                              {rowContent}
-                              <ChevronRight
-                                className="month-day__chevron"
-                                size={16}
-                                aria-hidden="true"
-                              />
-                            </button>
-                          </li>
-                        )
-                      }
-
-                      return (
-                        <li key={slot.date} className="month-week__item">
-                          <div
-                            className={`month-day month-day--${slot.status} month-day--locked`}
-                            role="group"
-                            aria-label={`${monthHeading}, ${slot.weekdayLabel} ${slot.dayOfMonth}: ${displayTitle}, ${slot.statusLabel}.${slot.previouslyCompleted ? ' Previously completed.' : ''} Not available to open.`}
-                            aria-disabled="true"
-                          >
-                            {rowContent}
-                          </div>
-                        </li>
-                      )
-                    })}
-                  </ol>
-                </section>
-              )
-            })}
-          </div>
-        )}
-      </section>
-
       {mode === 'detail' && (
         <section className="month-discoveries" aria-labelledby="month-discoveries-heading">
           <div className="month-discoveries__header">
-            <div>
-              <p className="eyebrow">MONTHLY DISCOVERIES</p>
-              <h2 id="month-discoveries-heading">Thematic &amp; Full-Month Goals</h2>
-            </div>
+            <h2 id="month-discoveries-heading">Monthly Discoveries</h2>
             {progressLoading && (
               <span className="month-discoveries__syncing" role="status" aria-live="polite">
                 Updating progress…
               </span>
             )}
           </div>
-
-          <p className="month-discoveries__intro">
-            Goals update silently as you finish Challenges. Unearned card artwork and qualifying
-            Challenge locations stay hidden.
-          </p>
 
           {progressError && (
             <div className="month-discoveries__error" role="status">
@@ -331,7 +168,7 @@ export function MonthScreenView({
           )}
 
           {discoveries.length === 0 ? (
-            <p className="month-discoveries__empty">No monthly discoveries configured for this month.</p>
+            <p className="month-discoveries__empty">No Monthly Discoveries for this month.</p>
           ) : (
             <div className="month-discoveries__list">
               {discoveries.map(discovery => {
@@ -427,6 +264,108 @@ export function MonthScreenView({
           )}
         </section>
       )}
+
+      <section data-month-agenda={mode} className="month-calendar" aria-labelledby="month-calendar-heading">
+        <div className="month-calendar__header">
+          <h2 id="month-calendar-heading">Daily Challenges</h2>
+          <span>
+            {month.daysInMonth} days · {weeks.length} {weeks.length === 1 ? 'week' : 'weeks'}
+          </span>
+        </div>
+
+        {weeks.length === 0 ? (
+          <p className="month-calendar__empty">No daily Challenges are scheduled for this month.</p>
+        ) : (
+          <div className="month-weeks">
+            {weeks.map(week => {
+              const weekHeadingId = `month-week-${month.monthId}-${week.weekNumber}`
+              return (
+                <section
+                  key={week.weekNumber}
+                  className="month-week"
+                  aria-labelledby={weekHeadingId}
+                >
+                  <h3 id={weekHeadingId} className="month-week__title" >
+                    Week {week.weekNumber} · {week.label}
+                  </h3>
+
+                  <ol className="month-week__agenda">
+                    {week.slots.map(slot => {
+                      const displayTitle =
+                        slot.status === 'noChallenge'
+                          ? 'No Challenge scheduled'
+                          : slot.status === 'unavailable'
+                            ? 'Challenge unavailable'
+                            : (slot.title ?? 'Daily Challenge')
+                      const fullDateLabel = `${slot.weekdayLabel}, ${shortMonth} ${slot.dayOfMonth}, ${month.year}`
+
+                      const rowContent = (
+                        <div className="month-day__content">
+                          <div className="month-day__meta">
+                            <time className="month-day__date" dateTime={slot.date}>
+                              <span className="month-day__weekday">{slot.weekdayLabel},</span>{' '}
+                              <strong className="month-day__calendar-day">
+                                {shortMonth} {slot.dayOfMonth}
+                              </strong>
+                            </time>
+                            {slot.status !== 'available' && (
+                              <span className={`month-day__badge month-day__badge--${slot.status}`}>
+                                <SlotStatusIcon status={slot.status} />
+                                {slot.statusLabel}
+                              </span>
+                            )}
+                          </div>
+                          <div className="month-day__body">
+                            <span className="month-day__title">{displayTitle}</span>
+                            {slot.previouslyCompleted && (
+                              <small className="month-day__note">Previously completed</small>
+                            )}
+                          </div>
+                        </div>
+                      )
+
+                      if (slot.interactive && slot.slug && slot.challengeId?.startsWith('cms:')) {
+                        const slug = slot.slug
+                        const documentId = slot.challengeId.slice('cms:'.length)
+                        return (
+                          <li key={slot.date} className="month-week__item">
+                            <button
+                              type="button"
+                              className={`month-day month-day--${slot.status}`}
+                              aria-label={`${fullDateLabel}: ${displayTitle}, ${slot.statusLabel}`}
+                              onClick={() => onOpenChallenge(slug, documentId)}
+                            >
+                              {rowContent}
+                              <ChevronRight
+                                className="month-day__chevron"
+                                size={16}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </li>
+                        )
+                      }
+
+                      return (
+                        <li key={slot.date} className="month-week__item">
+                          <div
+                            className={`month-day month-day--${slot.status} month-day--locked`}
+                            role="group"
+                            aria-label={`${monthHeading}, ${slot.weekdayLabel} ${slot.dayOfMonth}: ${displayTitle}, ${slot.statusLabel}.${slot.previouslyCompleted ? ' Previously completed.' : ''} Not available to open.`}
+                            aria-disabled="true"
+                          >
+                            {rowContent}
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                </section>
+              )
+            })}
+          </div>
+        )}
+      </section>
 
       {mode === 'detail'
         && activeEarnedCardDiscovery?.isEarned

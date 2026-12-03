@@ -55,11 +55,11 @@ export const GUIDED_TUTORIAL_STEPS: readonly GuidedTutorialStep[] = [
     destinationLabel: 'Library',
     heading: 'Library',
     summary:
-      'Open Foundations, Resources, and past months.',
+      'Open Foundations, Resources, Ministry News, and past months.',
     controlsSummary:
-      'Use Library to open Foundations, Resources, and past months.',
+      'Use Library to open Foundations, Resources, Ministry News, and past months.',
     nonvisualGuidance:
-      'In the primary navigation bar, select the Library tab for Foundations, Resources, and past months.',
+      'In the primary navigation bar, select the Library tab for Foundations, Resources, Ministry News, and past months.',
   },
   {
     tab: 'collections',
@@ -74,16 +74,16 @@ export const GUIDED_TUTORIAL_STEPS: readonly GuidedTutorialStep[] = [
       'In the primary navigation bar, select the Collections tab to access your Field Notebook and Saved Scripture.',
   },
   {
-    tab: 'more',
-    targetId: 'tab-more',
-    destinationLabel: 'More',
-    heading: 'More',
+    tab: 'settings',
+    targetId: 'tab-settings',
+    destinationLabel: 'Settings',
+    heading: 'Settings',
     summary:
-      'Read Ministry News, check Account & Progress, choose an appearance, or replay the Introduction and App Tutorial.',
+      'Check Account & Progress, choose an appearance, or replay the Introduction and App Tutorial.',
     controlsSummary:
-      'Use More for Ministry News, Account & Progress, About Bibleberry, Review Introduction, App Tutorial, and appearance.',
+      'Use Settings for Account & Progress, appearance, About Bibleberry, Review Introduction, and App Tutorial.',
     nonvisualGuidance:
-      'In the primary navigation bar, select the More tab for Ministry News, Account & Progress, appearance, and replaying the Introduction or App Tutorial.',
+      'In the primary navigation bar, select the Settings tab for Account & Progress, appearance, and replaying the Introduction or App Tutorial.',
   },
 ] as const
 

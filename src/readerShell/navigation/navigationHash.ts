@@ -27,8 +27,11 @@ const tabHashes: Record<ReaderTab, string> = {
   today: '#/',
   library: buildLibraryRoute(),
   collections: '#/collections',
-  more: '#/more',
+  settings: '#/settings',
 }
+
+// Settings replaced More on December 3, 2026 (#534). Earlier links still open Settings.
+const RETIRED_MORE_HASH = '#/more'
 
 /** Only the existing Harbor Signal parser interprets Month/Challenge URL syntax. */
 export function parseNavigationHash(hash: string, options: NavigationRouteOptions): NavigationHashTarget {
@@ -44,14 +47,14 @@ export function parseNavigationHash(hash: string, options: NavigationRouteOption
     case 'library': return { kind: 'tab', tab: 'library' }
     case 'notebook': return { kind: 'tab', tab: 'collections', route: { kind: 'notebook' } }
     case 'savedScripture': return { kind: 'tab', tab: 'collections', route: { kind: 'savedScripture' } }
-    case 'news': return { kind: 'tab', tab: 'more', route: { kind: 'news', category: parseNewsCategoryQuery(hash) } }
+    case 'news': return { kind: 'tab', tab: 'library', route: { kind: 'news', category: parseNewsCategoryQuery(hash) } }
   }
 
   if (hash === '' || hash === '#' || hash === tabHashes.today || /^#\/(?:teaching|entry)\/[\w.-]+$/.test(hash)) {
     return { kind: 'tab', tab: 'today' }
   }
   if (hash === tabHashes.collections) return { kind: 'tab', tab: 'collections' }
-  if (hash === tabHashes.more) return { kind: 'tab', tab: 'more' }
+  if (hash === tabHashes.settings || hash === RETIRED_MORE_HASH) return { kind: 'tab', tab: 'settings' }
   return { kind: 'invalid', challenge: /^#\/challenge(?:[/?]|$)/.test(hash) }
 }
 

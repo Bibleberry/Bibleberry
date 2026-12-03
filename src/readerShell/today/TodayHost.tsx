@@ -7,7 +7,7 @@ import {
   type MonthDetailResult,
   type MonthGatewayProvider,
 } from '../../cms/reader/monthProvider.ts'
-import { formatYearMonthHeading } from '../../components/month/monthScreenModel.ts'
+import { formatCivilDateHeading, formatYearMonthHeading } from '../../components/month/monthScreenModel.ts'
 import { defaultGuestParticipationStore } from '../../participation/defaultGuestStore.ts'
 import type { ReaderParticipationStore } from '../../participation/store.ts'
 import type { CanonicalAwardId } from '../../participation/types.ts'
@@ -178,7 +178,9 @@ export function TodayHost({
           data-testid={context ? 'r06-today-authorized-date' : undefined}
           aria-hidden={context ? undefined : true}
         >
-          {context?.authorizedLocalDate ?? null}
+          {context ? (
+            <time dateTime={context.authorizedLocalDate}>{formatCivilDateHeading(context.authorizedLocalDate)}</time>
+          ) : null}
         </p>
         <h1 ref={todayHeadingRef} tabIndex={-1}>Today</h1>
       </header>

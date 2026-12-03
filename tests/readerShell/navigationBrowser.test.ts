@@ -75,7 +75,7 @@ function browser(hash = '', auth?: ChallengeAuthorization) {
     get address() { return entries[index] },
     apply,
     act(action: NavigationAction) { return apply(applyNavigationAction(navigation, action)) },
-    go(delta: -1 | 1, authorization?: ChallengeAuthorization) {
+    go(delta: number, authorization?: ChallengeAuthorization) {
       assert.ok(index + delta >= 0 && index + delta < entries.length)
       index += delta
       return restore(authorization)
@@ -100,8 +100,11 @@ test('recognizes existing Month, Challenge, collection and News hashes and legac
     ['#/library/', { kind: 'tab', tab: 'library' }],
     ['#/field-notebook/', { kind: 'tab', tab: 'collections', route: notebook }],
     ['#/savedScripture', { kind: 'tab', tab: 'collections', route: { kind: 'savedScripture' } }],
-    ['#/ministry-news/?category=monthlyPreview', { kind: 'tab', tab: 'more', route: { kind: 'news', category: 'monthlyPreview' } }],
-    ['#/news?category=unknown', { kind: 'tab', tab: 'more', route: { kind: 'news', category: 'all' } }],
+    ['#/ministry-news/?category=monthlyPreview', { kind: 'tab', tab: 'library', route: { kind: 'news', category: 'monthlyPreview' } }],
+    ['#/news?category=unknown', { kind: 'tab', tab: 'library', route: { kind: 'news', category: 'all' } }],
+    ['#/settings', { kind: 'tab', tab: 'settings' }],
+    // Settings replaced More; earlier More links open Settings.
+    ['#/more', { kind: 'tab', tab: 'settings' }],
   ] as const
   for (const [hash, target] of cases) assert.deepEqual(parseNavigationHash(hash, options), target, hash)
   const disabled = { ...options, monthScreenEnabled: false, releasedChallengeRouteEnabled: false, newsReaderEnabled: false }
@@ -154,15 +157,16 @@ test('Back, Forward and reload restore the visited frame, latest other tabs and 
   assert.deepEqual(app.state.stacks.today, [month])
   assert.equal(ready(app.restore()).history.type, 'none')
 
-  app.act({ type: 'selectTab', tab: 'today' })
-  assert.deepEqual(activeRoute(app.state), month)
-  assert.equal(activeRestoration(app.state)?.scrollTop, 420)
+  // Selecting a primary tab opens its landing; Back still returns through the recorded frames.
   app.act({ type: 'selectTab', tab: 'today' })
   assert.deepEqual(activeRoute(app.state), today)
   assert.equal(activeRestoration(app.state)?.scrollTop, 0)
   app.go(-1)
+  assert.deepEqual(activeRoute(app.state), gallery)
+  app.go(-3)
   assert.deepEqual(activeRoute(app.state), month)
-  app.go(1)
+  assert.equal(activeRestoration(app.state)?.scrollTop, 420)
+  app.go(4)
   assert.deepEqual(activeRoute(app.state), today)
   assert.deepEqual(activeRoute(browser().state), today)
 })
@@ -267,8 +271,8 @@ test('a hash alone never opens a Challenge and malformed or unsupported routes r
   }
 })
 
-test('guided spotlight updates replace their entry, and Back and Close return to the same More view', () => {
-  const app = browser('#/more')
+test('guided spotlight updates replace their entry, and Back and Close return to the same Settings view', () => {
+  const app = browser('#/settings')
   app.act({ type: 'saveRestoration', value: { scrollTop: 44 } })
   const original = app.address
   assert.equal(app.act({ type: 'openTutorial' }), 'push')
@@ -322,10 +326,10 @@ test('cold native ingress takes the current entry without adding a Today visit b
 })
 
 test('keeps native duplicate handling and rejects unavailable, mismatched, or external Month outcomes safely', () => {
-  const app = browser('#/more')
+  const app = browser('#/settings')
   const duplicate = { status: 'ignoredDuplicate', rawUrl: sourceEvent.rawUrl, sourceEvent } as const
   assert.equal(app.apply(applyNativeIngress(app.navigation, duplicate, options)), 'none')
-  assert.equal(app.state.activeTab, 'more')
+  assert.equal(app.state.activeTab, 'settings')
   const cases = [
     [{ status: 'unavailable', outcome: createUnavailableContentOutcome('contentNotReleased'), sourceEvent }, 'challengeUnavailable'],
     [{ ...nativeChallenge, internalHash: '#/challenge/different-teaching' }, 'challengeUnavailable'],

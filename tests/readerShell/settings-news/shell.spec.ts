@@ -102,21 +102,26 @@ async function useNewsGateway(page: Page) {
 const back = (page: Page) => page.getByRole('button', { name: 'Return to previous screen' })
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Primary navigation' })
 
+const libraryNews = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Ministry News' })
+
 for (const [width, textSize] of [[320, 200], [375, 100]] as const) {
-  test(`G09 J7 opens the authorized feature with keyboard and restores context at ${width}px and ${textSize}% text`, async ({ page }) => {
+  test(`G09 J7 opens an authorized Library News article with keyboard and restores context at ${width}px and ${textSize}% text`, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 })
     const feed = await useNewsGateway(page)
-    await page.goto(url + '#/more')
+    await page.goto(url + '#/library')
     await page.addStyleTag({ content: `html { font-size: ${textSize}%; }` })
 
-    const feature = page.getByRole('button', { name: latestTitle })
-    await expect(feature).toBeVisible()
+    const entry = libraryNews(page)
+    await entry.focus()
+    await entry.press('Enter')
+    const article = page.getByRole('button', { name: latestTitle })
+    await expect(article).toBeVisible()
     await expect(page.getByText(embargoed.title)).toHaveCount(0)
     await expect(page.getByText(latestBody)).toHaveCount(0)
     const viewport = page.locator('.r06-viewport')
     await expect.poll(() => viewport.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
-    await feature.focus()
-    await feature.press('Enter')
+    await article.focus()
+    await article.press('Enter')
 
     await expect(page.getByRole('heading', { name: latestTitle, level: 1 })).toBeVisible()
     await expect(page.getByText(latestBody)).toBeVisible()
@@ -125,9 +130,11 @@ for (const [width, textSize] of [[320, 200], [375, 100]] as const) {
     await expect(page.getByRole('main')).toHaveCount(1)
     await expect.poll(() => viewport.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
     await back(page).press('Enter')
-    await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
-    await expect(feature).toBeFocused()
-    expect(feed.requests.filter(request => request.search === '').length).toBeGreaterThanOrEqual(3)
+    await expect(article).toBeFocused()
+    await back(page).press('Enter')
+    await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
+    await expect(entry).toBeFocused()
+    expect(feed.requests.filter(request => request.search === '').length).toBeGreaterThanOrEqual(2)
     const session = await page.evaluate(key => sessionStorage.getItem(key), navigationKey)
     expect(session).not.toContain(latestBody)
     expect(session).not.toContain(latestTitle)
@@ -137,8 +144,8 @@ for (const [width, textSize] of [[320, 200], [375, 100]] as const) {
 
 test('filters the shared feed, retries failures, and returns from an article to its selected category', async ({ page }) => {
   const feed = await useNewsGateway(page)
-  await page.goto(url + '#/more')
-  await page.getByRole('button', { name: 'Ministry News' }).click()
+  await page.goto(url + '#/library')
+  await libraryNews(page).click()
   await expect(page.getByRole('article').getByRole('heading')).toHaveText([latestTitle, olderTitle])
   await page.getByRole('tab', { name: 'All News' }).click()
   await expect(page.getByRole('button', { name: latestTitle })).toBeVisible()
@@ -162,39 +169,55 @@ test('filters the shared feed, retries failures, and returns from an article to 
   await expect(page.getByRole('tab', { name: 'Announcements' })).toHaveAttribute('aria-selected', 'true')
   await expect(announcement).toBeFocused()
   await back(page).click()
-  await expect(page.getByRole('button', { name: 'Ministry News' })).toBeFocused()
+  await expect(libraryNews(page)).toBeFocused()
 })
 
-test('keeps More entries available with empty or failed News and suppresses a withdrawn article on open and reload', async ({ page }) => {
+test('distinguishes empty from failed News, suppresses a withdrawn article on open and reload, and keeps Settings free of News', async ({ page }) => {
   const feed = await useNewsGateway(page)
-  await page.goto(url + '#/more')
-  const feature = page.getByRole('button', { name: latestTitle })
-  await expect(feature).toBeVisible()
+  await page.goto(url + '#/library')
+  await libraryNews(page).click()
+  const article = page.getByRole('button', { name: latestTitle })
+  await expect(article).toBeVisible()
   feed.documents = [{ ...latest, withdrawn: true }, embargoed]
-  await feature.click()
+  await article.click()
   await expect(page.getByText('This article is unavailable.')).toBeVisible()
   await expect(page.getByText(latestTitle)).toHaveCount(0)
   await expect(page.getByText(latestBody)).toHaveCount(0)
   await page.reload()
   await expect(page.getByText('This article is unavailable.')).toBeVisible()
   await back(page).click()
-  await expect(page.getByText('No ministry news has been published yet.')).toBeVisible()
+  // Genuinely empty content is not a delivery failure.
+  await expect(page.getByText('No articles available')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  feed.fail = true
+  await page.reload()
+  await expect(page.getByRole('alert')).toContainText('Unable to Load Ministry News')
+  feed.fail = false
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByText('No articles available')).toBeVisible()
 
-  // Podcasts & Resources moved to Library; appearance is an inline choice on More.
-  await expect(page.getByText(/Podcasts|Appearance & Settings/)).toHaveCount(0)
+  await nav(page).getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page).toHaveURL(/#\/settings$/)
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true, level: 1 })).toBeVisible()
+  await expect(page.getByRole('main').getByRole('button', { name: 'Ministry News' })).toHaveCount(0)
+  await expect(page.getByText(/Podcasts|Appearance & Settings|Latest Ministry News/)).toHaveCount(0)
   await expect(page.getByRole('group', { name: 'Appearance' })).toBeVisible()
   await expect(page.getByText('Account & Progress')).toBeVisible()
   await expect(page.getByText('App Tutorial')).toBeVisible()
   await expect(page.getByRole('link')).toHaveCount(0)
-  feed.fail = true
   await page.getByRole('button', { name: 'About Bibleberry' }).click()
   await expect(page.getByText('Bibleberry is offered by Spiritually Hungry.')).toBeVisible()
-  await page.getByRole('button', { name: 'Back to More' }).click()
-  await expect(page.getByRole('alert')).toHaveText('Unable to load ministry news.')
-  await expect(page.getByRole('button', { name: 'Ministry News' })).toBeVisible()
-  feed.fail = false
-  await page.getByRole('button', { name: 'Retry' }).click()
-  await expect(page.getByText('No ministry news has been published yet.')).toBeVisible()
+  await page.getByRole('button', { name: 'Back to Settings' }).click()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true, level: 1 })).toBeVisible()
+})
+
+test('earlier More links open Settings', async ({ page }) => {
+  await useNewsGateway(page)
+  await page.goto(url + '#/more')
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true, level: 1 })).toBeVisible()
+  await expect(page).toHaveURL(/#\/settings$/)
+  await expect(nav(page).getByRole('button', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(nav(page).getByRole('button', { name: 'More' })).toHaveCount(0)
 })
 
 test('opens the same News index from Today and returns to Today after filtering', async ({ page }) => {
@@ -229,7 +252,7 @@ test('replays the Introduction and saves the reminder only after an explicit suc
       if (localStorage.getItem(key) === null) localStorage.setItem(key, value)
     }
   }, [[READER_PROFILE_STORAGE_KEY, profileBefore], [participationKey, storedProgress]])
-  await page.goto(url + '#/more')
+  await page.goto(url + '#/settings')
   const replay = page.getByRole('button', { name: 'Review Introduction' })
 
   await replay.click()

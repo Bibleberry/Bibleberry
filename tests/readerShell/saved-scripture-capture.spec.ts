@@ -331,7 +331,7 @@ async function mockGateway(
 }
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Primary navigation' })
-const selectTab = (page: Page, label: 'Today' | 'Library' | 'Collections' | 'More') =>
+const selectTab = (page: Page, label: 'Today' | 'Library' | 'Collections' | 'Settings') =>
   nav(page).getByRole('button', { name: label, exact: true }).click()
 
 async function readParticipationRaw(page: Page) {
@@ -547,7 +547,7 @@ test('withholds capture on embargoed/unauthorized/preview-withheld routes and di
 
   // Advance preview reached through authorized News preview link withholds Welcome screen and its Scripture block
   await page.goto(url)
-  await selectTab(page, 'More')
+  await selectTab(page, 'Library')
   await page.getByRole('button', { name: 'Ministry News', exact: true }).click()
   await page.getByRole('link', { name: /Preview December 2026/ }).click()
   await expect(page.getByRole('heading', { name: 'December preview overview' })).toBeVisible()

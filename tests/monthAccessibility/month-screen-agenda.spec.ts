@@ -380,8 +380,8 @@ test.describe('Copper Meadow — Functional R06 Month Screen weekly agenda', () 
           'Week 5 · Nov 23–29',
           'Week 6 · Nov 30',
         ],
-        firstDateText: 'Sun, Nov 1, 2026',
-        lastDateText: 'Mon, Nov 30, 2026',
+        firstDateText: 'Sun, Nov 1',
+        lastDateText: 'Mon, Nov 30',
       },
       {
         ym: '2098-02',
@@ -394,8 +394,8 @@ test.describe('Copper Meadow — Functional R06 Month Screen weekly agenda', () 
           'Week 4 · Feb 17–23',
           'Week 5 · Feb 24–28',
         ],
-        firstDateText: 'Sat, Feb 1, 2098',
-        lastDateText: 'Fri, Feb 28, 2098',
+        firstDateText: 'Sat, Feb 1',
+        lastDateText: 'Fri, Feb 28',
       },
       {
         ym: '2096-02',
@@ -408,8 +408,8 @@ test.describe('Copper Meadow — Functional R06 Month Screen weekly agenda', () 
           'Week 4 · Feb 20–26',
           'Week 5 · Feb 27–29',
         ],
-        firstDateText: 'Wed, Feb 1, 2096',
-        lastDateText: 'Wed, Feb 29, 2096',
+        firstDateText: 'Wed, Feb 1',
+        lastDateText: 'Wed, Feb 29',
       },
       {
         ym: '2098-03',
@@ -423,8 +423,8 @@ test.describe('Copper Meadow — Functional R06 Month Screen weekly agenda', () 
           'Week 5 · Mar 24–30',
           'Week 6 · Mar 31',
         ],
-        firstDateText: 'Sat, Mar 1, 2098',
-        lastDateText: 'Mon, Mar 31, 2098',
+        firstDateText: 'Sat, Mar 1',
+        lastDateText: 'Mon, Mar 31',
       },
     ]
 
@@ -597,7 +597,8 @@ test.describe('Copper Meadow — Functional R06 Month Screen weekly agenda', () 
     await expect(day1.locator('.month-day__badge')).toHaveText('Completed')
     await expect(day2.locator('.month-day__badge')).toHaveText('In progress')
     await expect(day3.locator('.month-day__badge')).toHaveText('Continue')
-    await expect(day4.locator('.month-day__badge')).toHaveText('Available')
+    // An ordinary available Challenge needs no status badge (#534).
+    await expect(day4.locator('.month-day__badge')).toHaveCount(0)
     await expect(day4.locator('.month-day__title')).toHaveText(LONG_AVAILABLE_TITLE)
 
     await expect(day5).toHaveAttribute('aria-disabled', 'true')
@@ -977,7 +978,7 @@ test.describe('Copper Meadow — Functional R06 Month Screen weekly agenda', () 
     await expect(page.getByText('Loading May 2098…')).toBeVisible()
     await dismissIntroIfShown(page, 'May 2098 No Discoveries')
     await expect(page.locator('.month-header .eyebrow')).toContainText('May 2098 · Historical Month')
-    await expect(page.getByText('No monthly discoveries configured for this month.')).toBeVisible()
+    await expect(page.getByText('No Monthly Discoveries for this month.')).toBeVisible()
     await expect(page.locator('.month-day')).toHaveCount(31)
 
     // 4. Validation error context

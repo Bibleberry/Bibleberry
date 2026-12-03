@@ -25,7 +25,7 @@ export function AppearanceControl({ store }: { readonly store: ReaderProfileStor
   }
 
   return (
-    <fieldset className="r06-appearance" data-testid="more-appearance" disabled={!writable}>
+    <fieldset className="r06-appearance" data-testid="settings-appearance" disabled={!writable}>
       <legend>Appearance</legend>
       <div className="r06-appearance__options">
         {options.map(({ mode, label }) => (

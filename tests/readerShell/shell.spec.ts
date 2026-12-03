@@ -185,7 +185,7 @@ test('uses one responsive and keyboard-accessible set of four primary controls',
   await mockGateway(page)
   await page.goto(readerUrl())
   const nav = primaryNav(page)
-  await expect(nav.getByRole('button')).toHaveText(['Today', 'Library', 'Collections', 'More'])
+  await expect(nav.getByRole('button')).toHaveText(['Today', 'Library', 'Collections', 'Settings'])
   await expect(nav.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-current', 'page')
   const monthLink = page.getByTestId('today-current-month-link')
   await expect(monthLink).toBeVisible()
@@ -216,7 +216,7 @@ test('uses one responsive and keyboard-accessible set of four primary controls',
   expect(await page.evaluate(() => localStorage.getItem('bibleberry-prototype-v1'))).toBeNull()
 })
 
-test('acknowledges Discoveries when returning to the retained Notebook after earning a Card on Today', async ({ page }) => {
+test('acknowledges Discoveries when reopening the retained Notebook after earning a Card on Today', async ({ page }) => {
   await mockGateway(page)
   await page.goto(readerUrl())
   await selectTab(page, 'Collections')
@@ -233,7 +233,11 @@ test('acknowledges Discoveries when returning to the retained Notebook after ear
   })
   expect((await participation(page)).notebookAcknowledgedAwardIds).toBeUndefined()
 
+  // Selecting Collections opens its landing (#534); the Notebook is reopened from there.
   await selectTab(page, 'Collections')
+  await expect(page.getByRole('heading', { name: 'Collections', level: 1 })).toBeVisible()
+  expect((await participation(page)).notebookAcknowledgedAwardIds).toBeUndefined()
+  await page.getByRole('button', { name: 'Field Notebook' }).click()
   await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
   const card = page.getByRole('button', { name: new RegExp(currentThematicEarnedCard.title) })
   await expect(card.getByText('New', { exact: true })).toBeVisible()
@@ -318,8 +322,9 @@ test('J6 Collections previews only persisted earned Cards and keeps Notebook and
   const notebookCard = november.getByRole('button')
   await notebookCard.focus()
 
-  await selectTab(page, 'More')
-  await selectTab(page, 'Collections')
+  // Back returns to the Field Notebook the reader left; the tab itself opens Collections.
+  await selectTab(page, 'Settings')
+  await page.goBack()
   await expect(notebookCard).toBeFocused()
   await main.getByRole('button', { name: 'Back to Collections' }).click()
   await expect(notebookEntry).toBeFocused()
@@ -335,8 +340,8 @@ test('J6 Collections previews only persisted earned Cards and keeps Notebook and
   await byBook.click()
   const johnBook = main.getByRole('button', { name: 'John: 1 saved reference' })
   await johnBook.focus()
-  await selectTab(page, 'More')
-  await selectTab(page, 'Collections')
+  await selectTab(page, 'Settings')
+  await page.goBack()
   await expect(byBook).toHaveAttribute('aria-pressed', 'true')
   await expect(johnBook).toBeFocused()
   await main.getByRole('button', { name: 'Back to Collections' }).click()
@@ -482,7 +487,7 @@ test('J6 keeps Collections truthful when progress reconciliation fails after Fin
   expect((await participation(page)).earnedAwards).toEqual(afterRecovery.earnedAwards)
 })
 
-test('retains each tab’s screen, scroll, and focus and resets the selected tab on reselection', async ({ page }) => {
+test('primary tabs open their landing screens while Back restores the screen, scroll and focus the reader left', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 460 })
   await mockGateway(page)
   await page.goto(readerUrl())
@@ -497,14 +502,33 @@ test('retains each tab’s screen, scroll, and focus and resets the selected tab
   await viewport.evaluate(element => { element.scrollTop = 100 })
   await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(100)
 
-  await selectTab(page, 'More')
+  await selectTab(page, 'Library')
   await page.getByRole('button', { name: 'Ministry News' }).click()
   await expect(page.getByRole('heading', { name: 'Ministry News' })).toBeVisible()
   await expect(page.getByText('Test ministry announcement')).toBeVisible()
   await page.getByRole('tab', { name: 'Announcements' }).click()
   await expect(page).toHaveURL(/#\/news\?category=announcement$/)
 
+  // Choosing Collections opens its landing, not the Field Notebook visited earlier.
   await selectTab(page, 'Collections')
+  await expect(page).toHaveURL(/#\/collections$/)
+  await expect(page.getByRole('heading', { name: 'Collections', exact: true })).toBeVisible()
+  await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(0)
+
+  // Choosing Library opens its landing, not Ministry News.
+  await selectTab(page, 'Library')
+  await expect(page).toHaveURL(/#\/library$/)
+  await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
+
+  // Browser Back still returns through each screen the reader actually visited.
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Collections', exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(/#\/news\?category=announcement$/)
+  await expect(page.getByRole('tab', { name: 'Announcements' })).toHaveAttribute('aria-selected', 'true')
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
+  await page.goBack()
   await expect(page).toHaveURL(/#\/notebook$/)
   await expect(notebookBack).toBeFocused()
   await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(100)
@@ -516,9 +540,6 @@ test('retains each tab’s screen, scroll, and focus and resets the selected tab
   await expect(page.getByRole('heading', { name: 'Saved Scripture', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Back to Collections' }).click()
   await expect(page.getByRole('heading', { name: 'Collections' })).toBeVisible()
-
-  await selectTab(page, 'More')
-  await expect(page.getByRole('tab', { name: 'Announcements' })).toHaveAttribute('aria-selected', 'true')
 })
 
 test('opens a Month teaching, restores scroll and unfinished progress, and preserves earned credit on reread', async ({ page }) => {
@@ -610,11 +631,11 @@ test('restores browser entries and safely handles invalid routes and a failed ga
   await expect(page).toHaveURL(/#\/notebook$/)
   await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
   expect(await page.evaluate(() => window.history.state.unrelated)).toBe('preserved')
-  await selectTab(page, 'More')
+  await selectTab(page, 'Library')
   await page.getByRole('button', { name: 'Ministry News' }).click()
   await expect(page).toHaveURL(/#\/news$/)
   await page.goBack()
-  await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
   await page.goBack()
   await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
   await page.goForward()
@@ -1262,14 +1283,12 @@ test('completes the connected M1a current-Month walkthrough with context restora
   await expect(primaryNav(page)).toBeVisible()
 
   const viewport = page.locator('.r06-viewport')
-  // The gateway authorizes November 15 while the device clock says November 3.
-  const currentWeek = page.getByRole('heading', { name: /^Week 3 ·/ })
-  await expect(currentWeek).toBeFocused()
-  await expect.poll(() => currentWeek.evaluate(heading => {
-    const week = heading.closest('section')!
-    const scroller = week.closest('.r06-viewport')!
-    return Math.abs(week.getBoundingClientRect().top - scroller.getBoundingClientRect().top)
-  })).toBeLessThanOrEqual(1)
+  // A newly opened Month starts at its heading, with Monthly Discoveries above the Challenge list.
+  await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(0)
+  const discoveriesRegion = page.getByRole('region', { name: 'Monthly Discoveries' })
+  const challengesRegion = page.getByRole('region', { name: 'Daily Challenges' })
+  const discoveriesTop = (await discoveriesRegion.boundingBox())!.y
+  expect(discoveriesTop).toBeLessThan((await challengesRegion.boundingBox())!.y)
 
   // Before finishing: ticker is 0 of 30, unearned discoveries show title + progress only with zero Card art, and Coming Soon is locked
   const ticker = page.getByLabel('Monthly completion progress')
@@ -1315,7 +1334,7 @@ test('completes the connected M1a current-Month walkthrough with context restora
   await expect(page.getByRole('button', { name: /Open earned Scripture card: November Reading Card/ })).toBeVisible()
   await expect(page.locator('.month-discovery--full .month-discovery__earned-card')).toHaveCount(0)
 
-  // Tab switching across Library, Collections (Field Notebook), More, and back to Today restores the nested Month Screen & scroll
+  // Choosing primary tabs opens their landing screens, including Today.
   await selectTab(page, 'Library')
   await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
   await selectTab(page, 'Collections')
@@ -1323,24 +1342,28 @@ test('completes the connected M1a current-Month walkthrough with context restora
   await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
   await expect(page.getByText('1 Challenge Completed', { exact: true })).toBeVisible()
   await expect(page.getByRole('main').getByText(currentThematicEarnedCard.title)).toBeVisible()
-  await selectTab(page, 'More')
-  await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
+  await selectTab(page, 'Settings')
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
 
   await selectTab(page, 'Today')
-  await expect(page).toHaveURL(new RegExp(`#/month/${currentMonthId}$`))
-  await expect(page.getByRole('heading', { name: currentMonthTitle, exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: /unavailable/i })).toHaveCount(0)
-  await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(scrollTop)
-
-  // Re-tapping the active Today tab resets to Today landing; Back/Forward and reload never strand legitimate visits on unavailable
-  await selectTab(page, 'Today')
+  await expect(page).toHaveURL(/#\/$/)
   await expect(page.getByTestId('r06-today-landing')).toBeVisible()
   await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(0)
 
+  // Back returns through each visited screen to the Month at its saved position, never stranding on unavailable.
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Field Notebook', exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Collections', exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
   await page.goBack()
   await expect(page).toHaveURL(new RegExp(`#/month/${currentMonthId}$`))
   await expect(page.getByRole('heading', { name: currentMonthTitle, exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: /unavailable/i })).toHaveCount(0)
+  await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(scrollTop)
 
   await page.reload()
   await expect(page.getByRole('heading', { name: currentMonthTitle, exact: true })).toBeVisible()
@@ -1348,9 +1371,15 @@ test('completes the connected M1a current-Month walkthrough with context restora
   await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(scrollTop)
 
   await page.goForward()
-  await expect(page.getByTestId('r06-today-landing')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
   await page.goBack()
   await expect(page.getByRole('heading', { name: currentMonthTitle, exact: true })).toBeVisible()
+
+  // Opening the Month again from Today is a fresh entry that starts at the top.
+  await selectTab(page, 'Today')
+  await page.getByTestId('today-current-month-link').click()
+  await expect(page.getByRole('heading', { name: currentMonthTitle, exact: true })).toBeVisible()
+  await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(0)
 })
 
 for (const { target, before, opens } of [
@@ -1361,6 +1390,21 @@ for (const { target, before, opens } of [
   test(`G09 J3 opens ${target} preview on ${opens} and withholds Welcome and discoveries until month start`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await mockGateway(page)
+    // Readers reach an advance preview from its Ministry News article; the Month selector is retired.
+    await page.route('**/api/news**', route => route.fulfill({
+      json: {
+        ...buildNewsPayload(),
+        articles: [{
+          id: `news-preview-${target}`,
+          documentId: `news-preview-${target}`,
+          category: 'monthlyPreview',
+          title: `Synthetic preview article for ${target}`,
+          summary: 'Synthetic test article.',
+          publishedOn: '2026-11-10',
+          destination: { kind: 'month', monthId: target },
+        }],
+      },
+    }))
     let authorizedDate = before
     const syntheticMonth = (preview: boolean) => {
       // January and March have the same 31-day roster shape.
@@ -1403,11 +1447,8 @@ for (const { target, before, opens } of [
     })
 
     await page.goto(readerUrl())
-    await page.getByTestId('today-current-month-link').click()
-    await page.getByRole('button', { name: 'Continue', exact: true }).click()
-    await page.getByRole('button', { name: 'Begin the Month' }).click()
-    await page.getByLabel('Jump to month').fill(target)
-    await page.getByRole('button', { name: 'Go', exact: true }).click()
+    await page.getByRole('button', { name: 'Ministry News' }).click()
+    await page.getByRole('link', { name: new RegExp(`^Preview `) }).click()
 
     const viewport = page.locator('.r06-viewport')
     const overview = page.getByRole('heading', { name: `Previewing ${target}` })
@@ -1427,17 +1468,17 @@ for (const { target, before, opens } of [
     await expect(agenda).toHaveAttribute('data-month-agenda', 'preview')
     await expect(agenda.getByText('Coming Soon', { exact: true })).toHaveCount(31)
     await expect(agenda.getByRole('button')).toHaveCount(0)
-    await expect(page.getByRole('region', { name: 'Thematic & Full-Month Goals' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Monthly Discoveries' })).toHaveCount(0)
     await expect(page.locator('.month-discovery__earned-card')).toHaveCount(0)
     await expect(page.getByText('Synthetic Welcome', { exact: true })).toHaveCount(0)
     const introProgress = () => page.evaluate(({ key, month }) => JSON.parse(localStorage.getItem(key)!).months[month],
       { key: monthIntroKey, month: target })
     expect(await introProgress()).toMatchObject({ previewSeen: true, welcomeSeen: false })
 
-    // Visit again after month start. The prior preview offset must yield to the active week.
+    // Visit again after month start. The prior preview offset must yield to the top of the Month.
     await viewport.evaluate(element => { element.scrollTop = 500 })
     await page.goBack()
-    await expect(page).toHaveURL(new RegExp(`#/month/${currentMonthId}$`))
+    await expect(page).toHaveURL(/#\/news$/)
     authorizedDate = `${target}-08`
     await page.goForward()
     await expect(overview).toBeVisible()
@@ -1446,8 +1487,8 @@ for (const { target, before, opens } of [
     await page.getByRole('button', { name: 'Open Calendar' }).click()
     await expect(agenda).toHaveAttribute('data-month-agenda', 'detail')
     await expect(agenda.getByRole('button')).toHaveCount(8)
-    await expect(page.getByRole('region', { name: 'Thematic & Full-Month Goals' })).toBeVisible()
-    await expect(agenda.locator('[data-current-week] h3')).toBeFocused()
+    await expect(page.getByRole('region', { name: 'Monthly Discoveries' })).toBeVisible()
+    await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(0)
     expect(await introProgress()).toMatchObject({ previewSeen: true, welcomeSeen: true })
   })
 }
@@ -1520,7 +1561,9 @@ test('retries Month and Introduction failures and replays without erasing scroll
   await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(450)
   expect(await page.evaluate(key => localStorage.getItem(key), monthIntroKey)).toBe(storedIntro)
 
-  const previousMonth = page.getByRole('button', { name: monthId, exact: true })
+  // The manual month selector is retired (#534); an earlier month opens from Library.
+  await selectTab(page, 'Library')
+  const previousMonth = page.getByRole('button', { name: /October 2026/ })
   detail = 'withdrawn'
   await previousMonth.click()
   await expect(page.getByRole('status').filter({ hasText: 'Month unavailable' })).toBeVisible()
@@ -1531,7 +1574,7 @@ test('retries Month and Introduction failures and replays without erasing scroll
   await page.getByRole('button', { name: 'Retry' }).click()
   await expect(introHeading).toBeVisible()
   await page.getByRole('button', { name: 'Return to previous screen' }).click()
-  await expect(replay).toBeVisible()
+  await expect(previousMonth).toBeVisible()
   expect(await page.evaluate(key => localStorage.getItem(key), monthIntroKey)).toBe(storedIntro)
   expect((await participation(page)).completedChallenges).toEqual(completedBeforeFailures)
 })
@@ -1650,7 +1693,7 @@ test('J4 month rollover offers no continuation, writes no Shelf state, and keeps
   }, { key: participationKey, id: documentId })
   await page.clock.setFixedTime(new Date('2026-10-31T12:00:00Z'))
   await page.goto(readerUrl())
-  await expect(page.getByTestId('r06-today-authorized-date')).toHaveText(serverContext.authorizedLocalDate)
+  await expect(page.getByTestId('r06-today-authorized-date')).toHaveText('Sunday | November 15, 2026')
   await expect(page.getByTestId('today-primary-cta')).toBeVisible()
   await expect(page.getByTestId('today-continue-study')).toHaveCount(0)
   await expect(page.getByText(/Continue Your Study|Active Focus/)).toHaveCount(0)
@@ -1712,11 +1755,9 @@ test('G09 J6 records a two-award Finish silently off Today and announces one com
   await expect(announcement(page)).toHaveCount(0)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  // The Today tab still holds the Month route; it stays silent until the Today landing returns.
+  // Selecting Today opens its landing (#534), where the batch is announced once.
   await selectTab(page, 'Today')
-  await expect(page.getByRole('heading', { name: currentMonthTitle, exact: true })).toBeVisible()
-  await expect(announcement(page)).toHaveCount(0)
-  await selectTab(page, 'Today')
+  await expect(page.getByRole('heading', { name: 'Today', exact: true, level: 1 })).toBeVisible()
   await expect(announcement(page)).toHaveCount(1)
   await expect(announcement(page)).toHaveAttribute('data-award-count', '2')
   await expect(announcement(page).getByRole('heading', { name: '2 New Scripture Cards Earned' })).toBeVisible()
@@ -1730,7 +1771,7 @@ test('G09 J6 records a two-award Finish silently off Today and announces one com
   expect(order).toBeTruthy()
 
   // Switching tabs before dismissing keeps the batch pending; it returns once on Today.
-  await selectTab(page, 'More')
+  await selectTab(page, 'Settings')
   await selectTab(page, 'Today')
   await expect(announcement(page)).toHaveCount(1)
   expect(Object.values((await participation(page)).earnedAwards).every((award: { hubAnnouncementAcked?: boolean; cardViewed?: boolean }) => !award.hubAnnouncementAcked)).toBe(true)
@@ -1836,7 +1877,7 @@ test('G09 J6 View Discoveries shows only the announced batch, clears New Discove
 const announcementPrefsKey = 'bibleberry-card-announcement-prefs-v1'
 
 for (const stored of [null, false] as const) {
-  test(`G09 J6 ${stored === null ? 'a new reader gets announcements by default' : 'an earlier explicit opt-out is still honored and never rewritten'}, with no setting on More`, async ({ page }) => {
+  test(`G09 J6 ${stored === null ? 'a new reader gets announcements by default' : 'an earlier explicit opt-out is still honored and never rewritten'}, with no setting in Settings`, async ({ page }) => {
     await mockGateway(page)
     const storedValue = stored === null ? null : JSON.stringify({ schemaVersion: 1, earnedCardAnnouncementsEnabled: stored })
     if (storedValue) {
@@ -1858,7 +1899,7 @@ for (const stored of [null, false] as const) {
       cardViewed: false,
     })
     await expect(page.getByTestId('today-primary-status')).toHaveText('Completed')
-    await selectTab(page, 'More')
+    await selectTab(page, 'Settings')
     await selectTab(page, 'Today')
 
     if (stored === false) {
@@ -1944,7 +1985,7 @@ test('G09 J6 never announces an award whose write failed and announces it once i
   await expect(page.getByRole('heading', { name: 'Today', exact: true, level: 1 })).toBeVisible()
   await expect(announcement(page)).toHaveCount(0)
   // A fresh Today arrival still sees only committed state.
-  await selectTab(page, 'More')
+  await selectTab(page, 'Settings')
   await selectTab(page, 'Today')
   await expect(page.getByRole('heading', { name: 'Today', exact: true, level: 1 })).toBeVisible()
   await expect(announcement(page)).toHaveCount(0)

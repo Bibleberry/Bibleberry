@@ -147,7 +147,7 @@ test('G09 J1/J7 ordinary first-use Intro → four-destination Tutorial → Today
     { tab: 'today', label: 'Today', progress: 'Step 1 of 4' },
     { tab: 'library', label: 'Library', progress: 'Step 2 of 4' },
     { tab: 'collections', label: 'Collections', progress: 'Step 3 of 4' },
-    { tab: 'more', label: 'More', progress: 'Step 4 of 4' },
+    { tab: 'settings', label: 'Settings', progress: 'Step 4 of 4' },
   ] as const
 
   for (let i = 0; i < expectedSteps.length; i++) {
@@ -199,7 +199,7 @@ test('G09 J1/J7 ordinary first-use Intro → four-destination Tutorial → Today
   await expect(stepHeading).toHaveText('Collections')
   await expect(stepHeading).toBeFocused()
   await page.getByTestId('tutorial-next-button').click()
-  await expect(stepHeading).toHaveText('More')
+  await expect(stepHeading).toHaveText('Settings')
 
   // Finish -> Today, durable independent statuses saved, zero participation/Card awards
   await page.getByTestId('tutorial-finish-button').click()
@@ -251,7 +251,7 @@ test('independent pending tutorial launches when Intro is already completed, and
   await expect(page.getByTestId('today-primary-cta')).toHaveText('Open Today’s Reading')
 })
 
-test('More → App Tutorial replay starts at Today, returns reliably to More with restored focus, and never alters Intro, progress, stored Shelf data, or Cards', async ({
+test('Settings → App Tutorial replay starts at Today, returns reliably to Settings with restored focus, and never alters Intro, progress, stored Shelf data, or Cards', async ({
   page,
   context,
 }) => {
@@ -348,10 +348,10 @@ test('More → App Tutorial replay starts at Today, returns reliably to More wit
   )
 
   await page.goto(serverUrl())
-  await primaryNav(page).getByRole('button', { name: 'More' }).click()
+  await primaryNav(page).getByRole('button', { name: 'Settings' }).click()
 
   // Verify the runtime stores genuinely hydrated the seeded completion, Card and Saved Scripture before replay.
-  await page.getByTestId('more-account-progress-button').click()
+  await page.getByTestId('settings-account-progress-button').click()
   await expect(page.getByTestId('account-progress-screen')).toBeVisible()
   await expect(page.getByTestId('account-summary-completed')).toHaveText('1')
   await expect(page.getByTestId('account-summary-cards')).toHaveText('1')
@@ -368,7 +368,7 @@ test('More → App Tutorial replay starts at Today, returns reliably to More wit
       { pKey: participationKey, sKey: shelfKey, profKey: readerProfileKey },
     )
 
-  const replayButton = page.getByTestId('more-app-tutorial-button')
+  const replayButton = page.getByTestId('settings-app-tutorial-button')
   await expect(replayButton).toBeVisible()
   const storageBeforeReplay = await readStorage()
   await replayButton.focus()
@@ -379,29 +379,29 @@ test('More → App Tutorial replay starts at Today, returns reliably to More wit
   await expect(page.getByTestId('tutorial-step-heading')).toHaveText('Today')
   await expect(page.getByTestId('tutorial-step-heading')).toBeFocused()
 
-  // Walk through all 4 steps and Finish -> returns to More with focus restored to App Tutorial button
+  // Walk through all 4 steps and Finish -> returns to Settings with focus restored to App Tutorial button
   await page.getByTestId('tutorial-next-button').click()
   await expect(page.getByTestId('tutorial-step-heading')).toHaveText('Library')
   await page.getByTestId('tutorial-next-button').click()
   await expect(page.getByTestId('tutorial-step-heading')).toHaveText('Collections')
   await page.getByTestId('tutorial-next-button').click()
-  await expect(page.getByTestId('tutorial-step-heading')).toHaveText('More')
+  await expect(page.getByTestId('tutorial-step-heading')).toHaveText('Settings')
   await page.getByTestId('tutorial-finish-button').click()
 
-  await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   await expect(replayButton).toBeFocused()
 
-  // Reopen and close via Close button -> returns to More
+  // Reopen and close via Close button -> returns to Settings
   await replayButton.click()
   await expect(page.getByTestId('guided-app-tutorial')).toBeVisible()
   await page.getByTestId('tutorial-close-button').click()
-  await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
 
-  // Reopen and close via Escape -> returns to More
+  // Reopen and close via Escape -> returns to Settings
   await replayButton.click()
   await expect(page.getByTestId('guided-app-tutorial')).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
 
   // Verify profile, participation, earned Cards, Saved Scripture, and Shelf are completely unchanged
   const storageAfterReplay = await readStorage()
@@ -425,8 +425,8 @@ test('More → App Tutorial replay starts at Today, returns reliably to More wit
 
   // Reload and confirm hydrated runtime records still survive intact
   await page.reload()
-  await primaryNav(page).getByRole('button', { name: 'More' }).click()
-  await page.getByTestId('more-account-progress-button').click()
+  await primaryNav(page).getByRole('button', { name: 'Settings' }).click()
+  await page.getByTestId('settings-account-progress-button').click()
   await expect(page.getByTestId('account-summary-completed')).toHaveText('1')
   await expect(page.getByTestId('account-summary-cards')).toHaveText('1')
   await expect(page.getByTestId('account-summary-scripture')).toHaveText('1')
@@ -499,7 +499,7 @@ test('nonvisual text guide, missing target fallback, resize repositioning, reduc
     'Today',
     'Library',
     'Collections',
-    'More',
+    'Settings',
   ])
   await expect(spotlight).toHaveCount(0)
 

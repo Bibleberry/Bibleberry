@@ -4,7 +4,7 @@ import { isValidChallengeYearMonth } from '../../cms/reader/challengeOrigin.ts'
 import { buildInternalDestination } from '../../native/internalDestination.ts'
 import { resolveTrustedChallengeReturn } from '../../native/trustedChallengeOrigin.ts'
 
-export const READER_TABS = ['today', 'library', 'collections', 'more'] as const
+export const READER_TABS = ['today', 'library', 'collections', 'settings'] as const
 export const tabSchema = z.enum(READER_TABS)
 export type ReaderTab = z.infer<typeof tabSchema>
 
@@ -85,7 +85,7 @@ export type NavigationAction =
 export function createNavigationState(): NavigationState {
   return {
     activeTab: 'today',
-    stacks: { today: [], library: [], collections: [], more: [] },
+    stacks: { today: [], library: [], collections: [], settings: [] },
     restoration: {},
     focused: null,
     problem: null,
@@ -137,16 +137,21 @@ export function navigationReducer(state: NavigationState, action: NavigationActi
   const { activeTab, stacks, focused, problem } = state
   switch (action.type) {
     case 'selectTab': {
+      // Choosing a primary destination always opens its landing screen at the top.
+      // Back still returns through the recorded history entries.
       if (focused) return state
-      if (action.tab !== activeTab) return { ...state, activeTab: action.tab, problem: null }
-      const landing = { ...state, stacks: { ...stacks, [activeTab]: [] }, problem: null }
+      const landing = { ...state, activeTab: action.tab, stacks: { ...stacks, [action.tab]: [] }, problem: null }
       return { ...landing, restoration: { ...state.restoration, [restorationKey(landing)]: { scrollTop: 0 } } }
     }
     case 'push': {
       const route = routeSchema.safeParse(action.route)
       if (focused || problem || !route.success) return state
       if (JSON.stringify(stacks[activeTab].at(-1)) === JSON.stringify(route.data)) return state
-      return { ...state, stacks: { ...stacks, [activeTab]: [...stacks[activeTab], route.data] } }
+      const opened = { ...state, stacks: { ...stacks, [activeTab]: [...stacks[activeTab], route.data] } }
+      // A newly opened screen starts at its top. Saved positions apply when returning to it.
+      const restoration = { ...state.restoration }
+      delete restoration[restorationKey(opened)]
+      return { ...opened, restoration }
     }
     case 'setNewsCategory': {
       const route = activeRoute(state)
@@ -204,7 +209,7 @@ export function navigationReducer(state: NavigationState, action: NavigationActi
         : state
     case 'openIntro':
     case 'openTutorial':
-      if (focused || problem || activeRoute(state).kind !== 'landing' || (activeTab !== 'today' && activeTab !== 'more')) {
+      if (focused || problem || activeRoute(state).kind !== 'landing' || (activeTab !== 'today' && activeTab !== 'settings')) {
         return state
       }
       return { ...state, focused: action.type === 'openIntro' ? { kind: 'intro' } : { kind: 'tutorial', shownTab: 'today' } }

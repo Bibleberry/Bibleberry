@@ -1760,7 +1760,6 @@ export default function App({ onReleasedChallengeReturn }: AppProps = {}) {
       <MonthScreenHost
         yearMonth={detail.yearMonth}
         onOpenChallenge={openMonthChallenge}
-        onSelectYearMonth={openMonthScreen}
         onExit={exitMonthScreen}
         exitLabel={
           detail.returnTo === 'news' && newsReaderEnabled

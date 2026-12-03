@@ -1,3 +1,20 @@
+/*
+ * The shell owns the application viewport: only `.r06-viewport` scrolls, and the
+ * primary navigation stays in the shell's last row. App.css reserves body space
+ * for the legacy shell's fixed bottom bar, which let the document itself scroll
+ * past this navigation into blank space, so the document never scrolls here.
+ */
+html:has(.r06-shell),
+body:has(.r06-shell) {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body:has(.r06-shell) {
+  padding-bottom: 0;
+}
+
 .r06-shell {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
@@ -6,9 +23,11 @@
 
 .r06-viewport {
   min-width: 0;
+  min-height: 0;
   overflow: auto;
   overflow-anchor: none;
   overflow-wrap: anywhere;
+  overscroll-behavior: contain;
 }
 
 .r06-screen[hidden] {
@@ -307,16 +326,23 @@
   display: flex;
   flex-wrap: wrap;
   gap: 1px;
-  padding: 0.375rem max(0.3125rem, env(safe-area-inset-right)) max(0.375rem, env(safe-area-inset-bottom)) max(0.3125rem, env(safe-area-inset-left));
+  /* Fixed bar spacing (6px/5px at default text) leaves enlarged text to the labels. */
+  padding: 6px max(5px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(5px, env(safe-area-inset-left));
   border-top: 1px solid var(--rule);
   background: var(--surface);
 }
 
 .r06-primary-nav button {
   flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  /* Fixed spacing keeps the icon-over-label bar compact when text is enlarged. */
+  gap: 2px;
   min-height: 44px;
   max-width: 100%;
-  padding: 0.25rem 0;
+  padding: 4px 0;
   border-radius: 0.25rem;
   line-height: 1.2;
   /* Keep the intrinsic label width for row wrapping. */
@@ -345,6 +371,24 @@
   text-underline-offset: 0.25em;
 }
 
+/*
+ * With enlarged text on a narrow phone the four labels wrap onto extra rows.
+ * The icons are decorative, so the labels keep the space and the reading area
+ * keeps at least three quarters of the screen. `rem` here follows the reader's
+ * text size: at default text no phone width reaches this query.
+ */
+@media (max-width: 47.99rem) {
+  .r06-primary-nav {
+    container: r06-primary-nav / inline-size;
+  }
+}
+
+@container r06-primary-nav (max-width: 18rem) {
+  .r06-primary-nav button svg {
+    display: none;
+  }
+}
+
 /* These focused and modal views are owned by the mounted hosts. */
 .r06-shell:has(.r06-screen:not([hidden]) :is(.month-intro, [aria-modal='true'])) .r06-primary-nav {
   display: none;
@@ -369,6 +413,9 @@
   }
 
   .r06-primary-nav button {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 0.625rem;
     min-width: 0;
     padding-inline: 1rem;
     text-align: start;
@@ -379,33 +426,19 @@
   }
 }
 
-.r06-more {
+.r06-settings {
   font-size: 1rem;
 }
 
-.r06-more__feature {
-  padding: 1rem;
-  background: var(--surface);
-  border: 1px solid var(--rule);
-}
-
-.r06-more__feature h2 {
-  margin-block: 0 0.6rem;
-}
-
-.r06-more__feature p {
-  margin-block: 0 0.5rem;
-}
-
-.r06-more__entries {
+.r06-settings__entries {
   display: grid;
   gap: 0.75rem;
   padding: 0;
-  margin: 1rem 0 0;
+  margin: 0;
   list-style: none;
 }
 
-.r06-more .button {
+.r06-settings .button {
   max-width: 100%;
   font-size: 0.875rem;
   white-space: normal;

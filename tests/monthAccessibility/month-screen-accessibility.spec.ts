@@ -243,17 +243,6 @@ async function tabTo(page: Page, target: Locator): Promise<void> {
   throw new Error(`Could not reach ${await target.getAttribute('aria-label') ?? 'the requested control'} with Tab`)
 }
 
-async function finishIntroIfShown(page: Page): Promise<void> {
-  await expect(page.locator('.month-intro, .month-header h1').first()).toBeVisible()
-  const intro = page.locator('.month-intro')
-  for (let count = 0; count < 4 && await intro.isVisible(); count += 1) {
-    const skipToWelcome = intro.getByRole('button', { name: 'Skip to Welcome' })
-    const primaryButton = intro.locator('.month-intro__nav .button--primary')
-    await tabTo(page, await skipToWelcome.isVisible() ? skipToWelcome : primaryButton)
-    await page.keyboard.press('Enter')
-  }
-}
-
 test('Month Screen keyboard path keeps meaningful focus and locked-day semantics', async ({ page }) => {
   await seedMonthState(page)
   await page.goto('/#/month/2098-03')
@@ -285,33 +274,10 @@ test('Month Screen keyboard path keeps meaningful focus and locked-day semantics
   await expect(unearnedGoal.getByRole('button')).toHaveCount(0)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  const previousMonth = page.getByRole('button', { name: '2098-02' })
-  await tabTo(page, previousMonth)
-  await page.keyboard.press('Enter')
-  await finishIntroIfShown(page)
-  await expect(page.getByRole('heading', { level: 1, name: 'Theme for 2098-02' })).toBeVisible()
-
-  const nextMonth = page.getByRole('button', { name: '2098-03' })
-  await tabTo(page, nextMonth)
-  await page.keyboard.press('Enter')
-  await finishIntroIfShown(page)
-  await expect(page.getByRole('heading', { level: 1, name: LONG_MONTH_TITLE })).toBeVisible()
-
-  const monthInput = page.getByRole('textbox', { name: 'Jump to month' })
-  await tabTo(page, monthInput)
-  await monthInput.fill('2098-04')
-  const jumpButton = page.getByRole('button', { name: 'Go', exact: true })
-  await tabTo(page, jumpButton)
-  await expect(jumpButton).toBeFocused()
-  await page.keyboard.press('Enter')
-  await finishIntroIfShown(page)
-  await expect(page.getByRole('heading', { level: 1, name: 'Theme for 2098-04' })).toBeVisible()
-
-  const returnToMarch = page.getByRole('button', { name: '2098-03' })
-  await tabTo(page, returnToMarch)
-  await page.keyboard.press('Enter')
-  await finishIntroIfShown(page)
-  await expect(page.getByRole('heading', { level: 1, name: LONG_MONTH_TITLE })).toBeVisible()
+  // Manual month selection is retired (#534): readers reach months through Today, Library and News.
+  await expect(page.getByRole('navigation', { name: 'Switch publication month' })).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Jump to month' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^2098-0[24]$/ })).toHaveCount(0)
 
   const replayIntro = page.getByRole('button', { name: 'Read Monthly Introduction' })
   await tabTo(page, replayIntro)
