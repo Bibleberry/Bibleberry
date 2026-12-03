@@ -42,6 +42,14 @@ test('J5 Library lists past months newest first, retries an earlier page, and re
   })
   await page.clock.setFixedTime(new Date('2026-11-15T12:00:00Z'))
   await page.setViewportSize({ width: 390, height: 660 })
+  // Keep the saved offset reachable after a withdrawal, including after a cold Vite reload.
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const style = document.createElement('style')
+      style.textContent = 'html { font-size: 200% !important; } .library-page { padding-bottom: 100vh !important; }'
+      document.head.append(style)
+    }, { once: true })
+  })
   await page.route('https://**', route => route.abort())
   await page.route('**/api/**', route => route.fulfill({ status: 404, json: { ok: false } }))
   await page.route(`**/api/months/${monthId}`, route => route.fulfill({ json: buildDefaultHistoricalMonthPayload() }))
@@ -67,8 +75,6 @@ test('J5 Library lists past months newest first, retries an earlier page, and re
     } })
   })
   await page.goto(url)
-  // Extra room below the short synthetic list keeps the saved offset reachable after a withdrawal.
-  await page.addStyleTag({ content: 'html { font-size: 200% !important; } .library-page { padding-bottom: 100vh !important; }' })
   await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Library' }).click()
   await expect(page.getByRole('heading', { name: 'Library', exact: true, level: 1 })).toBeVisible()
   await expect(page.getByRole('searchbox')).toHaveCount(0)
