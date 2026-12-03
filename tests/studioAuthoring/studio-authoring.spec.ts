@@ -6,7 +6,9 @@ let url: string
 
 test.beforeAll(async () => {
   server = await createServer({
+    configFile: false,
     logLevel: 'error',
+    esbuild: {jsx: 'automatic'},
     resolve: {dedupe: ['react', 'react-dom']},
     server: {host: '127.0.0.1', port: 0},
   })

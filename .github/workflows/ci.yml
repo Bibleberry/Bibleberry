@@ -654,10 +654,6 @@ jobs:
     # Standard ephemeral GitHub-hosted Ubuntu runner; no dependency on home machines.
     runs-on: ubuntu-24.04
 
-    defaults:
-      run:
-        working-directory: studio
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -667,30 +663,43 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: studio/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            studio/package-lock.json
 
       - name: Evaluate change scope
         id: scope
-        working-directory: .
         run: node scripts/ci/check-scope.mjs --target studio
 
-      - name: Install dependencies
+      - name: Install Studio dependencies
         if: steps.scope.outputs.should_run == 'true'
-        run: npm ci
+        run: npm ci --prefix studio
 
       - name: Run schema validation tests
         if: steps.scope.outputs.should_run == 'true'
-        run: npm run test:schema
+        run: npm --prefix studio run test:schema
 
       - name: TypeScript check
         if: steps.scope.outputs.should_run == 'true'
-        run: npm run typecheck
+        run: npm --prefix studio run typecheck
 
       - name: Build Studio
         if: steps.scope.outputs.should_run == 'true'
-        run: npm run build
+        run: npm --prefix studio run build
+
+      - name: Install browser test dependencies
+        if: steps.scope.outputs.should_run == 'true'
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        if: steps.scope.outputs.should_run == 'true'
+        run: npx playwright install chromium
+
+      - name: Run Studio authoring browser tests
+        if: steps.scope.outputs.should_run == 'true'
+        run: npx playwright test --config tests/studioAuthoring/playwright.config.ts
 
       - name: Report skipped Studio verification
         if: steps.scope.outputs.should_run != 'true'
         run: |
-          echo "Change-scope skip (irrelevant files; not Draft PR suppression): Sanity Studio tests skipped because no studio schemas, studio sources, or shared fixtures changed."
+          echo "Change-scope skip (irrelevant files; not Draft PR suppression): Sanity Studio tests skipped because no Studio sources, tests, or shared fixtures changed."
