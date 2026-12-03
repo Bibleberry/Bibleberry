@@ -575,7 +575,7 @@ test('opens a Month teaching, restores scroll and unfinished progress, and prese
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await expect(position).toHaveAttribute('aria-valuetext', 'Screen 1 of 2')
   await expect(primaryNav(page)).toBeHidden()
-  await expect(button('Previous')).toBeDisabled()
+  await expect(button('Previous')).toHaveCount(0)
   // Start from Beginning is offered only on the final screen.
   await expect(button('Start from Beginning')).toHaveCount(0)
   await button('Next').click()

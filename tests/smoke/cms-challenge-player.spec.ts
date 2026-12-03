@@ -138,9 +138,9 @@ test.describe('Shared CMS Challenge Player and Content Blocks (A1)', () => {
     await expect(screen1Blocks.nth(4)).toContainText('Fixture card body.');
     await expect(screen1Blocks.nth(4)).toContainText('Fixture card two');
 
-    // Completion is not offered before the final screen; Back is disabled on first screen
+    // Completion is not offered before the final screen; Back is omitted on first screen
     const nav = page.getByRole('navigation', { name: 'CMS Challenge screen navigation' });
-    await expect(nav.getByRole('button', { name: 'Back' })).toBeDisabled();
+    await expect(nav.getByRole('button', { name: 'Back' })).toHaveCount(0);
     await expect(nav.getByRole('button', { name: 'Continue' })).toBeEnabled();
     await expect(nav.getByRole('button', { name: /Complete Challenge/i })).toHaveCount(0);
 

@@ -230,6 +230,7 @@ h3 { line-height: 1.4; }
 .lab-completion p { margin: 0; color: var(--muted); font-size: 12px; }
 .lab-related-list { margin-top: 32px; }
 .lab-screen-nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 38px; padding-top: 26px; border-top: 1px solid var(--rule); }
+.lab-screen-nav > .button--primary { margin-inline-start: auto; }
 .lab-navigation-note { margin: 18px 0 0; color: var(--muted); font-size: 10px; line-height: 1.7; text-align: center; }
 .lab-scripture-library > .back-link, .lab-practice-view > .back-link { margin-bottom: 30px; }
 .lab-saved-scripture-list { display: flex; flex-direction: column; gap: 24px; }
