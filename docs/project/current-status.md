@@ -2,7 +2,7 @@
 
 This page gives orientation: where the project broadly stands, what is active, and what comes next. It is not a live board. Issues, PRs and `main` are the record, so check them when a decision depends on exact state.
 
-**Last updated:** December 2, 2026 ET, at accepted `main` [`3afe072`](https://github.com/Bibleberry/Bibleberry/commit/3afe07210b5d9dc5d28397b31740b35a618c0cef).
+**Last updated:** December 3, 2026 ET; includes accepted Studio refinement [#541](https://github.com/Bibleberry/Bibleberry/pull/541) and owner-run local testing.
 
 ## How we work
 
@@ -23,7 +23,7 @@ Aaron directs the project and commissions work directly. Admin is his continuing
   - Monthly release compatibility and versioned monthly delivery ([#522](https://github.com/Bibleberry/Bibleberry/pull/522), [#525](https://github.com/Bibleberry/Bibleberry/pull/525)).
   - The offline content-package validator and lifecycle planner ([#521](https://github.com/Bibleberry/Bibleberry/pull/521), [#524](https://github.com/Bibleberry/Bibleberry/pull/524)).
 
-  [Golden Harvest #527](https://github.com/Bibleberry/Bibleberry/pull/527) merged, and 32 actual December Worship documents were imported into Sanity staging. The owner has exercised the content through a local release gateway and local R06 reader ([#504 evidence](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7354378657)). This is exploratory local testing, not deployed staging Worker qualification. V2 monthly Discovery/award integration is the immediate remaining gap.
+  [Golden Harvest #527](https://github.com/Bibleberry/Bibleberry/pull/527) merged, and 32 actual December Worship documents were imported into Sanity staging. The owner has exercised the content through a local release gateway and local R06 reader ([#504 evidence](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7354378657)). This is exploratory local testing, not deployed staging Worker qualification. V2 monthly Discovery and award delivery merged in [#539](https://github.com/Bibleberry/Bibleberry/pull/539); the first December thematic Card was earned, viewed, collected and acknowledged in the local reader. [#541](https://github.com/Bibleberry/Bibleberry/pull/541) simplified Card and Discovery authoring. October's actual Forevergreen Generosity publication has also been imported (32 documents, all verified on readback), and its historical Challenge completion persisted after refresh without changing December's progress ([#504 evidence](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7394502722), [isolation](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7394540023), [persistence](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7394550274)). Historical awards, full-month awards, account synchronization and hosted/native acceptance remain unverified.
 - **Staging.** Private staging (Sanity datasets `production` and `staging` only) has historical single-Challenge proof ([#63](https://github.com/Bibleberry/Bibleberry/issues/63)). The deployed staging Worker predates the current delivery code ([#334](https://github.com/Bibleberry/Bibleberry/issues/334)).
 - **Not yet established:**
   - Full M1 connected-reader acceptance ([#328](https://github.com/Bibleberry/Bibleberry/issues/328), [#419](https://github.com/Bibleberry/Bibleberry/issues/419)).
@@ -36,7 +36,7 @@ Aaron directs the project and commissions work directly. Admin is his continuing
 
 ## Active work
 
-- **Golden Harvest: populated reader testing** ([#504](https://github.com/Bibleberry/Bibleberry/issues/504)). December teaching is already imported; do not reimport it wholesale. The private corpus and package remain on the owner's machine. Current priority is the [revised Scripture Card Discovery experience](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7368058052). The owner reports Neon is working on the integration under #515. Four provisional December Card graphics are prepared; create Card documents and qualification relationships through staging Sanity Studio, not application assets. No Card import or Studio mutation has yet been reported. Extend the test corpus with distinct October/November historical months after this; preserve the reserved staging rehearsal data. No new live-service write is implied by this status.
+- **Golden Harvest: populated reader testing** ([#504](https://github.com/Bibleberry/Bibleberry/issues/504)). December and October teaching and four provisional December Cards are in staging; do not reimport indiscriminately. The private packages and artwork remain outside the repository. Current priority: complete October's Card artwork and manually author/associate its Cards through the improved Studio, then test November's teaching and Cards together as one guarded import package ([owner direction](https://github.com/Bibleberry/Bibleberry/issues/504#issuecomment-7397559633)). Preserve reserved rehearsal data. Verify historical/full-month earning and reconciliation of earlier completions. Remote protected staging is deferred in favor of local testing; the existing #334 obligations remain. No new deployment or service write is authorized by this status.
 - **Remaining December 1 program.** Open Issues exist for:
   - availability and awards ([#515](https://github.com/Bibleberry/Bibleberry/issues/515)),
   - flexible blocks ([#516](https://github.com/Bibleberry/Bibleberry/issues/516)),
@@ -52,8 +52,8 @@ Aaron directs the project and commissions work directly. Admin is his continuing
 
 ## Next steps
 
-1. Prepare the four December Card documents and earning relationships through staging Studio alongside the #515 engineering work; owner controls service writes.
-2. Review and merge the integrated Discovery implementation when ready, update the local reader/gateway and exercise real earning and reveal behavior. Extend the populated test corpus with October/November and representative Foundations, Resources and News as useful.
+1. Finish October's artwork and align citations, metadata and qualification rules; exercise the accepted Studio authoring improvements and historical Card earning locally. Owner controls service writes.
+2. Adapt the actual November Forevergreen publication and exercise the complete guarded import route, including Cards. Extend the corpus with representative Foundations, Resources and News as useful.
 3. Continue coherent commissions from hands-on findings and qualify the actual integrated candidate before hosted/native acceptance.
 
 ## Historical checkpoints
