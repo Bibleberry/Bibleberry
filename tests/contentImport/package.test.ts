@@ -3,7 +3,7 @@ import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { loadPackage } from '../../scripts/contentImport/package.ts'
-import { challengeId, makeChallenge, makeDocuments, makeMonth, writePackage } from './fixturePackage.ts'
+import { challengeId, makeChallenge, makeDocuments, makeFoundation, makeMonth, writePackage } from './fixturePackage.ts'
 
 async function load(documents: unknown[], manifest?: Record<string, unknown>) {
   const dir = await writePackage(documents, manifest)
@@ -26,6 +26,13 @@ test('a sparse version 2 month with embedded WEBP passages, a break and a cover 
   assert.equal(result.package.assets.size, 1)
   assert.match(result.package.digest, /^[0-9a-f]{64}$/)
   assert.deepEqual(result.warnings, [])
+})
+
+test('an evergreen Foundation Reading is a valid package without a monthly assignment', async () => {
+  const result = await load([makeFoundation()])
+  assert.equal(result.ok, true, messages(result).join('\n'))
+  if (!result.ok) return
+  assert.equal(result.package.documents[0].type, 'foundationReading')
 })
 
 test('the package digest covers document and asset bytes', async () => {

@@ -48,7 +48,8 @@ export type ChallengePlayerProps = {
   onToggleSaveChallenge: () => void
   onToggleSaveScripture: (scripture: CmsScripture) => void
   /** Called only from the final screen and only while the Challenge is not yet completed. */
-  onComplete: () => void
+  /** Return false when the host could not persist completion, allowing an immediate retry. */
+  onComplete: () => void | boolean
   onStartProgress?: () => void
   /**
    * Optional position-only restart handler (`Start from Beginning` / `Read Again`).
@@ -79,6 +80,7 @@ export type ChallengePlayerProps = {
   labels?: ChallengePlayerLabels
   /** Optional host-supplied store-connected Scripture capture renderer (used in R06 teaching). */
   renderScriptureSave?: (scripture: CmsScripture) => ReactNode
+  showSaveChallenge?: boolean
 }
 
 /**
@@ -114,6 +116,7 @@ export function ChallengePlayer({
   returnOnFinish = false,
   labels = {},
   renderScriptureSave,
+  showSaveChallenge = true,
 }: ChallengePlayerProps) {
   const screenHeading = useRef<HTMLHeadingElement>(null)
   const completionDispatchedRef = useRef(false)
@@ -158,7 +161,9 @@ export function ChallengePlayer({
     if (completionDispatchedRef.current) return
     if (canCompleteChallenge(position, isCompleted)) {
       completionDispatchedRef.current = true
-      onComplete()
+      if (onComplete() === false) {
+        completionDispatchedRef.current = false
+      }
     }
   }
   const canRestartFromBeginning = canStartChallengeFromBeginning(position)
@@ -203,7 +208,7 @@ export function ChallengePlayer({
           {screen.blocks.map(block => <CmsBlockView key={block.id} block={block} scriptureSave={scriptureSave} diagnostics={diagnostics} focusScripture={challenge.primaryScripture} />)}
         </div>
       </article>
-      {position.isLast && (
+      {position.isLast && showSaveChallenge && (
         <div className="challenge-player__save">
           <button type="button" className="button button--text challenge-player__save-challenge" aria-pressed={isSaved} onClick={onToggleSaveChallenge}>
             {isSaved ? <BookmarkCheck size={16} aria-hidden="true" /> : <Bookmark size={16} aria-hidden="true" />}

@@ -45,6 +45,7 @@ type OrdinaryChallengeHostBaseProps = {
   footer?: ReactNode
   labels?: ChallengePlayerProps['labels']
   renderScriptureSave?: ChallengePlayerProps['renderScriptureSave']
+  showSaveChallenge?: boolean
 }
 
 export type OrdinaryChallengeHostStateProps =
@@ -91,6 +92,7 @@ function OrdinaryChallengeHostFrame({
   footer,
   labels,
   renderScriptureSave,
+  showSaveChallenge,
 }: OrdinaryChallengeHostFrameProps) {
   return (
     <div className="standard-page challenge-reader-page">
@@ -116,6 +118,7 @@ function OrdinaryChallengeHostFrame({
         eyebrow={eyebrow}
         labels={labels}
         renderScriptureSave={renderScriptureSave}
+        showSaveChallenge={showSaveChallenge}
       />
       {footer}
     </div>

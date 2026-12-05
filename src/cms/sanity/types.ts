@@ -110,6 +110,17 @@ export type CmsChallengeSeries = {
   title: string
 }
 
+export type CmsFoundationReading = {
+  id: string
+  documentId: string
+  title: string
+  summary?: string
+  sortOrder: number
+  primaryScripture: CmsScripture
+  screens: CmsScreen[]
+  companionLinks: CmsCompanionLink[]
+}
+
 export type CmsChallenge = {
   /**
    * Reader route/presentation slug (`slug.current`). Frozen once imported under BerryMark's

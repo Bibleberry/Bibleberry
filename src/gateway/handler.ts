@@ -2,6 +2,8 @@ import { matchesLibraryMonth, MAX_LIBRARY_QUERY_LENGTH } from '../lib/libraryMon
 import {
   CATALOG_GROQ_QUERY,
   CHALLENGE_BY_SLUG_GROQ_QUERY,
+  FOUNDATION_BY_SLUG_GROQ_QUERY,
+  FOUNDATIONS_GROQ_QUERY,
   LIBRARY_MONTHS_GROQ_QUERY,
   MONTHLY_DETAIL_BY_ID_GROQ_QUERY,
   MONTHLY_PREVIEW_BY_ID_GROQ_QUERY,
@@ -12,6 +14,8 @@ import {
   isPlainObject,
   validateAndProjectCatalogSummary,
   validateAndProjectChallenge,
+  validateAndProjectFoundationReading,
+  validateAndProjectFoundationSummary,
 } from './projection.ts'
 import {
   evaluateMonthProgress,
@@ -46,6 +50,9 @@ import type {
   GatewayErrorKind,
   GatewayErrorResponse,
   GatewayFetch,
+  GatewayFoundationReadingResponse,
+  GatewayFoundationSummary,
+  GatewayFoundationsResponse,
   GatewayLibraryMonthSummary,
   GatewayLibraryMonthsResponse,
   GatewayMonthDetailResponse,
@@ -106,6 +113,8 @@ function resolveCorsHeaders(request: Request, env: GatewayEnv): Headers {
 type GatewayResponseBody =
   | GatewayCatalogResponse
   | GatewayChallengeResponse
+  | GatewayFoundationReadingResponse
+  | GatewayFoundationsResponse
   | GatewayMonthPreviewResponse
   | GatewayMonthDetailResponse
   | GatewayMonthProgressResponse
@@ -155,6 +164,8 @@ function resolveRouteId(pathname: string | null): GatewayRouteId {
   if (pathname === null) return 'unknown'
   if (pathname === '/api/challenges') return 'catalog'
   if (/^\/api\/challenges\/[^/]+$/.test(pathname)) return 'challenge'
+  if (pathname === '/api/foundations') return 'foundations'
+  if (/^\/api\/foundations\/[^/]+$/.test(pathname)) return 'foundationReading'
   if (/^\/api\/months\/[^/]+\/preview$/.test(pathname)) return 'monthPreview'
   if (PROGRESS_ROUTE_REGEX.test(pathname)) return 'monthProgress'
   if (/^\/api\/months\/[^/]+$/.test(pathname)) return 'monthDetail'
@@ -235,6 +246,15 @@ export async function handleGatewayRequest(
   // Route: GET /api/challenges
   if (pathname === '/api/challenges') {
     return handleCatalogRequest(request, env, options, corsHeaders)
+  }
+
+  if (pathname === '/api/foundations') {
+    return handleFoundationsRequest(request, env, options, corsHeaders)
+  }
+
+  const foundationMatch = pathname.match(/^\/api\/foundations\/([^/]+)$/)
+  if (foundationMatch) {
+    return handleFoundationReadingRequest(request, foundationMatch[1], env, options, corsHeaders)
   }
 
   // Route: GET /api/challenges/:slug
@@ -486,6 +506,98 @@ async function handleCatalogRequest(
       serverContext,
       challenges: validatedSummaries,
     },
+    200,
+    corsHeaders,
+  )
+}
+
+async function handleFoundationsRequest(
+  request: Request,
+  env: GatewayEnv,
+  options: GatewayOptions,
+  corsHeaders: Headers,
+): Promise<Response> {
+  const diagnostics = createRouteDiagnostics('foundations', options.logger)
+  const { serverContext } = buildRequestReleaseContext(request, options)
+  const upstream = await fetchSanityQueryResult(
+    buildSanityQueryUrl(
+      env.SANITY_PROJECT_ID,
+      env.SANITY_DATASET,
+      env.SANITY_API_VERSION,
+      FOUNDATIONS_GROQ_QUERY,
+    ),
+    env,
+    options,
+    corsHeaders,
+    diagnostics,
+  )
+  if (!upstream.ok) return upstream.response
+  if (!Array.isArray(upstream.result)) {
+    return failUpstream(diagnostics, corsHeaders, 'unexpectedResultShape')
+  }
+
+  const readings: GatewayFoundationSummary[] = []
+  const rejections = new RejectionTally()
+  for (const item of upstream.result) {
+    const projected = validateAndProjectFoundationSummary(item)
+    rejections.record(projected)
+    if (projected.ok) readings.push(projected.document)
+  }
+  rejections.report(diagnostics, 200)
+  return jsonResponse({ ok: true, serverContext, readings }, 200, corsHeaders)
+}
+
+async function handleFoundationReadingRequest(
+  request: Request,
+  slug: string,
+  env: GatewayEnv,
+  options: GatewayOptions,
+  corsHeaders: Headers,
+): Promise<Response> {
+  if (!SLUG_REGEX.test(slug) || slug.length > 128) {
+    return errorResponse('notFound', 'Foundation Reading not found', 404, corsHeaders)
+  }
+  const diagnostics = createRouteDiagnostics('foundationReading', options.logger)
+  const { serverContext } = buildRequestReleaseContext(request, options)
+  const upstream = await fetchSanityQueryResult(
+    buildSanityQueryUrl(
+      env.SANITY_PROJECT_ID,
+      env.SANITY_DATASET,
+      env.SANITY_API_VERSION,
+      FOUNDATION_BY_SLUG_GROQ_QUERY,
+      { $slug: slug },
+    ),
+    env,
+    options,
+    corsHeaders,
+    diagnostics,
+  )
+  if (!upstream.ok) return upstream.response
+  if (!upstream.result || typeof upstream.result !== 'object' || Array.isArray(upstream.result)) {
+    diagnostics.contentUnavailable({
+      event: 'contentUnavailable',
+      level: 'info',
+      responseStatus: 404,
+      stage: 'upstream',
+      reason: 'noEligibleDocument',
+      requestedSlug: slug,
+    })
+    return errorResponse('notFound', 'Foundation Reading not found', 404, corsHeaders)
+  }
+  const projected = validateAndProjectFoundationReading(upstream.result)
+  if (!projected.ok) {
+    diagnostics.contentUnavailable({
+      event: 'contentUnavailable',
+      level: 'warn',
+      responseStatus: 404,
+      stage: 'projection',
+      reason: projected.reason,
+      requestedSlug: slug,
+    })
+    return errorResponse('notFound', 'Foundation Reading not found', 404, corsHeaders)
+  }
+  return jsonResponse(
+    { ok: true, serverContext, reading: projected.document },
     200,
     corsHeaders,
   )

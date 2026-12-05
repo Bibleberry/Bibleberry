@@ -30,7 +30,7 @@ my-package/
 ```
 
 - `packageId` names the package in staging. Reuse it to apply corrections or remove the package. `manifest.documents` may list the document files explicitly.
-- Documents are ordinary Sanity documents of type `challengeSeries`, `challenge`, `monthlyPublication`, `scriptureCard` or `newsArticle`, shaped like the Studio schema. Unknown fields are rejected so typos surface. Array items need stable `_key`s.
+- Documents are ordinary Sanity documents of type `challengeSeries`, `challenge`, `foundationReading`, `monthlyPublication`, `scriptureCard` or `newsArticle`, shaped like the Studio schema. Unknown fields are rejected so typos surface. Array items need stable `_key`s.
 - Images use the Sanity CLI convention: `{"_type": "image", "alt": "...", "_sanityAsset": "image@file://./assets/cover.png"}`. The importer uploads the file and replaces this with an asset reference.
 - References use base IDs. They can point inside the package or to documents already published in staging; the plan checks the latter.
 - Retired approval or rights markers are removed with a warning. These are `reviewStatus`, `adaptationReviewed`, `editorialStatus`, reviewer fields and Scripture `usageRightsConfirmed`.
@@ -67,6 +67,10 @@ Each Challenge in such a month has `"releasePolicy": "monthly"` and no `releaseA
 ```
 
 Supply the quotation exactly as readers should see it. Accuracy is the publisher's responsibility; the importer and gateway check only structure. Use `"textStatus": "referenceOnly"` with no `passage` to show only the citation.
+
+### Evergreen Foundations readings
+
+A Foundation package uses one `foundationReading` document per independently authored reading. Set `publicationStatus` to `released` only for the exact staging document that should become available, and `withdrawn: true` to suppress it. `sortOrder` is the explicit reader order; `screens` use the same nine blocks as Challenges without a monthly calendar assignment. The importer gateway preview reports whether the reading is deliverable.
 
 ## Safety properties
 

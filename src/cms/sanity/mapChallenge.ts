@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type {
   CmsBlock,
   CmsChallenge,
+  CmsFoundationReading,
   CmsPortableText,
   CmsScripture,
 } from './types.ts'
@@ -303,10 +304,11 @@ const sequenceSchema = z.number().int().positive()
 const challengeDocumentSchema = z.object({
   _id: stableKey.refine(id => !id.includes('.') && id === id.trim(), 'A published document ID is required.'),
   withdrawn: z.literal(false).nullish(),
-  _type: z.literal('challenge'),
+  _type: z.enum(['challenge', 'foundationReading']),
   title: requiredText,
   slug: stableKey,
-  challengeType: z.enum(['teaching', 'discipline', 'reflection', 'memorization']),
+  challengeType: z.enum(['teaching', 'discipline', 'reflection', 'memorization']).nullish(),
+  sortOrder: sequenceSchema.nullish(),
   series: seriesRefSchema.nullish(),
   seriesRef: stableKey.nullish(),
   sequence: sequenceSchema.nullish(),
@@ -317,11 +319,25 @@ const challengeDocumentSchema = z.object({
   screens: challengeScreensSchema,
   companionLinks: z.array(companionLinkSchema).nullish(),
 }).superRefine((document, ctx) => {
-  if (!document.releaseAt && !document.calendarSlot) {
+  if (document._type === 'challenge' && !document.releaseAt && !document.calendarSlot) {
     ctx.addIssue({
       code: 'custom',
       path: ['releaseAt'],
       message: 'Challenge requires either a releaseAt timestamp or a calendarSlot.',
+    })
+  }
+  if (document._type === 'challenge' && !document.challengeType) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['challengeType'],
+      message: 'Challenge type is required.',
+    })
+  }
+  if (document._type === 'foundationReading' && document.sortOrder == null) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['sortOrder'],
+      message: 'Foundation Reading requires an explicit sort order.',
     })
   }
 
@@ -452,6 +468,12 @@ export function mapPublishedChallenge(document: unknown): ChallengeMappingResult
   }
 
   const value = parsed.data
+  if (value._type !== 'challenge' || !value.challengeType) {
+    return {
+      ok: false,
+      failure: { issues: [{ path: '_type', message: 'Expected a Challenge document.' }] },
+    }
+  }
   const series = value.series
     ? {
         documentId: value.series._id,
@@ -482,6 +504,62 @@ export function mapPublishedChallenge(document: unknown): ChallengeMappingResult
       ...(value.releaseAt ? { releaseAt: value.releaseAt, releaseAtUtc: new Date(value.releaseAt).toISOString() } : {}),
       ...(calendarSlot ? { calendarSlot } : {}),
       summary: value.summary ?? undefined,
+      primaryScripture: mapScripture(value.primaryScripture, `${value.slug}:primary-scripture`),
+      screens: value.screens.map(screen => ({
+        id: screen._key,
+        stepLabel: screen.screenLabel ?? '',
+        title: screen.heading ?? '',
+        blocks: screen.blocks.map(mapBlock),
+      })),
+      companionLinks: (value.companionLinks ?? []).map(link => ({
+        id: link._key,
+        provider: link.provider,
+        label: link.label,
+        description: link.description ?? undefined,
+        url: link.url ?? undefined,
+        availability: link.availability ?? undefined,
+        requiredForCompletion: false,
+      })),
+    },
+  }
+}
+
+export type FoundationMappingResult =
+  | { ok: true; reading: CmsFoundationReading }
+  | { ok: false; failure: ChallengeMappingFailure }
+
+export function mapPublishedFoundationReading(document: unknown): FoundationMappingResult {
+  const parsed = challengeDocumentSchema.safeParse(document)
+  if (!parsed.success) {
+    const source = typeof document === 'object' && document !== null && '_id' in document ? document._id : undefined
+    return {
+      ok: false,
+      failure: {
+        documentId: typeof source === 'string' ? source : undefined,
+        issues: parsed.error.issues.map(issue => ({
+          path: issue.path.map(segment => String(segment)).join('.') || 'document',
+          message: issue.message,
+        })),
+      },
+    }
+  }
+
+  const value = parsed.data
+  if (value._type !== 'foundationReading' || value.sortOrder == null) {
+    return {
+      ok: false,
+      failure: { issues: [{ path: '_type', message: 'Expected a Foundation Reading document.' }] },
+    }
+  }
+
+  return {
+    ok: true,
+    reading: {
+      id: value.slug,
+      documentId: value._id,
+      title: value.title,
+      summary: value.summary ?? undefined,
+      sortOrder: value.sortOrder,
       primaryScripture: mapScripture(value.primaryScripture, `${value.slug}:primary-scripture`),
       screens: value.screens.map(screen => ({
         id: screen._key,

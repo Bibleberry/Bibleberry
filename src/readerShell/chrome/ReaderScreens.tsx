@@ -13,6 +13,8 @@ import { IntroductionReplay } from './IntroductionReplay.tsx'
 import { AccountProgressScreen } from './AccountProgressScreen.tsx'
 import { CollectionsLanding } from '../collections/CollectionsLanding.tsx'
 import { LibraryDestinationScreen } from '../library/LibraryDestinationScreen.tsx'
+import { FoundationReadingHost } from '../library/FoundationReadingHost.tsx'
+import { FoundationsScreen } from '../library/FoundationsScreen.tsx'
 import { TodayHost } from '../today/TodayHost.tsx'
 import { encodeDiscoveriesBatch, VIEW_DISCOVERIES_SCREEN } from '../today/discoveriesBatch.ts'
 
@@ -131,6 +133,16 @@ function CurrentScreen({
   renderGuidedTutorial,
 }: ScreenProps) {
   const focus = state.focused
+  if (!state.problem && focus?.kind === 'foundationReading') {
+    return (
+      <FoundationReadingHost
+        slug={focus.slug}
+        expectedDocumentId={focus.expectedDocumentId}
+        onExit={() => send({ type: 'exitFoundationReading' })}
+        onFinish={() => send({ type: 'finishFoundationReading' })}
+      />
+    )
+  }
   if (!state.problem && focus?.kind === 'challenge') {
     return (
       <ReleasedChallengeHost
@@ -283,7 +295,19 @@ function CurrentScreen({
           />
         )
       }
-      if ((route.screen === 'foundations' || route.screen === 'resources') && state.activeTab === 'library') {
+      if (route.screen === 'foundations' && state.activeTab === 'library') {
+        return (
+          <FoundationsScreen
+            onBack={() => send(back)}
+            onOpenReading={(slug, expectedDocumentId) => send({
+              type: 'openFoundationReading',
+              slug,
+              expectedDocumentId,
+            })}
+          />
+        )
+      }
+      if (route.screen === 'resources' && state.activeTab === 'library') {
         return <LibraryDestinationScreen destination={route.screen} onBack={() => send(back)} />
       }
       if (route.screen === 'aboutBibleberry') {

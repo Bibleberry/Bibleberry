@@ -69,3 +69,5 @@ VITE_RELEASE_GATEWAY_ORIGIN=http://localhost:8787 npm run dev:r06
 Then open `http://localhost:3000`, which is already an allowed gateway origin.
 
 In a populated session, Today shows the current teaching. The month screen lists every released Challenge, so readers can read ahead and finish several on one day. Breaks show as days without teaching. Draft, held, withdrawn or not-yet-opened content stays hidden.
+
+For an evergreen Foundation package, confirm that `check` reports the expected `foundation …: delivered` line. After staging import and the local Worker or authorized staging deployment is running, open **Library → Foundations**. The overview should list each released reading in `sortOrder`; the first reading is the default action, while an unfinished local reading offers **Resume Reading** at its saved screen. Held, draft, withdrawn or malformed Foundation documents remain inaccessible. Keep the content package outside this repository and perform no staging write without owner authorization.

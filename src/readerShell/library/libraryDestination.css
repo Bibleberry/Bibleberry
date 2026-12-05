@@ -22,3 +22,30 @@
   color: var(--muted);
   line-height: 1.5;
 }
+
+.r06-foundations__primary {
+  display: flex;
+}
+
+.r06-foundations__readings {
+  display: grid;
+  gap: .75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.r06-foundations__readings .library-destination-btn {
+  width: 100%;
+}
+
+.r06-foundations__readings .library-destination-btn__label {
+  display: grid;
+  gap: .25rem;
+  min-width: 0;
+}
+
+.r06-foundations__readings .library-destination-btn__label span {
+  color: var(--muted);
+  font-weight: 400;
+}

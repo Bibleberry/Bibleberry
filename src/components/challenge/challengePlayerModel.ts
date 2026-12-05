@@ -21,6 +21,7 @@ export type ChallengePlayerLabels = {
   progress?: string
   navigation?: string
   startChallenge?: string
+  completionMessage?: string
 }
 
 export type ChallengePlayerCopy = {
@@ -47,9 +48,9 @@ export function resolveChallengePlayerCopy(options: {
     scriptureCollection: labels.scriptureCollection ?? 'My Scripture',
     progressAriaLabel: labels.progress ?? (diagnostics ? 'Required Challenge screen position' : 'Challenge screen position'),
     navigationAriaLabel: labels.navigation ?? 'Challenge screen navigation',
-    completionMessage: diagnostics
+    completionMessage: labels.completionMessage ?? (diagnostics
       ? 'You explicitly completed the required screens. Optional content remains available to revisit.'
-      : 'You completed this Challenge. Optional content remains available to revisit.',
+      : 'You completed this Challenge. Optional content remains available to revisit.'),
     previousButton: diagnostics ? 'Back' : 'Previous',
     nextButton: diagnostics ? 'Continue' : 'Next',
     startChallengeButton: labels.startChallenge ?? 'Start Challenge',

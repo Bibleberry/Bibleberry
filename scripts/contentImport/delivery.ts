@@ -1,6 +1,10 @@
 import { validateAndProjectMonthDetail, validateAndProjectMonthPreview, validateAndProjectNewsArticle } from '../../src/gateway/monthlyProjection.ts'
 import { monthlyReleaseContract, validateMonthlySchedule } from '../../src/gateway/monthlyRelease.ts'
-import { isPlainObject, validateAndProjectChallenge } from '../../src/gateway/projection.ts'
+import {
+  isPlainObject,
+  validateAndProjectChallenge,
+  validateAndProjectFoundationReading,
+} from '../../src/gateway/projection.ts'
 import type { GatewayServerContext } from '../../src/gateway/types.ts'
 import { LOCAL_ASSET_PATTERN } from './documents.ts'
 import type { PackageDocument } from './documents.ts'
@@ -40,6 +44,7 @@ export interface DeliveryPreview {
   readonly evaluatedAt: string
   readonly months: readonly MonthPreview[]
   readonly standaloneChallenges: readonly { id: string; ok: boolean; reason?: string }[]
+  readonly foundations: readonly { id: string; ok: boolean; reason?: string }[]
   readonly news: readonly { id: string; publishOnDate: string; ok: boolean; reason?: string }[]
   readonly problems: readonly string[]
 }
@@ -273,5 +278,29 @@ export function previewDelivery(pkg: LoadedPackage, target: { projectId: string;
     return { id: document.baseId, publishOnDate, ok: result.ok, ...(result.ok ? {} : { reason: result.reason }) }
   })
 
-  return { evaluatedAt: iso(now), months: monthPreviews, standaloneChallenges, news, problems }
+  const foundations = [...published.values()]
+    .filter(document => document.type === 'foundationReading')
+    .map(document => {
+      const result = validateAndProjectFoundationReading({
+        ...document.raw,
+        slug: slugOf(document.raw),
+        companionLinks: document.raw.companionLinks ?? [],
+      })
+      const intentionallyUnavailable =
+        document.raw.publicationStatus === 'held' || document.raw.withdrawn === true
+      if (!result.ok && !intentionallyUnavailable) {
+        problems.push(`${document.baseId}: Foundation Reading will not be delivered (${result.reason})`)
+      }
+      return {
+        id: document.baseId,
+        ok: result.ok,
+        ...(result.ok ? {} : {
+          reason: intentionallyUnavailable
+            ? (document.raw.withdrawn === true ? 'withdrawn' : 'held')
+            : result.reason,
+        }),
+      }
+    })
+
+  return { evaluatedAt: iso(now), months: monthPreviews, standaloneChallenges, foundations, news, problems }
 }
