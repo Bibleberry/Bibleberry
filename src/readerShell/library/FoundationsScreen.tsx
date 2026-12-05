@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, RotateCcw } from 'lucide-react'
 import {
   defaultFoundationsProvider,
@@ -50,7 +50,7 @@ export function FoundationsScreen({
     }
   }, [provider, attempt])
 
-  const progress = useMemo(() => progressStorage.load(), [progressStorage, result])
+  const progress = progressStorage.load()
   const resume = result?.status === 'ready'
     ? resolveResumableFoundation(result.readings, progress)
     : undefined

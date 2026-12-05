@@ -38,7 +38,6 @@ export function FoundationReadingHost({
   useEffect(() => {
     const controller = new AbortController()
     let active = true
-    setResult(null)
     provider.loadReading(slug, { signal: controller.signal }).then(next => {
       if (!active) return
       setResult(next)
@@ -103,7 +102,10 @@ export function FoundationReadingHost({
         <div className="error-panel" role="alert">
           <h1>Unable to load Foundation Reading</h1>
           <p>{result.message}</p>
-          <button type="button" className="button button--secondary" onClick={() => setAttempt(value => value + 1)}>
+          <button type="button" className="button button--secondary" onClick={() => {
+            setResult(null)
+            setAttempt(value => value + 1)
+          }}>
             <RotateCcw size={16} /> Try Again
           </button>
         </div>

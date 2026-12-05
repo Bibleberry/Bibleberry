@@ -61,16 +61,16 @@ Each Challenge in such a month has `"releasePolicy": "monthly"` and no `releaseA
 
 ### Scripture
 
-### Evergreen Foundations readings
-
-A Foundation package uses one `foundationReading` document per independently authored reading. Set `publicationStatus` to `released` only for the exact staging document that should become available, and `withdrawn: true` to suppress it. `sortOrder` is the explicit reader order; `screens` use the same nine blocks as Challenges without a monthly calendar assignment. The importer gateway preview reports whether the reading is deliverable.
-
 ```json
 {"_type": "scriptureReference", "reference": "Psalm 23:1", "translation": "WEBP",
  "textStatus": "provided", "passage": "...", "practiceStatus": "notConfigured"}
 ```
 
 Supply the quotation exactly as readers should see it. Accuracy is the publisher's responsibility; the importer and gateway check only structure. Use `"textStatus": "referenceOnly"` with no `passage` to show only the citation.
+
+### Evergreen Foundations readings
+
+A Foundation package uses one `foundationReading` document per independently authored reading. Set `publicationStatus` to `released` only for the exact staging document that should become available, and `withdrawn: true` to suppress it. `sortOrder` is the explicit reader order; `screens` use the same nine blocks as Challenges without a monthly calendar assignment. The importer gateway preview reports whether the reading is deliverable.
 
 ## Safety properties
 
