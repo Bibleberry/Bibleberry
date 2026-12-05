@@ -286,8 +286,20 @@ export function previewDelivery(pkg: LoadedPackage, target: { projectId: string;
         slug: slugOf(document.raw),
         companionLinks: document.raw.companionLinks ?? [],
       })
-      if (!result.ok) problems.push(`${document.baseId}: Foundation Reading will not be delivered (${result.reason})`)
-      return { id: document.baseId, ok: result.ok, ...(result.ok ? {} : { reason: result.reason }) }
+      const intentionallyUnavailable =
+        document.raw.publicationStatus === 'held' || document.raw.withdrawn === true
+      if (!result.ok && !intentionallyUnavailable) {
+        problems.push(`${document.baseId}: Foundation Reading will not be delivered (${result.reason})`)
+      }
+      return {
+        id: document.baseId,
+        ok: result.ok,
+        ...(result.ok ? {} : {
+          reason: intentionallyUnavailable
+            ? (document.raw.withdrawn === true ? 'withdrawn' : 'held')
+            : result.reason,
+        }),
+      }
     })
 
   return { evaluatedAt: iso(now), months: monthPreviews, standaloneChallenges, foundations, news, problems }

@@ -67,7 +67,11 @@ function printPreview(preview: DeliveryPreview) {
     line(`  standalone ${challenge.id}: ${challenge.ok ? 'delivered now' : `not delivered now (${challenge.reason})`}`)
   }
   for (const reading of preview.foundations) {
-    line(`  foundation ${reading.id}: ${reading.ok ? 'delivered' : `NOT delivered (${reading.reason})`}`)
+    line(`  foundation ${reading.id}: ${reading.ok
+      ? 'delivered'
+      : reading.reason === 'held' || reading.reason === 'withdrawn'
+        ? `not delivered (${reading.reason}, intentional)`
+        : `NOT delivered (${reading.reason})`}`)
   }
   for (const article of preview.news) line(`  news ${article.id} (${article.publishOnDate}): ${article.ok ? 'delivered' : `NOT delivered (${article.reason})`}`)
   if (preview.problems.length) {

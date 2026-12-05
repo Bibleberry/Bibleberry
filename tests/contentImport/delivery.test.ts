@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { stagingTarget } from '../../scripts/contentImport/contract.ts'
 import { previewDelivery } from '../../scripts/contentImport/delivery.ts'
 import { loadPackage } from '../../scripts/contentImport/package.ts'
-import { BATCH_OPENS, challengeId, makeChallenge, makeDocuments, makeMonth, writePackage } from './fixturePackage.ts'
+import { BATCH_OPENS, challengeId, makeChallenge, makeDocuments, makeFoundation, makeMonth, writePackage } from './fixturePackage.ts'
 
 async function preview(documents: unknown[], at: string) {
   const dir = await writePackage(documents)
@@ -32,6 +32,15 @@ test('the whole released program is readable at once; a later batch and a break 
   assert.deepEqual(statuses.slice(-1), ['break'])
   assert.equal(month.preview?.ok, true)
   assert.equal(result.news[0].ok, true)
+})
+
+test('held and withdrawn Foundation Readings are honest preview states, not package problems', async () => {
+  const result = await preview([
+    makeFoundation({ publicationStatus: 'held' }),
+    makeFoundation({ _id: 'foundation-withdrawn', slug: { _type: 'slug', current: 'foundation-withdrawn' }, withdrawn: true }),
+  ], '2098-05-02T12:00:00Z')
+  assert.deepEqual(result.foundations.map(item => item.reason), ['held', 'withdrawn'])
+  assert.deepEqual(result.problems, [])
 })
 
 test('nothing is delivered before the month opens or while it is held', async () => {

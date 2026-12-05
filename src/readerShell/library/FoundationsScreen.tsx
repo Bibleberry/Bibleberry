@@ -61,7 +61,7 @@ export function FoundationsScreen({
   return (
     <div className="r06-landing r06-library-destination r06-foundations" data-testid="foundations-screen">
       <div>
-        <button type="button" className="button button--secondary" onClick={onBack}>
+        <button type="button" className="button button--secondary" data-testid="foundations-back" onClick={onBack}>
           <ArrowLeft size={17} aria-hidden="true" /> Back to Library
         </button>
       </div>

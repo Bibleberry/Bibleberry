@@ -283,6 +283,13 @@ export class SyntheticGateway {
         page: { limit: 12, hasMore: false, nextCursor: null },
       })
     }
+    if (path === '/api/foundations') {
+      return this.reply(route, 200, {
+        ok: true,
+        serverContext: this.context,
+        readings: [],
+      })
+    }
     if (path === '/api/news') {
       return this.reply(route, 200, buildNewsPayload(url.searchParams.get('category'), this.context))
     }

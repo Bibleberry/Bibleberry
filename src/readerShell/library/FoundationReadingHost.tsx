@@ -177,8 +177,10 @@ export function FoundationReadingHost({
           if (!completed) persist(first, false)
         },
         onComplete: () => {
-          setCompleted(true)
-          if (persist(screenId ?? reading.screens.at(-1)?.id, true)) onFinish()
+          if (persist(screenId ?? reading.screens.at(-1)?.id, true)) {
+            setCompleted(true)
+            onFinish()
+          }
         },
       }}
     />
