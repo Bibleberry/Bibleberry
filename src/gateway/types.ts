@@ -121,6 +121,27 @@ export interface GatewayChallengeResponse {
   readonly challenge: Record<string, unknown>
 }
 
+export interface GatewayFoundationSummary {
+  readonly _id: string
+  readonly _type: 'foundationReading'
+  readonly title: string
+  readonly slug: string
+  readonly sortOrder: number
+  readonly summary?: string
+}
+
+export interface GatewayFoundationsResponse {
+  readonly ok: true
+  readonly serverContext: GatewayServerContext
+  readonly readings: readonly GatewayFoundationSummary[]
+}
+
+export interface GatewayFoundationReadingResponse {
+  readonly ok: true
+  readonly serverContext: GatewayServerContext
+  readonly reading: Record<string, unknown>
+}
+
 export interface GatewayCoverImage {
   readonly url: string
   readonly alt: string

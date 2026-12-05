@@ -137,6 +137,32 @@ export function makeMonth(overrides: Record<string, unknown> = {}): Record<strin
   }
 }
 
+export function makeFoundation(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    _id: 'foundation-gh-test',
+    _type: 'foundationReading',
+    title: 'Synthetic Foundation Reading',
+    slug: { _type: 'slug', current: 'synthetic-foundation-reading' },
+    sortOrder: 1,
+    publicationStatus: 'released',
+    summary: 'Synthetic summary.',
+    primaryScripture: {
+      _type: 'scriptureReference',
+      reference: 'Psalm 1:1',
+      translation: 'WEBP',
+      textStatus: 'referenceOnly',
+      practiceStatus: 'notConfigured',
+    },
+    screens: [{
+      _key: 'foundation-open',
+      _type: 'challengeScreen',
+      heading: 'Opening',
+      blocks: [{ _key: 'foundation-statement', _type: 'statementBlock', text: 'Synthetic foundation text.' }],
+    }],
+    ...overrides,
+  }
+}
+
 export function makeDocuments(): Record<string, unknown>[] {
   const challenges = Array.from({ length: 25 }, (_, index) => makeChallenge(index + 1))
   return [

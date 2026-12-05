@@ -45,6 +45,11 @@ export const focusSchema = z.discriminatedUnion('kind', [
     entry: z.enum(['inSession', 'external']),
     expectedDocumentId: z.string().min(1).optional(),
   }),
+  z.object({
+    kind: z.literal('foundationReading'),
+    slug: z.string(),
+    expectedDocumentId: z.string().min(1),
+  }),
   z.object({ kind: z.enum(['monthIntro', 'intro']) }),
   z.object({ kind: z.literal('tutorial'), shownTab: tabSchema }),
 ])
@@ -72,9 +77,10 @@ export type NavigationAction =
   | { readonly type: 'saveRestoration'; readonly value: RouteRestoration }
   // Trusted in-app selection. The Challenge host still owns content authorization.
   | { readonly type: 'openChallenge'; readonly slug: string; readonly expectedDocumentId?: string }
+  | { readonly type: 'openFoundationReading'; readonly slug: string; readonly expectedDocumentId: string }
   // Dispatch only after the gateway has authorized this browser or native destination.
   | { readonly type: 'enterExternalChallenge'; readonly slug: string }
-  | { readonly type: 'exitChallenge' | 'finishChallenge' }
+  | { readonly type: 'exitChallenge' | 'finishChallenge' | 'exitFoundationReading' | 'finishFoundationReading' }
   | { readonly type: 'openMonthIntro' | 'openIntro' | 'openTutorial' | 'closeGuidance' }
   | { readonly type: 'showTutorialTab'; readonly tab: ReaderTab }
   | { readonly type: 'unavailable'; readonly problem: NavigationProblem }
@@ -199,6 +205,22 @@ export function navigationReducer(state: NavigationState, action: NavigationActi
         focused: { kind: 'challenge', slug: action.slug, ...external },
       }
     }
+    case 'openFoundationReading': {
+      if (focused || problem || activeTab !== 'library') return state
+      const route = activeRoute(state)
+      if (route.kind !== 'detail' || route.screen !== 'foundations') return state
+      return {
+        ...state,
+        focused: {
+          kind: 'foundationReading',
+          slug: action.slug,
+          expectedDocumentId: action.expectedDocumentId,
+        },
+      }
+    }
+    case 'exitFoundationReading':
+    case 'finishFoundationReading':
+      return focused?.kind === 'foundationReading' ? { ...state, focused: null } : state
     case 'exitChallenge':
     case 'finishChallenge':
       if (focused?.kind !== 'challenge') return state

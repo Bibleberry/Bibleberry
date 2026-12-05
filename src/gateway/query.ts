@@ -192,6 +192,47 @@ export const COMPANION_LINKS_PROJECTION_GROQ = `
   }, false), null)
 `
 
+const FOUNDATION_READING_FIELDS_GROQ = `
+    _id,
+    _type,
+    title,
+    "slug": slug.current,
+    sortOrder,
+    publicationStatus,
+    withdrawn,
+    summary,
+    primaryScripture{
+      reference,
+      translation,
+      textStatus,
+      passage,
+      practiceStatus
+    },
+    ${CHALLENGE_SCREENS_PROJECTION_GROQ},
+    ${COMPANION_LINKS_PROJECTION_GROQ}
+`
+
+export const FOUNDATIONS_GROQ_QUERY = `
+  *[_type == "foundationReading"
+    && !(_id in path("drafts.**"))
+    && !(_id in path("versions.**"))
+    && publicationStatus == "released"
+    && withdrawn != true
+  ] | order(sortOrder asc, _id asc) {${FOUNDATION_READING_FIELDS_GROQ}
+  }
+`
+
+export const FOUNDATION_BY_SLUG_GROQ_QUERY = `
+  *[_type == "foundationReading"
+    && !(_id in path("drafts.**"))
+    && !(_id in path("versions.**"))
+    && slug.current == $slug
+    && publicationStatus == "released"
+    && withdrawn != true
+  ][0] {${FOUNDATION_READING_FIELDS_GROQ}
+  }
+`
+
 /**
  * Parameterized GROQ query for currently released catalog summaries.
  */

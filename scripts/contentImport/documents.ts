@@ -148,6 +148,17 @@ const schemas: Record<DocumentType, z.ZodType> = {
       label: text, description: text.optional(), url: z.httpUrl().optional(), availability: text.optional(),
     })).optional(),
   }),
+  foundationReading: z.strictObject({
+    ...common, ...withdrawn, _type: z.literal('foundationReading'), slug: slugField,
+    sortOrder: z.number().int().positive(),
+    publicationStatus: z.enum(['held', 'released']),
+    summary: text.optional(), primaryScripture: scripture, screens: z.array(screen).min(1),
+    companionLinks: z.array(z.strictObject({
+      ...keyed, _type: z.literal('companionLink'),
+      provider: z.enum(['social', 'patreon', 'podcast', 'walkingReel', 'youtube', 'other']),
+      label: text, description: text.optional(), url: z.httpUrl().optional(), availability: text.optional(),
+    })).optional(),
+  }),
   monthlyPublication: z.strictObject({
     ...common, ...withdrawn, _type: z.literal('monthlyPublication'), yearMonth: month,
     year: z.number().int().positive(), month: z.number().int().min(1).max(12),
@@ -242,7 +253,7 @@ export function inspectDocument(input: unknown, at: string, report: Report, warn
   const header = z.looseObject({ _id: id, _type: documentType }).safeParse(input)
   if (!header.success || !isPlainObject(input)) {
     report(at, 'expected an object with a valid _id and a supported _type '
-      + '(challengeSeries, challenge, monthlyPublication, scriptureCard, newsArticle)')
+      + '(challengeSeries, challenge, foundationReading, monthlyPublication, scriptureCard, newsArticle)')
     return
   }
   const raw = stripRetired(input, at, warn, false) as Record<string, unknown>
@@ -307,13 +318,13 @@ export function inspectDocument(input: unknown, at: string, report: Report, warn
     })
   }
 
-  if (type === 'challenge') {
+  if (type === 'challenge' || type === 'foundationReading') {
     if (Array.isArray(raw.screens)) {
       raw.screens.forEach((item, index) => isPlainObject(item) && checkBlocks(item.blocks, `${at}.screens[${index}].blocks`, false))
       if (parsed.success && !hasValidChallengeScreens(raw.screens)) report(`${at}.screens`, 'screens did not pass gateway validation')
     }
     if (parsed.success && !hasValidCompanionLinks(raw.companionLinks)) report(`${at}.companionLinks`, 'companion links did not pass gateway validation')
-    if (hasChallengeReleasePolicy(raw)) {
+    if (type === 'challenge' && hasChallengeReleasePolicy(raw)) {
       if (readChallengeReleasePolicy(raw) !== 'monthly') report(`${at}.releasePolicy`, 'releasePolicy must be "monthly" when present')
       else if (hasChallengeStandaloneReleaseAt(raw)) report(`${at}.releaseAt`, 'monthly-managed Challenges must not also set releaseAt')
     }

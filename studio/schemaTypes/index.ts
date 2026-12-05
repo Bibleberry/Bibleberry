@@ -1,5 +1,6 @@
 import {challenge} from './documents/challenge'
 import {challengeSeries} from './documents/challengeSeries'
+import {foundationReading} from './documents/foundationReading'
 import {ministryResource} from './documents/ministryResource'
 import {monthlyPublication} from './documents/monthlyPublication'
 import {newsArticle} from './documents/newsArticle'
@@ -34,6 +35,7 @@ import {visualCardsBlock} from './objects/visualCardsBlock'
 
 export const schemaTypes = [
   challengeSeries,
+  foundationReading,
   challenge,
   monthlyPublication,
   scriptureCard,

@@ -6,7 +6,7 @@ import { isValidCivilDate, YEAR_MONTH_PATTERN } from '../../src/gateway/localRel
 export const stagingTarget = { projectId: EXPECTED_PROJECT_ID, dataset: EXPECTED_DATASET } as const
 
 /** Document types a content package may contain. */
-export const documentTypes = ['challengeSeries', 'challenge', 'monthlyPublication', 'scriptureCard', 'newsArticle'] as const
+export const documentTypes = ['challengeSeries', 'challenge', 'foundationReading', 'monthlyPublication', 'scriptureCard', 'newsArticle'] as const
 export type DocumentType = (typeof documentTypes)[number]
 export const documentType = z.enum(documentTypes)
 

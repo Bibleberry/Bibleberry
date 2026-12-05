@@ -20,6 +20,8 @@ export type GatewayRouteId =
   | 'unknown'
   | 'catalog'
   | 'challenge'
+  | 'foundations'
+  | 'foundationReading'
   | 'monthPreview'
   | 'monthDetail'
   | 'monthProgress'

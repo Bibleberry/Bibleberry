@@ -86,6 +86,7 @@ export const structure: StructureResolver = S => S.list()
           ]),
       ),
     S.documentTypeListItem('challenge').title('Challenges'),
+    S.documentTypeListItem('foundationReading').title('Foundations'),
     S.documentTypeListItem('challengeSeries').title('Series'),
     S.listItem()
       .id('scripture-cards-workspace')

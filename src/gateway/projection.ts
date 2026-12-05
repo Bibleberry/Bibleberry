@@ -7,7 +7,11 @@ import {
   validateMonthlySchedule,
 } from './monthlyRelease.ts'
 import { isScheduledMonth } from './publicationIntent.ts'
-import type { GatewayCalendarSlot, GatewayCatalogSummary } from './types.ts'
+import type {
+  GatewayCalendarSlot,
+  GatewayCatalogSummary,
+  GatewayFoundationSummary,
+} from './types.ts'
 
 export type ValidationFailureReason =
   | 'draftDocument'
@@ -808,4 +812,71 @@ export function validateAndProjectCatalogSummary(
   }
 
   return { ok: true, document: base.document.summary }
+}
+
+function validateAndProjectFoundationBase(
+  rawDoc: unknown,
+): ProjectionValidationResult<{ doc: Record<string, unknown>; summary: GatewayFoundationSummary }> {
+  if (!isPlainObject(rawDoc)) return { ok: false, reason: 'malformedDocument' }
+  const doc = rawDoc
+  const id = doc._id
+  if (
+    typeof id !== 'string' ||
+    id.trim().length === 0 ||
+    id !== id.trim() ||
+    hasNamespaceDelimiter(id)
+  ) {
+    return { ok: false, reason: 'draftDocument' }
+  }
+  if (
+    doc._type !== 'foundationReading' ||
+    doc.publicationStatus !== 'released' ||
+    (doc.withdrawn !== undefined && doc.withdrawn !== false && doc.withdrawn !== null) ||
+    typeof doc.title !== 'string' ||
+    !doc.title.trim() ||
+    typeof doc.slug !== 'string' ||
+    !doc.slug.trim() ||
+    typeof doc.sortOrder !== 'number' ||
+    !Number.isInteger(doc.sortOrder) ||
+    doc.sortOrder < 1 ||
+    !hasValidChallengeScreens(doc.screens) ||
+    !hasValidCompanionLinks(doc.companionLinks) ||
+    !sanitizeScripture(doc.primaryScripture)
+  ) {
+    return { ok: false, reason: doc.withdrawn ? 'withdrawn' : 'malformedDocument' }
+  }
+  const summary: GatewayFoundationSummary = {
+    _id: id,
+    _type: 'foundationReading',
+    title: doc.title.trim(),
+    slug: doc.slug.trim(),
+    sortOrder: doc.sortOrder,
+    ...(typeof doc.summary === 'string' && doc.summary.trim() ? { summary: doc.summary.trim() } : {}),
+  }
+  return { ok: true, document: { doc, summary } }
+}
+
+export function validateAndProjectFoundationReading(
+  rawDoc: unknown,
+): ProjectionValidationResult<Record<string, unknown>> {
+  const base = validateAndProjectFoundationBase(rawDoc)
+  if (!base.ok) return base
+  return {
+    ok: true,
+    document: {
+      ...base.document.summary,
+      primaryScripture: sanitizeScripture(base.document.doc.primaryScripture),
+      screens: sanitizeScreens(base.document.doc.screens),
+      ...(Array.isArray(base.document.doc.companionLinks)
+        ? { companionLinks: sanitizeCompanionLinks(base.document.doc.companionLinks) }
+        : { companionLinks: [] }),
+    },
+  }
+}
+
+export function validateAndProjectFoundationSummary(
+  rawDoc: unknown,
+): ProjectionValidationResult<GatewayFoundationSummary> {
+  const base = validateAndProjectFoundationBase(rawDoc)
+  return base.ok ? { ok: true, document: base.document.summary } : base
 }
