@@ -45,7 +45,7 @@ export type OrdinaryChallengeActions = {
   onScreenChange: (screenId: string) => void
   onToggleSaveChallenge: () => void
   onToggleSaveScripture: (scripture: CmsScripture) => void
-  onComplete: () => void
+  onComplete: () => void | boolean
   onStartProgress?: () => void
   onStartFromBeginning?: () => void
 }

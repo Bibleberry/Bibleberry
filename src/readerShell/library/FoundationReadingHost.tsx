@@ -51,13 +51,14 @@ export function FoundationReadingHost({
         setCompleted(progress?.completed ?? false)
         if (!progress) {
           const firstScreenId = next.reading.screens[0]?.id
-          progressStorage.save(next.reading.documentId, {
+          const saved = progressStorage.save(next.reading.documentId, {
             documentId: next.reading.documentId,
             slug: next.reading.id,
             ...(firstScreenId ? { screenId: firstScreenId } : {}),
             completed: false,
             updatedAt: new Date().toISOString(),
           })
+          setStorageError(!saved)
         }
       }
     }).catch(error => {
@@ -140,7 +141,10 @@ export function FoundationReadingHost({
       }}
       banner={storageError ? (
         <div className="error-panel" role="alert">
-          <p>Reading progress could not be saved to this device. You can try the last action again.</p>
+          <p>
+            Reading progress could not be saved to this device. Resume and completion are not
+            durable until the action succeeds; you can try it again.
+          </p>
         </div>
       ) : undefined}
       renderScriptureSave={scripture => (
@@ -180,7 +184,9 @@ export function FoundationReadingHost({
           if (persist(screenId ?? reading.screens.at(-1)?.id, true)) {
             setCompleted(true)
             onFinish()
+            return true
           }
+          return false
         },
       }}
     />

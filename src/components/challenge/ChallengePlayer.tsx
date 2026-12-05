@@ -48,7 +48,8 @@ export type ChallengePlayerProps = {
   onToggleSaveChallenge: () => void
   onToggleSaveScripture: (scripture: CmsScripture) => void
   /** Called only from the final screen and only while the Challenge is not yet completed. */
-  onComplete: () => void
+  /** Return false when the host could not persist completion, allowing an immediate retry. */
+  onComplete: () => void | boolean
   onStartProgress?: () => void
   /**
    * Optional position-only restart handler (`Start from Beginning` / `Read Again`).
@@ -160,7 +161,9 @@ export function ChallengePlayer({
     if (completionDispatchedRef.current) return
     if (canCompleteChallenge(position, isCompleted)) {
       completionDispatchedRef.current = true
-      onComplete()
+      if (onComplete() === false) {
+        completionDispatchedRef.current = false
+      }
     }
   }
   const canRestartFromBeginning = canStartChallengeFromBeginning(position)

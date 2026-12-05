@@ -263,3 +263,59 @@ test('a denied Foundation detail reloads back to an honest unavailable state', a
   await page.getByRole('button', { name: 'Exit', exact: true }).click()
   await expect(page.getByTestId('foundations-screen')).toBeVisible()
 })
+
+test('failed Finish persistence releases the player latch so retry completes durably', async ({ page }) => {
+  const participationBefore = await page.evaluate(key => localStorage.getItem(key), participationKey)
+  await openFoundations(page)
+  await page.getByTestId('foundations-primary-reading-action').click()
+  for (let index = 0; index < reading.screens.length - 1; index += 1) {
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
+  }
+
+  await page.evaluate(({ key, readingDocumentId }) => {
+    const original = Storage.prototype.setItem
+    let rejectNextCompletion = true
+    Storage.prototype.setItem = function setItem(storageKey, value) {
+      if (
+        rejectNextCompletion &&
+        storageKey === key &&
+        JSON.parse(value).readings[readingDocumentId]?.completed === true
+      ) {
+        rejectNextCompletion = false
+        throw new DOMException('Synthetic Foundation progress write failure', 'QuotaExceededError')
+      }
+      return original.call(this, storageKey, value)
+    }
+  }, { key: progressKey, readingDocumentId: documentId })
+
+  await page.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Reading progress could not be saved')
+  await expect(page.getByTestId('foundations-screen')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Finish', exact: true })).toBeEnabled()
+
+  await page.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(page.getByTestId('foundations-screen')).toBeVisible()
+  const progress = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}'), progressKey)
+  expect(progress.readings[documentId].completed).toBe(true)
+  const participationAfter = await page.evaluate(key => localStorage.getItem(key), participationKey)
+  expect(participationAfter).toBe(participationBefore)
+})
+
+test('an unavailable initial progress write is reported without claiming durable resume', async ({ page }) => {
+  await page.evaluate(key => {
+    const original = Storage.prototype.setItem
+    Storage.prototype.setItem = function setItem(storageKey, value) {
+      if (storageKey === key) {
+        throw new DOMException('Synthetic unavailable Foundation storage', 'SecurityError')
+      }
+      return original.call(this, storageKey, value)
+    }
+  }, progressKey)
+
+  await openFoundations(page)
+  await page.getByTestId('foundations-primary-reading-action').click()
+  await expect(page.getByRole('alert')).toContainText('Resume and completion are not durable')
+  expect(await page.evaluate(key => localStorage.getItem(key), progressKey)).toBeNull()
+  await page.getByRole('button', { name: 'Exit', exact: true }).click()
+  await expect(page.getByTestId('foundations-primary-reading-action')).toHaveText('Begin with the First Reading')
+})

@@ -48,10 +48,10 @@ export function createFoundationProgressStorage(storage: Pick<Storage, 'getItem'
       const parsed = recordSchema.safeParse(progress)
       if (!parsed.success) return false
       const next = { ...load(), [documentId]: parsed.data }
-      memory = next
-      if (!storage) return true
+      if (!storage) return false
       try {
         storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, readings: next }))
+        memory = next
         return true
       } catch {
         return false

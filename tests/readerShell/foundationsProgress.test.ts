@@ -47,3 +47,15 @@ test('corrupt Foundations progress fails closed and an unavailable saved reading
   assert.deepEqual(storage.load(), {})
   assert.equal(resolveResumableFoundation([], storage.load()), undefined)
 })
+
+test('Foundation progress never claims durable success when browser storage is unavailable', () => {
+  const storage = createFoundationProgressStorage()
+  assert.equal(storage.save('foundation-one', {
+    documentId: 'foundation-one',
+    slug: 'first',
+    screenId: 'screen-1',
+    completed: false,
+    updatedAt: '2026-12-05T00:00:00.000Z',
+  }), false)
+  assert.deepEqual(storage.load(), {})
+})
